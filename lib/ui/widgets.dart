@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'add_txn_screen.dart';
+import 'debt_detail_screen.dart';
 
 const incomeColor = Color(0xFF2E7D32);
 const expenseColor = Color(0xFFC62828);
@@ -18,11 +19,15 @@ class AmountText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (kind) {
-      TxnKind.income => incomeColor,
-      TxnKind.expense => expenseColor,
+      TxnKind.income || TxnKind.debtIn => incomeColor,
+      TxnKind.expense || TxnKind.debtOut => expenseColor,
       _ => null,
     };
-    final sign = kind == TxnKind.income ? '+' : kind == TxnKind.expense ? '−' : '';
+    final sign = switch (kind) {
+      TxnKind.income || TxnKind.debtIn => '+',
+      TxnKind.expense || TxnKind.debtOut => '−',
+      _ => '',
+    };
     return Text(
       '$sign${formatMoney(halalas)}',
       textDirection: TextDirection.rtl,
@@ -38,9 +43,9 @@ class CategoryAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CircleAvatar(
-        backgroundColor: Color(color).withValues(alpha: 0.15),
-        child: Icon(iconFor(icon), color: Color(color)),
-      );
+    backgroundColor: Color(color).withValues(alpha: 0.15),
+    child: Icon(iconFor(icon), color: Color(color)),
+  );
 }
 
 class TxnTile extends StatelessWidget {
@@ -54,7 +59,16 @@ class TxnTile extends StatelessWidget {
     Widget leading;
     String title;
     String subtitle;
-    if (txn.kind == TxnKind.transfer) {
+    final debt = s.debt(txn.debtId);
+    if (debt != null) {
+      final owed = debt.direction == DebtDirection.owedToMe;
+      final isPayment = txn.kind == debt.paymentKind;
+      leading = const CircleAvatar(child: Icon(Icons.handshake_outlined));
+      title = isPayment
+          ? (owed ? 'تحصيل دين من ${debt.person}' : 'سداد دين لـ ${debt.person}')
+          : (owed ? 'إقراض ${debt.person}' : 'اقتراض من ${debt.person}');
+      subtitle = account?.name ?? '';
+    } else if (txn.kind == TxnKind.transfer) {
       leading = const CircleAvatar(child: Icon(Icons.swap_horiz));
       title = 'تحويل';
       subtitle = '${account?.name ?? '؟'} ← ${s.account(txn.toAccountId)?.name ?? '؟'}';
@@ -71,7 +85,10 @@ class TxnTile extends StatelessWidget {
       subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: AmountText(txn.amount, kind: txn.kind),
       onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => AddTxnScreen(existing: txn))),
+        MaterialPageRoute(
+          builder: (_) => debt != null ? DebtDetailScreen(debtId: debt.id) : AddTxnScreen(existing: txn),
+        ),
+      ),
     );
   }
 }
@@ -83,14 +100,20 @@ class EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 56, color: Theme.of(context).colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(text, textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).colorScheme.outline)),
-        ]),
-      );
+    padding: const EdgeInsets.all(32),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 56, color: Theme.of(context).colorScheme.outline),
+        const SizedBox(height: 12),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.outline),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Month switcher used by the transactions and reports screens.
@@ -103,18 +126,21 @@ class MonthBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final isCurrent = month.year == now.year && month.month == now.month;
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      IconButton(
-        tooltip: 'الشهر السابق',
-        icon: const Icon(Icons.chevron_right),
-        onPressed: () => onChanged(DateTime(month.year, month.month - 1)),
-      ),
-      Text(formatMonth(month), style: Theme.of(context).textTheme.titleMedium),
-      IconButton(
-        tooltip: 'الشهر التالي',
-        icon: const Icon(Icons.chevron_left),
-        onPressed: isCurrent ? null : () => onChanged(DateTime(month.year, month.month + 1)),
-      ),
-    ]);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          tooltip: 'الشهر السابق',
+          icon: const Icon(Icons.chevron_right),
+          onPressed: () => onChanged(DateTime(month.year, month.month - 1)),
+        ),
+        Text(formatMonth(month), style: Theme.of(context).textTheme.titleMedium),
+        IconButton(
+          tooltip: 'الشهر التالي',
+          icon: const Icon(Icons.chevron_left),
+          onPressed: isCurrent ? null : () => onChanged(DateTime(month.year, month.month + 1)),
+        ),
+      ],
+    );
   }
 }

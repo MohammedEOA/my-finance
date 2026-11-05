@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'accounts_screen.dart';
+import 'debt_detail_screen.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -28,51 +29,103 @@ class HomeScreen extends StatelessWidget {
             color: theme.colorScheme.primaryContainer,
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('الرصيد الكلي', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 4),
-                AmountText(s.totalBalance, style: theme.textTheme.headlineMedium),
-                const SizedBox(height: 16),
-                Text(formatMonth(DateTime.now()), style: theme.textTheme.labelLarge),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(child: _Stat(label: 'الدخل', value: income, kind: TxnKind.income)),
-                  Expanded(child: _Stat(label: 'المصروف', value: expense, kind: TxnKind.expense)),
-                  Expanded(child: _Stat(label: 'الصافي', value: income - expense)),
-                ]),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('الرصيد الكلي', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  AmountText(s.totalBalance, style: theme.textTheme.headlineMedium),
+                  const SizedBox(height: 16),
+                  Text(formatMonth(DateTime.now()), style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _Stat(label: 'الدخل', value: income, kind: TxnKind.income),
+                      ),
+                      Expanded(
+                        child: _Stat(label: 'المصروف', value: expense, kind: TxnKind.expense),
+                      ),
+                      Expanded(
+                        child: _Stat(label: 'الصافي', value: income - expense),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
           _SectionHeader(
             title: 'الحسابات',
             action: 'إدارة',
-            onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const AccountsScreen())),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen())),
           ),
           Card(
-            child: Column(children: [
-              for (final a in s.activeAccounts)
-                ListTile(
-                  leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
-                  title: Text(a.name),
-                  subtitle: Text(accountTypeLabels[a.type]!),
-                  trailing: AmountText(s.balanceOf(a.id)),
-                ),
-            ]),
+            child: Column(
+              children: [
+                for (final a in s.activeAccounts)
+                  ListTile(
+                    leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
+                    title: Text(a.name),
+                    subtitle: Text(accountTypeLabels[a.type]!),
+                    trailing: AmountText(s.balanceOf(a.id)),
+                  ),
+              ],
+            ),
           ),
+          if (s.debts.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _SectionHeader(title: 'الديون'),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.call_received, color: incomeColor),
+                    title: const Text('لي عند الناس'),
+                    trailing: AmountText(s.totalRemaining(DebtDirection.owedToMe)),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.call_made, color: expenseColor),
+                    title: const Text('عليّ للناس'),
+                    trailing: AmountText(s.totalRemaining(DebtDirection.iOwe)),
+                  ),
+                  for (final d in _dueSoon(s))
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.alarm),
+                      title: Text(d.$1.person),
+                      subtitle: Text('${formatShortDate(d.$2)} · ${formatMoney(d.$3)}'),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: d.$1.id))),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           _SectionHeader(title: 'آخر العمليات'),
           if (recent.isEmpty)
-            const EmptyHint(
-                icon: Icons.receipt_long,
-                text: 'لا توجد عمليات بعد.\nاضغط زر + لإضافة أول دخل أو مصروف.')
+            const EmptyHint(icon: Icons.receipt_long, text: 'لا توجد عمليات بعد.\nاضغط زر + لإضافة أول دخل أو مصروف.')
           else
             Card(child: Column(children: [for (final t in recent) TxnTile(t)])),
         ],
       ),
     );
   }
+}
+
+/// Open debts due within the next 7 days (or already late).
+List<(Debt, DateTime, int)> _dueSoon(AppState s) {
+  final limit = DateTime.now().add(const Duration(days: 7));
+  final list = <(Debt, DateTime, int)>[];
+  for (final d in s.debts) {
+    final n = s.nextDue(d);
+    if (n != null && n.$1.isBefore(limit)) list.add((d, n.$1, n.$2));
+  }
+  list.sort((a, b) => a.$2.compareTo(b.$2));
+  return list;
 }
 
 class _Stat extends StatelessWidget {
@@ -83,12 +136,12 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-          FittedBox(child: AmountText(value, kind: kind)),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      FittedBox(child: AmountText(value, kind: kind)),
+    ],
+  );
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -99,11 +152,13 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        child: Row(children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const Spacer(),
-          if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-        ]),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+    child: Row(
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        const Spacer(),
+        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
+      ],
+    ),
+  );
 }

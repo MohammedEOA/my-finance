@@ -83,7 +83,16 @@ const Map<String, IconData> appIcons = {
 IconData iconFor(String key) => appIcons[key] ?? Icons.category;
 
 const List<int> appColors = [
-  0xFF2E7D32, 0xFF1565C0, 0xFFC62828, 0xFFEF6C00, 0xFF6A1B9A,
-  0xFF00838F, 0xFFAD1457, 0xFF4E342E, 0xFF558B2F, 0xFF283593,
-  0xFFF9A825, 0xFF37474F,
+  0xFF2E7D32,
+  0xFF1565C0,
+  0xFFC62828,
+  0xFFEF6C00,
+  0xFF6A1B9A,
+  0xFF00838F,
+  0xFFAD1457,
+  0xFF4E342E,
+  0xFF558B2F,
+  0xFF283593,
+  0xFFF9A825,
+  0xFF37474F,
 ];

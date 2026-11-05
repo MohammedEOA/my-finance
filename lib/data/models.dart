@@ -1,4 +1,6 @@
-enum TxnKind { income, expense, transfer }
+/// debtIn / debtOut move money because of a debt (lending, borrowing, repaying).
+/// They change account balances but are not counted as income or expense.
+enum TxnKind { income, expense, transfer, debtIn, debtOut }
 
 enum AccountType { cash, bank, card, wallet, savings }
 
@@ -36,22 +38,22 @@ class Account {
   });
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
-        id: m['id'] as String,
-        name: m['name'] as String,
-        type: AccountType.values.byName(m['type'] as String),
-        openingBalance: m['opening_balance'] as int,
-        color: m['color'] as int,
-        archived: (m['archived'] as int) == 1,
-      );
+    id: m['id'] as String,
+    name: m['name'] as String,
+    type: AccountType.values.byName(m['type'] as String),
+    openingBalance: m['opening_balance'] as int,
+    color: m['color'] as int,
+    archived: (m['archived'] as int) == 1,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'type': type.name,
-        'opening_balance': openingBalance,
-        'color': color,
-        'archived': archived ? 1 : 0,
-      };
+    'id': id,
+    'name': name,
+    'type': type.name,
+    'opening_balance': openingBalance,
+    'color': color,
+    'archived': archived ? 1 : 0,
+  };
 }
 
 class Category {
@@ -61,29 +63,17 @@ class Category {
   final String icon;
   final int color;
 
-  const Category({
-    required this.id,
-    required this.name,
-    required this.kind,
-    required this.icon,
-    required this.color,
-  });
+  const Category({required this.id, required this.name, required this.kind, required this.icon, required this.color});
 
   factory Category.fromMap(Map<String, Object?> m) => Category(
-        id: m['id'] as String,
-        name: m['name'] as String,
-        kind: TxnKind.values.byName(m['kind'] as String),
-        icon: m['icon'] as String,
-        color: m['color'] as int,
-      );
+    id: m['id'] as String,
+    name: m['name'] as String,
+    kind: TxnKind.values.byName(m['kind'] as String),
+    icon: m['icon'] as String,
+    color: m['color'] as int,
+  );
 
-  Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'kind': kind.name,
-        'icon': icon,
-        'color': color,
-      };
+  Map<String, Object?> toMap() => {'id': id, 'name': name, 'kind': kind.name, 'icon': icon, 'color': color};
 }
 
 class Txn {
@@ -95,6 +85,7 @@ class Txn {
   final String? categoryId; // income/expense only
   final DateTime date;
   final String note;
+  final String? debtId;
 
   const Txn({
     required this.id,
@@ -105,27 +96,128 @@ class Txn {
     this.categoryId,
     required this.date,
     this.note = '',
+    this.debtId,
   });
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
-        id: m['id'] as String,
-        kind: TxnKind.values.byName(m['kind'] as String),
-        amount: m['amount'] as int,
-        accountId: m['account_id'] as String,
-        toAccountId: m['to_account_id'] as String?,
-        categoryId: m['category_id'] as String?,
-        date: DateTime.parse(m['date'] as String),
-        note: (m['note'] as String?) ?? '',
-      );
+    id: m['id'] as String,
+    kind: TxnKind.values.byName(m['kind'] as String),
+    amount: m['amount'] as int,
+    accountId: m['account_id'] as String,
+    toAccountId: m['to_account_id'] as String?,
+    categoryId: m['category_id'] as String?,
+    date: DateTime.parse(m['date'] as String),
+    note: (m['note'] as String?) ?? '',
+    debtId: m['debt_id'] as String?,
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'kind': kind.name,
-        'amount': amount,
-        'account_id': accountId,
-        'to_account_id': toAccountId,
-        'category_id': categoryId,
-        'date': '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
-        'note': note,
-      };
+    'id': id,
+    'kind': kind.name,
+    'amount': amount,
+    'account_id': accountId,
+    'to_account_id': toAccountId,
+    'category_id': categoryId,
+    'date': dayString(date),
+    'debt_id': debtId,
+    'note': note,
+  };
 }
+
+/// owedToMe: I lent money (لي). iOwe: I borrowed money (عليّ).
+enum DebtDirection { owedToMe, iOwe }
+
+/// lump: paid in one go; free: partial payments with no schedule;
+/// scheduled: fixed installments generated up front.
+enum DebtMode { lump, free, scheduled }
+
+const debtModeLabels = {
+  DebtMode.lump: 'سداد كامل مرة واحدة',
+  DebtMode.free: 'أقساط حرة بدون مواعيد',
+  DebtMode.scheduled: 'أقساط بجدول ثابت',
+};
+
+class Debt {
+  final String id;
+  final DebtDirection direction;
+  final String person;
+  final int amount;
+  final DebtMode mode;
+  final DateTime startDate;
+  final DateTime? dueDate; // lump mode (optional)
+  final String note;
+
+  const Debt({
+    required this.id,
+    required this.direction,
+    required this.person,
+    required this.amount,
+    required this.mode,
+    required this.startDate,
+    this.dueDate,
+    this.note = '',
+  });
+
+  /// Kind of the transaction that repays this debt.
+  TxnKind get paymentKind => direction == DebtDirection.owedToMe ? TxnKind.debtIn : TxnKind.debtOut;
+
+  /// Kind of the transaction that created it (money lent out or borrowed in).
+  TxnKind get openingKind => direction == DebtDirection.owedToMe ? TxnKind.debtOut : TxnKind.debtIn;
+
+  factory Debt.fromMap(Map<String, Object?> m) => Debt(
+    id: m['id'] as String,
+    direction: DebtDirection.values.byName(m['direction'] as String),
+    person: m['person'] as String,
+    amount: m['amount'] as int,
+    mode: DebtMode.values.byName(m['mode'] as String),
+    startDate: DateTime.parse(m['start_date'] as String),
+    dueDate: m['due_date'] == null ? null : DateTime.parse(m['due_date'] as String),
+    note: (m['note'] as String?) ?? '',
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'direction': direction.name,
+    'person': person,
+    'amount': amount,
+    'mode': mode.name,
+    'start_date': dayString(startDate),
+    'due_date': dueDate == null ? null : dayString(dueDate!),
+    'note': note,
+  };
+}
+
+class Installment {
+  final String id;
+  final String debtId;
+  final int seq;
+  final DateTime dueDate;
+  final int amount;
+
+  const Installment({
+    required this.id,
+    required this.debtId,
+    required this.seq,
+    required this.dueDate,
+    required this.amount,
+  });
+
+  factory Installment.fromMap(Map<String, Object?> m) => Installment(
+    id: m['id'] as String,
+    debtId: m['debt_id'] as String,
+    seq: m['seq'] as int,
+    dueDate: DateTime.parse(m['due_date'] as String),
+    amount: m['amount'] as int,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'debt_id': debtId,
+    'seq': seq,
+    'due_date': dayString(dueDate),
+    'amount': amount,
+  };
+}
+
+String dayString(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../data/db.dart';
 import '../data/models.dart';
+import '../util/format.dart';
 
 /// Holds everything in memory (personal data stays small) and recomputes
 /// balances from transactions, so a balance can never drift out of sync.
@@ -12,14 +13,22 @@ class AppState extends ChangeNotifier {
   List<Account> accounts = [];
   List<Category> categories = [];
   List<Txn> txns = [];
+  List<Debt> debts = [];
+  List<Installment> installments = [];
   bool loaded = false;
+
+  /// Called after every load so reminders always match the data (set in main).
+  Future<void> Function(AppState)? onChanged;
 
   Future<void> load() async {
     accounts = await _db.accounts();
     categories = await _db.categories();
     txns = await _db.transactions();
+    debts = await _db.debts();
+    installments = await _db.installments();
     loaded = true;
     notifyListeners();
+    await onChanged?.call(this);
   }
 
   List<Account> get activeAccounts => accounts.where((a) => !a.archived).toList();
@@ -38,8 +47,7 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  List<Category> categoriesOf(TxnKind kind) =>
-      categories.where((c) => c.kind == kind).toList();
+  List<Category> categoriesOf(TxnKind kind) => categories.where((c) => c.kind == kind).toList();
 
   int balanceOf(String accountId) {
     final a = account(accountId);
@@ -53,21 +61,21 @@ class AppState extends ChangeNotifier {
         case TxnKind.transfer:
           if (t.accountId == accountId) total -= t.amount;
           if (t.toAccountId == accountId) total += t.amount;
+        case TxnKind.debtIn:
+          if (t.accountId == accountId) total += t.amount;
+        case TxnKind.debtOut:
+          if (t.accountId == accountId) total -= t.amount;
       }
     }
     return total;
   }
 
-  int get totalBalance =>
-      accounts.fold(0, (sum, a) => sum + balanceOf(a.id));
+  int get totalBalance => accounts.fold(0, (sum, a) => sum + balanceOf(a.id));
 
-  List<Txn> txnsInMonth(DateTime month) => txns
-      .where((t) => t.date.year == month.year && t.date.month == month.month)
-      .toList();
+  List<Txn> txnsInMonth(DateTime month) =>
+      txns.where((t) => t.date.year == month.year && t.date.month == month.month).toList();
 
-  int sumOf(Iterable<Txn> list, TxnKind kind) => list
-      .where((t) => t.kind == kind)
-      .fold(0, (s, t) => s + t.amount);
+  int sumOf(Iterable<Txn> list, TxnKind kind) => list.where((t) => t.kind == kind).fold(0, (s, t) => s + t.amount);
 
   /// Expense (or income) totals per category, largest first.
   List<MapEntry<Category, int>> byCategory(Iterable<Txn> list, TxnKind kind) {
@@ -78,8 +86,7 @@ class AppState extends ChangeNotifier {
     }
     final entries = <MapEntry<Category, int>>[];
     totals.forEach((id, v) {
-      final c = category(id) ??
-          Category(id: id, name: 'غير مصنف', kind: kind, icon: 'other_out', color: 0xFF9E9E9E);
+      final c = category(id) ?? Category(id: id, name: 'غير مصنف', kind: kind, icon: 'other_out', color: 0xFF9E9E9E);
       entries.add(MapEntry(c, v));
     });
     entries.sort((a, b) => b.value.compareTo(a.value));
@@ -116,6 +123,116 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteCategory(String id) async {
     await _db.deleteCategory(id);
+    await load();
+  }
+
+  // ---------------- debts ----------------
+
+  Debt? debt(String? id) {
+    for (final d in debts) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  List<Txn> paymentsOf(Debt d) => txns.where((t) => t.debtId == d.id && t.kind == d.paymentKind).toList();
+
+  Txn? openingTxnOf(Debt d) {
+    for (final t in txns) {
+      if (t.debtId == d.id && t.kind == d.openingKind) return t;
+    }
+    return null;
+  }
+
+  int paidOf(Debt d) => paymentsOf(d).fold(0, (s, t) => s + t.amount);
+  int remainingOf(Debt d) => (d.amount - paidOf(d)).clamp(0, d.amount);
+  bool isClosed(Debt d) => remainingOf(d) == 0;
+
+  List<Installment> scheduleOf(Debt d) =>
+      installments.where((i) => i.debtId == d.id).toList()..sort((a, b) => a.seq.compareTo(b.seq));
+
+  /// How much of each installment is covered, filling them in order with the payments.
+  Map<String, int> installmentCoverage(Debt d) {
+    var pool = paidOf(d);
+    final result = <String, int>{};
+    for (final i in scheduleOf(d)) {
+      final covered = pool >= i.amount ? i.amount : pool;
+      result[i.id] = covered;
+      pool -= covered;
+    }
+    return result;
+  }
+
+  /// Next unpaid due date and the amount still due for it.
+  (DateTime, int)? nextDue(Debt d) {
+    if (isClosed(d)) return null;
+    if (d.mode == DebtMode.scheduled) {
+      final cov = installmentCoverage(d);
+      for (final i in scheduleOf(d)) {
+        final left = i.amount - (cov[i.id] ?? 0);
+        if (left > 0) return (i.dueDate, left);
+      }
+      return null;
+    }
+    if (d.dueDate != null) return (d.dueDate!, remainingOf(d));
+    return null;
+  }
+
+  List<Debt> openDebts(DebtDirection dir) => debts.where((d) => d.direction == dir && !isClosed(d)).toList();
+
+  int totalRemaining(DebtDirection dir) => openDebts(dir).fold(0, (s, d) => s + remainingOf(d));
+
+  /// Splits [total] into [count] monthly installments; the last one absorbs rounding.
+  static List<Installment> buildSchedule(String debtId, int total, int count, DateTime first) {
+    final base = total ~/ count;
+    return [
+      for (var k = 0; k < count; k++)
+        Installment(
+          id: newId(),
+          debtId: debtId,
+          seq: k + 1,
+          dueDate: _addMonths(first, k),
+          amount: k == count - 1 ? total - base * (count - 1) : base,
+        ),
+    ];
+  }
+
+  static DateTime _addMonths(DateTime d, int months) {
+    final y = d.year + (d.month - 1 + months) ~/ 12;
+    final m = (d.month - 1 + months) % 12 + 1;
+    final lastDay = DateTime(y, m + 1, 0).day;
+    return DateTime(y, m, d.day > lastDay ? lastDay : d.day);
+  }
+
+  /// Saves a debt. When [accountId] is given, the money is recorded as leaving
+  /// (lent) or entering (borrowed) that account on the start date.
+  Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId}) async {
+    await _db.saveDebt(d, schedule);
+    final existing = openingTxnOf(d);
+    if (accountId == null) {
+      if (existing != null) await _db.deleteTxn(existing.id);
+    } else {
+      await _db.saveTxn(
+        Txn(
+          id: existing?.id ?? newId(),
+          kind: d.openingKind,
+          amount: d.amount,
+          accountId: accountId,
+          date: d.startDate,
+          note: d.note,
+          debtId: d.id,
+        ),
+      );
+    }
+    await load();
+  }
+
+  Future<void> addPayment(Debt d, int amount, String accountId, DateTime date, String note) => saveTxn(
+    Txn(id: newId(), kind: d.paymentKind, amount: amount, accountId: accountId, date: date, note: note, debtId: d.id),
+  );
+
+  Future<void> deleteDebt(String id) async {
+    await _db.deleteDebt(id);
     await load();
   }
 }

@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../data/models.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
+import 'debt_form_screen.dart';
+import 'widgets.dart';
+
+class DebtDetailScreen extends StatelessWidget {
+  final String debtId;
+  const DebtDetailScreen({super.key, required this.debtId});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final d = s.debt(debtId);
+    if (d == null) return const Scaffold(body: SizedBox());
+    final theme = Theme.of(context);
+    final paid = s.paidOf(d);
+    final remaining = s.remainingOf(d);
+    final payments = s.paymentsOf(d);
+    final opening = s.openingTxnOf(d);
+    final schedule = s.scheduleOf(d);
+    final coverage = s.installmentCoverage(d);
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final owed = d.direction == DebtDirection.owedToMe;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(d.person),
+        actions: [
+          IconButton(
+            tooltip: 'تعديل',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => DebtFormScreen(direction: d.direction, existing: d),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'حذف',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (c) => AlertDialog(
+                  title: const Text('حذف الدين؟'),
+                  content: const Text('سيُحذف الدين وكل الدفعات المسجلة عليه، وتعود أرصدة الحسابات كما كانت قبله.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+                    FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+                  ],
+                ),
+              );
+              if (ok == true && context.mounted) {
+                Navigator.of(context).pop();
+                await context.read<AppState>().deleteDebt(d.id);
+              }
+            },
+          ),
+        ],
+      ),
+      floatingActionButton: remaining == 0
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'pay',
+              onPressed: () => showPaymentSheet(context, d),
+              icon: const Icon(Icons.payments_outlined),
+              label: Text(owed ? 'تسجيل تحصيل' : 'تسجيل سداد'),
+            ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+        children: [
+          Card(
+            color: theme.colorScheme.primaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(owed ? 'المتبقي لك عند ${d.person}' : 'المتبقي عليك لـ ${d.person}'),
+                  AmountText(remaining, style: theme.textTheme.headlineMedium),
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(value: paid / d.amount, borderRadius: BorderRadius.circular(4)),
+                  const SizedBox(height: 8),
+                  Text('المبلغ الأصلي ${formatMoney(d.amount)} · المسدد ${formatMoney(paid)}'),
+                ],
+              ),
+            ),
+          ),
+          ListTile(leading: const Icon(Icons.rule), title: Text(debtModeLabels[d.mode]!)),
+          ListTile(leading: const Icon(Icons.event), title: Text('بدأ في ${formatShortDate(d.startDate)}')),
+          if (d.dueDate != null && d.mode != DebtMode.scheduled)
+            ListTile(leading: const Icon(Icons.alarm), title: Text('موعد السداد ${formatShortDate(d.dueDate!)}')),
+          if (opening != null)
+            ListTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: Text(
+                owed
+                    ? 'خرج المبلغ من ${s.account(opening.accountId)?.name ?? ''}'
+                    : 'دخل المبلغ إلى ${s.account(opening.accountId)?.name ?? ''}',
+              ),
+            ),
+          if (d.note.isNotEmpty) ListTile(leading: const Icon(Icons.notes), title: Text(d.note)),
+          if (schedule.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('جدول الأقساط', style: theme.textTheme.titleMedium),
+            Card(
+              child: Column(
+                children: [
+                  for (final i in schedule)
+                    Builder(
+                      builder: (_) {
+                        final covered = coverage[i.id] ?? 0;
+                        final done = covered >= i.amount;
+                        final late = !done && i.dueDate.isBefore(todayDate);
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: done
+                                ? incomeColor.withValues(alpha: 0.15)
+                                : late
+                                ? expenseColor.withValues(alpha: 0.15)
+                                : null,
+                            child: done
+                                ? const Icon(Icons.check, color: incomeColor)
+                                : Text('${i.seq}', style: TextStyle(color: late ? expenseColor : null)),
+                          ),
+                          title: Text(formatShortDate(i.dueDate)),
+                          subtitle: Text(
+                            done
+                                ? 'مسدد'
+                                : covered > 0
+                                ? 'مسدد جزئياً: ${formatMoney(covered)}'
+                                : late
+                                ? 'متأخر'
+                                : 'لم يُسدد',
+                          ),
+                          trailing: AmountText(i.amount),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text('الدفعات', style: theme.textTheme.titleMedium),
+          if (payments.isEmpty)
+            const EmptyHint(icon: Icons.payments_outlined, text: 'لم تُسجل أي دفعة بعد')
+          else
+            Card(
+              child: Column(
+                children: [
+                  for (final t in payments)
+                    ListTile(
+                      leading: const Icon(Icons.payments_outlined),
+                      title: Text(formatShortDate(t.date)),
+                      subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AmountText(t.amount),
+                          IconButton(
+                            tooltip: 'حذف الدفعة',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => context.read<AppState>().deleteTxn(t.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> showPaymentSheet(BuildContext context, Debt d) => showModalBottomSheet(
+  context: context,
+  isScrollControlled: true,
+  builder: (_) => _PaymentForm(debt: d),
+);
+
+class _PaymentForm extends StatefulWidget {
+  final Debt debt;
+  const _PaymentForm({required this.debt});
+
+  @override
+  State<_PaymentForm> createState() => _PaymentFormState();
+}
+
+class _PaymentFormState extends State<_PaymentForm> {
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  String? _accountId;
+  DateTime _date = DateTime.now();
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = context.read<AppState>();
+    final suggested = s.nextDue(widget.debt)?.$2 ?? s.remainingOf(widget.debt);
+    _amount.text = formatMoney(suggested, withCurrency: false);
+    _accountId =
+        s.openingTxnOf(widget.debt)?.accountId ?? (s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null);
+  }
+
+  Future<void> _save() async {
+    final s = context.read<AppState>();
+    final amount = parseMoney(_amount.text);
+    final remaining = s.remainingOf(widget.debt);
+    if (amount == null) {
+      setState(() => _error = 'اكتب مبلغاً صحيحاً');
+      return;
+    }
+    if (amount > remaining) {
+      setState(() => _error = 'المبلغ أكبر من المتبقي (${formatMoney(remaining)})');
+      return;
+    }
+    if (_accountId == null) {
+      setState(() => _error = 'اختر الحساب');
+      return;
+    }
+    await s.addPayment(widget.debt, amount, _accountId!, _date, _note.text.trim());
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final owed = widget.debt.direction == DebtDirection.owedToMe;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              owed ? 'تحصيل من ${widget.debt.person}' : 'سداد لـ ${widget.debt.person}',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _accountId,
+              decoration: InputDecoration(labelText: owed ? 'استلمته في حساب' : 'دفعته من حساب'),
+              items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+              onChanged: (v) => setState(() => _accountId = v),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event),
+              title: Text(formatShortDate(_date)),
+              onTap: () async {
+                final d = await showDatePicker(
+                  context: context,
+                  initialDate: _date,
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime.now(),
+                );
+                if (d != null) setState(() => _date = d);
+              },
+            ),
+            TextField(
+              controller: _note,
+              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: const TextStyle(color: expenseColor)),
+              ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _save, child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+  }
+}

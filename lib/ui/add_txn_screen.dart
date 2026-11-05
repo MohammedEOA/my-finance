@@ -64,16 +64,18 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       setState(() => _error = error);
       return;
     }
-    await s.saveTxn(Txn(
-      id: widget.existing?.id ?? newId(),
-      kind: _kind,
-      amount: amount!,
-      accountId: _accountId!,
-      toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
-      categoryId: _kind == TxnKind.transfer ? null : _categoryId,
-      date: _date,
-      note: _note.text.trim(),
-    ));
+    await s.saveTxn(
+      Txn(
+        id: widget.existing?.id ?? newId(),
+        kind: _kind,
+        amount: amount!,
+        accountId: _accountId!,
+        toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
+        categoryId: _kind == TxnKind.transfer ? null : _categoryId,
+        date: _date,
+        note: _note.text.trim(),
+      ),
+    );
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -151,15 +153,19 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             const SizedBox(height: 16),
             Text('التصنيف', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final c in cats)
-                ChoiceChip(
-                  avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
-                  label: Text(c.name),
-                  selected: _categoryId == c.id,
-                  onSelected: (_) => setState(() => _categoryId = c.id),
-                ),
-            ]),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final c in cats)
+                  ChoiceChip(
+                    avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
+                    label: Text(c.name),
+                    selected: _categoryId == c.id,
+                    onSelected: (_) => setState(() => _categoryId = c.id),
+                  ),
+              ],
+            ),
           ],
           const SizedBox(height: 16),
           ListTile(
