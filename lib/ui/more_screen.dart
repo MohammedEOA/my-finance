@@ -14,7 +14,7 @@ import 'goals_screen.dart';
 import 'lock_gate.dart';
 import 'recurring_screen.dart';
 
-const appVersion = '0.4.0';
+const appVersion = '0.4.1';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -48,8 +48,8 @@ class MoreScreen extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.repeat),
-            title: const Text('العمليات المتكررة'),
-            subtitle: const Text('الراتب والإيجار والاشتراكات تُسجَّل تلقائياً'),
+            title: const Text('الفواتير والعمليات المتكررة'),
+            subtitle: const Text('تذكير في الموعد وزر «تم السداد» أو تسجيل تلقائي'),
             onTap: () => open(const RecurringScreen()),
           ),
           ListTile(

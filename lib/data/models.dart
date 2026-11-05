@@ -310,6 +310,15 @@ class Recurring {
   final DateTime nextDate; // first date not yet generated
   final bool active;
 
+  /// When true nothing is recorded automatically: the owner is reminded on the
+  /// due date and taps "paid"; [snoozeDate] holds a postponed date for the
+  /// current occurrence.
+  final bool confirm;
+  final DateTime? snoozeDate;
+
+  /// The date the current occurrence is expected (postponed date if any).
+  DateTime get dueDate => snoozeDate ?? nextDate;
+
   const Recurring({
     this.spaceId = '',
     required this.id,
@@ -323,6 +332,8 @@ class Recurring {
     required this.startDate,
     required this.nextDate,
     this.active = true,
+    this.confirm = false,
+    this.snoozeDate,
   });
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -338,6 +349,8 @@ class Recurring {
     startDate: DateTime.parse(m['start_date'] as String),
     nextDate: DateTime.parse(m['next_date'] as String),
     active: (m['active'] as int) == 1,
+    confirm: ((m['confirm'] as int?) ?? 0) == 1,
+    snoozeDate: m['snooze_date'] == null ? null : DateTime.parse(m['snooze_date'] as String),
   );
 
   Map<String, Object?> toMap() => {
@@ -352,9 +365,11 @@ class Recurring {
     'start_date': dayString(startDate),
     'next_date': dayString(nextDate),
     'active': active ? 1 : 0,
+    'confirm': confirm ? 1 : 0,
+    'snooze_date': snoozeDate == null ? null : dayString(snoozeDate!),
   };
 
-  Recurring copyWith({DateTime? nextDate, bool? active}) => Recurring(
+  Recurring copyWith({DateTime? nextDate, bool? active, DateTime? snoozeDate, bool clearSnooze = false}) => Recurring(
     spaceId: spaceId,
     id: id,
     kind: kind,
@@ -367,6 +382,8 @@ class Recurring {
     startDate: startDate,
     nextDate: nextDate ?? this.nextDate,
     active: active ?? this.active,
+    confirm: confirm,
+    snoozeDate: clearSnooze ? null : (snoozeDate ?? this.snoozeDate),
   );
 
   /// The occurrence after [d], keeping the original day of month where possible.

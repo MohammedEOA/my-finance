@@ -24,12 +24,13 @@ class RecurringScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
           Text(
-            'مثل الراتب والإيجار والاشتراكات: تُسجَّل تلقائياً في موعدها كل مرة تفتح فيها التطبيق.',
+            'مثل الإيجار والفواتير والاشتراكات: تُذكَّر بها في موعدها وتضغط «تم السداد»، أو تُسجَّل تلقائياً إن اخترت ذلك.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 12),
           if (s.recurring.isEmpty) const EmptyHint(icon: Icons.event_repeat, text: 'لا توجد عمليات متكررة بعد'),
-          for (final r in s.recurring)
+          for (final r in s.recurring.where((r) => r.confirm && r.active)) BillTile(r, onEdit: () => _open(context, r)),
+          for (final r in s.recurring.where((r) => !r.confirm || !r.active))
             Card(
               child: ListTile(
                 leading: r.kind == TxnKind.transfer
@@ -79,6 +80,7 @@ class _RecurringFormState extends State<RecurringForm> {
   late Frequency _frequency;
   late DateTime _start;
   late bool _active;
+  late bool _confirm;
   String? _error;
 
   @override
@@ -90,6 +92,7 @@ class _RecurringFormState extends State<RecurringForm> {
     _frequency = e?.frequency ?? Frequency.monthly;
     _start = e?.nextDate ?? DateTime.now();
     _active = e?.active ?? true;
+    _confirm = e?.confirm ?? true;
     _categoryId = e?.categoryId;
     _accountId = e?.accountId ?? (s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null);
     _toAccountId = e?.toAccountId;
@@ -129,6 +132,8 @@ class _RecurringFormState extends State<RecurringForm> {
         startDate: e?.startDate ?? _start,
         nextDate: _start,
         active: _active,
+        confirm: _confirm,
+        snoozeDate: e != null && dayString(e.nextDate) == dayString(_start) ? e.snoozeDate : null,
       ),
     );
     if (mounted) Navigator.pop(context);
@@ -235,7 +240,18 @@ class _RecurringFormState extends State<RecurringForm> {
               if (d != null) setState(() => _start = d);
             },
           ),
-          if (startsPast)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('تذكيري وأؤكد السداد بنفسي'),
+            subtitle: Text(
+              _confirm
+                  ? 'يصلك تذكير في الموعد، وتضغط «تم السداد» أو تؤجّلها لتاريخ آخر'
+                  : 'تُسجَّل تلقائياً في موعدها دون سؤال (مناسب للراتب والاستقطاع الآلي)',
+            ),
+            value: _confirm,
+            onChanged: (v) => setState(() => _confirm = v),
+          ),
+          if (startsPast && !_confirm)
             Text(
               'التاريخ في الماضي: ستُسجَّل كل المرات الفائتة حتى اليوم.',
               style: Theme.of(context).textTheme.bodySmall,
@@ -261,5 +277,160 @@ class _RecurringFormState extends State<RecurringForm> {
         ],
       ),
     );
+  }
+}
+
+String billName(AppState s, Recurring r) => r.note.isNotEmpty
+    ? r.note
+    : r.kind == TxnKind.transfer
+    ? 'تحويل'
+    : s.category(r.categoryId)?.name ?? '';
+
+/// A bill that waits for confirmation, with pay / postpone actions.
+class BillTile extends StatelessWidget {
+  final Recurring bill;
+  final VoidCallback? onEdit;
+  const BillTile(this.bill, {super.key, this.onEdit});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final r = bill;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final late = r.dueDate.isBefore(today);
+    final isToday = dayString(r.dueDate) == dayString(today);
+    final when = late
+        ? 'متأخرة منذ ${formatShortDate(r.dueDate)}'
+        : isToday
+        ? 'اليوم'
+        : formatShortDate(r.dueDate);
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            leading: r.kind == TxnKind.transfer
+                ? const CircleAvatar(child: Icon(Icons.swap_horiz))
+                : CategoryAvatar(
+                    icon: s.category(r.categoryId)?.icon ?? 'other_out',
+                    color: s.category(r.categoryId)?.color ?? 0xFF9E9E9E,
+                  ),
+            title: Text(billName(s, r)),
+            subtitle: Text(
+              '${frequencyLabels[r.frequency]} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}',
+              style: late ? const TextStyle(color: expenseColor) : null,
+            ),
+            trailing: AmountText(r.amount, kind: r.kind),
+            onTap: onEdit,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _pay(context, r),
+                    icon: const Icon(Icons.check),
+                    label: Text(r.kind == TxnKind.income ? 'تم الاستلام' : 'تم السداد'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _postpone(context, r),
+                    icon: const Icon(Icons.schedule),
+                    label: const Text('تأجيل'),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    if (v == 'skip') await context.read<AppState>().skipBill(r);
+                  },
+                  itemBuilder: (_) => const [PopupMenuItem(value: 'skip', child: Text('تخطّي هذه المرة'))],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pay(BuildContext context, Recurring r) async {
+    final s = context.read<AppState>();
+    final amount = TextEditingController(text: formatMoney(r.amount, withCurrency: false));
+    var accountId = s.account(r.accountId) != null ? r.accountId : s.activeAccounts.firstOrNull?.id;
+    var date = DateTime.now();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: Text(billName(s, r)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'المبلغ المدفوع', suffixText: 'ر.س'),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: accountId,
+                decoration: const InputDecoration(labelText: 'من حساب'),
+                items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                onChanged: (v) => set(() => accountId = v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.event),
+                title: Text(formatShortDate(date)),
+                subtitle: const Text('تاريخ السداد'),
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: c,
+                    initialDate: date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime.now(),
+                  );
+                  if (d != null) set(() => date = d);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تسجيل')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final value = parseMoney(amount.text);
+    if (value == null || accountId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب مبلغاً صحيحاً واختر الحساب')));
+      return;
+    }
+    await s.markBillPaid(r, amount: value, paidOn: date, accountId: accountId);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('تم التسجيل. الموعد القادم ${formatShortDate(r.after(r.nextDate))}')));
+    }
+  }
+
+  Future<void> _postpone(BuildContext context, Recurring r) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      helpText: 'التأجيل إلى',
+      initialDate: DateTime(now.year, now.month, now.day + 3),
+      firstDate: DateTime(now.year, now.month, now.day + 1),
+      lastDate: DateTime(now.year, now.month + 3, now.day),
+    );
+    if (d == null || !context.mounted) return;
+    await context.read<AppState>().postponeBill(r, d);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('أُجّلت إلى ${formatShortDate(d)} وسنذكّرك')));
+    }
   }
 }

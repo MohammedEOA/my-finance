@@ -17,8 +17,8 @@ class Reminders {
   static const _details = NotificationDetails(
     android: AndroidNotificationDetails(
       'debt_reminders',
-      'تذكير الديون',
-      channelDescription: 'تذكير قبل موعد سداد الديون والأقساط',
+      'تذكير المواعيد',
+      channelDescription: 'تذكير بمواعيد الديون والأقساط والفواتير الدورية',
       importance: Importance.high,
       priority: Priority.high,
     ),
@@ -94,6 +94,37 @@ class Reminders {
     for (final space in s.spaces) {
       final v = s.viewOf(space.id);
       _collect(v, items);
+    }
+
+    final today = DateTime(now.year, now.month, now.day);
+    for (final r in s.allRecurring.where((r) => r.active && r.confirm)) {
+      final name = r.note.isNotEmpty ? r.note : (s.category(r.categoryId)?.name ?? 'فاتورة');
+      final body = '${formatMoney(r.amount)} · افتح التطبيق واضغط «تم» بعد السداد';
+      final d = r.dueDate;
+      if (d.isBefore(today)) {
+        // Overdue and not postponed: remind every morning until handled.
+        for (var k = 0; k < 3; k++) {
+          items.add((
+            key: '${r.id}-late-$k',
+            when: DateTime(today.year, today.month, today.day + k, 9),
+            title: 'متأخر: $name',
+            body: body,
+          ));
+        }
+      } else {
+        items.add((
+          key: '${r.id}-$d-before',
+          when: DateTime(d.year, d.month, d.day - 1, 9),
+          title: 'غداً موعد $name',
+          body: body,
+        ));
+        items.add((
+          key: '${r.id}-$d-day',
+          when: DateTime(d.year, d.month, d.day, 9),
+          title: 'اليوم موعد $name',
+          body: body,
+        ));
+      }
     }
 
     final upcoming = items.where((i) => i.when.isAfter(now)).toList()..sort((a, b) => a.when.compareTo(b.when));

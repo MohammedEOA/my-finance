@@ -118,4 +118,37 @@ void main() {
     expect(book.tables.keys, containsAll(['العمليات', 'الحسابات', 'حسب التصنيف', 'الديون']));
     expect(book.tables['العمليات']!.maxRows, 2);
   });
+
+  test('confirmed bills wait for "paid", can be postponed, and keep their schedule', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, now.day - 2);
+    final bill = Recurring(
+      id: 'net',
+      kind: TxnKind.expense,
+      amount: 30000,
+      accountId: s.accounts.first.id,
+      categoryId: cat,
+      note: 'الإنترنت',
+      frequency: Frequency.monthly,
+      startDate: due,
+      nextDate: due,
+      confirm: true,
+    );
+    await s.saveRecurring(bill);
+    expect(s.txns, isEmpty, reason: 'nothing is recorded without confirmation');
+    expect(s.billsDue().map((r) => r.id), ['net']);
+
+    final later = DateTime(now.year, now.month, now.day + 10);
+    await s.postponeBill(s.billsDue().first, later);
+    expect(s.billsDue(), isEmpty);
+    expect(s.recurring.first.dueDate, later);
+
+    await s.markBillPaid(s.recurring.first, amount: 31000);
+    expect(s.txns.single.amount, 31000);
+    expect(s.txns.single.id, 'r-net-${dayString(due)}');
+    final r = s.recurring.first;
+    expect(r.snoozeDate, isNull);
+    expect(r.nextDate, bill.after(due), reason: 'next date follows the schedule, not the payment day');
+  });
 }

@@ -24,6 +24,8 @@ create table if not exists public.goals (
   created_by uuid default auth.uid(), rev bigint not null default 0
 );
 alter table public.transactions add column if not exists receipt text;
+alter table public.recurring add column if not exists confirm int not null default 0;
+alter table public.recurring add column if not exists snooze_date text;
 
 do $$
 declare t text;

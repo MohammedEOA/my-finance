@@ -175,6 +175,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   List<Budget> _allBudgets = [];
   List<Recurring> _allRecurring = [];
+  List<Recurring> get allRecurring => _allRecurring;
   List<Goal> _allGoals = [];
   List<Budget> budgets = [];
   List<Recurring> recurring = [];
@@ -324,7 +325,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final end = DateTime(today.year, today.month, today.day);
     var created = 0;
     for (final r in await _db.recurring()) {
-      if (!r.active) continue;
+      if (!r.active || r.confirm) continue;
       var next = r.nextDate;
       var guard = 0;
       while (!next.isAfter(end) && guard++ < 500) {
@@ -348,6 +349,46 @@ class AppState extends ChangeNotifier with FinanceQueries {
       if (next != r.nextDate) await _db.saveRecurring(r.copyWith(nextDate: next), r.spaceId);
     }
     return created;
+  }
+
+  /// Bills waiting for the owner's confirmation: overdue or due within [days].
+  List<Recurring> billsDue({int days = 3}) {
+    final now = DateTime.now();
+    final limit = DateTime(now.year, now.month, now.day + days);
+    return recurring.where((r) => r.active && r.confirm && !r.dueDate.isAfter(limit)).toList()
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+  }
+
+  /// Records the current occurrence of a bill as paid and moves to the next one.
+  /// The next date follows the original schedule, not the day it was paid.
+  Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
+    final when = paidOn ?? DateTime.now();
+    await saveTxn(
+      Txn(
+        id: 'r-${r.id}-${dayString(r.nextDate)}',
+        kind: r.kind,
+        amount: amount ?? r.amount,
+        accountId: accountId ?? r.accountId,
+        toAccountId: r.kind == TxnKind.transfer ? r.toAccountId : null,
+        categoryId: r.kind == TxnKind.transfer ? null : r.categoryId,
+        date: DateTime(when.year, when.month, when.day),
+        note: r.note,
+      ),
+    );
+    await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true), r.spaceId);
+    await _afterLocalChange();
+  }
+
+  /// Moves the current occurrence to a later date (reminded again then).
+  Future<void> postponeBill(Recurring r, DateTime to) async {
+    await _db.saveRecurring(r.copyWith(snoozeDate: DateTime(to.year, to.month, to.day)), r.spaceId);
+    await _afterLocalChange();
+  }
+
+  /// Skips the current occurrence without recording anything.
+  Future<void> skipBill(Recurring r) async {
+    await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true), r.spaceId);
+    await _afterLocalChange();
   }
 
   // ---------------- goals ----------------

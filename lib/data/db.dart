@@ -36,13 +36,14 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
           await _createDebtSchema(db);
           await _createSyncSchema(db, const ['accounts', 'categories', 'transactions', 'debts', 'installments']);
           await _createV4Schema(db);
+          await _createV5Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -51,6 +52,7 @@ class AppDatabase {
             await _createSyncSchema(db, const ['accounts', 'categories', 'transactions', 'debts', 'installments']);
           }
           if (from < 4) await _createV4Schema(db);
+          if (from < 5) await _createV5Schema(db);
         },
       ),
     );
@@ -164,6 +166,11 @@ class AppDatabase {
         color INTEGER NOT NULL,
         $_sync,
         dirty INTEGER NOT NULL DEFAULT 1)''');
+  }
+
+  static Future<void> _createV5Schema(Database db) async {
+    await db.execute('ALTER TABLE recurring ADD COLUMN confirm INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE recurring ADD COLUMN snooze_date TEXT');
   }
 
   /// Default cash account and categories for a new space.

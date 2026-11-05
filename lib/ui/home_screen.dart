@@ -8,6 +8,7 @@ import '../services/sync.dart';
 import 'accounts_screen.dart';
 import 'budgets_screen.dart';
 import 'goals_screen.dart';
+import 'recurring_screen.dart';
 import 'debt_detail_screen.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
@@ -109,6 +110,15 @@ class HomeScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ],
+            if (s.billsDue().isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _SectionHeader(
+                title: 'فواتير ومدفوعات مستحقة',
+                action: 'الكل',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RecurringScreen())),
+              ),
+              for (final r in s.billsDue()) BillTile(r),
             ],
             if (s.budgetsNearLimit().isNotEmpty) ...[
               const SizedBox(height: 16),
