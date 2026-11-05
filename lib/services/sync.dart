@@ -99,6 +99,18 @@ class SyncService extends ChangeNotifier {
     await sync();
   }
 
+  Future<String?> changePassword(String password) async {
+    if (password.length < 6) return 'الرمز 6 خانات على الأقل';
+    try {
+      await _c.auth.updateUser(UserAttributes(password: password));
+      return null;
+    } on AuthException catch (e) {
+      return _authMessage(e);
+    } catch (e) {
+      return _networkMessage(e);
+    }
+  }
+
   /// Signs out and clears this phone (everything is already in the cloud).
   Future<String?> logout() async {
     await sync();

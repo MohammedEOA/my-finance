@@ -81,6 +81,12 @@ class _SignedIn extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         OutlinedButton.icon(
+          icon: const Icon(Icons.password),
+          label: const Text('تغيير الرمز السري'),
+          onPressed: () => _changePassword(context),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
           icon: const Icon(Icons.logout),
           label: const Text('تسجيل الخروج'),
           onPressed: () async {
@@ -106,6 +112,41 @@ class _SignedIn extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+Future<void> _changePassword(BuildContext context) async {
+  final a = TextEditingController(), b = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('تغيير الرمز السري'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: a,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'الرمز الجديد'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: b,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'تأكيد الرمز'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final err = a.text != b.text ? 'الرمزان غير متطابقين' : await context.read<SyncService>().changePassword(a.text);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? 'تم تغيير الرمز')));
   }
 }
 
@@ -163,7 +204,7 @@ class _SignInFormState extends State<_SignInForm> {
         Text(
           _newAccount
               ? 'أنشئ حساباً لتُحفظ بياناتك في السحابة وتشاركها مع عائلتك. ما سجّلته على هذا الجوال سيُرفع إلى حسابك.'
-              : 'سجّل الدخول لاسترجاع بياناتك من السحابة.',
+              : 'سجّل الدخول لاسترجاع بياناتك من السحابة. لو نسيت الرمز، يعيّن لك مدير المشروع رمزاً جديداً.',
         ),
         const SizedBox(height: 16),
         TextField(
@@ -199,10 +240,7 @@ class _SignInFormState extends State<_SignInForm> {
             decoration: const InputDecoration(labelText: 'تأكيد الرمز السري', prefixIcon: Icon(Icons.lock_outline)),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'احفظ اسم المستخدم والرمز جيداً، فلا يوجد استرجاع بالبريد.',
-            style: TextStyle(color: expenseColor),
-          ),
+          const Text('لو نسيت الرمز لاحقاً، يمكن لمدير المشروع (أنت) تعيين رمز جديد لأي حساب من لوحة Supabase.'),
         ],
         if (_error != null)
           Padding(
