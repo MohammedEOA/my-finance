@@ -13,16 +13,48 @@ void main() {
   test('upgrading a version-2 database keeps data and marks it for upload', () async {
     final path = '${Directory.systemTemp.createTempSync('mf').path}/v2.db';
     final f = databaseFactoryFfi;
-    final old = await f.openDatabase(path, options: OpenDatabaseOptions(version: 2, onCreate: (db, _) async {
-      const sync = "space_id TEXT NOT NULL DEFAULT 'personal', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0";
-      await db.execute('CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, opening_balance INTEGER NOT NULL DEFAULT 0, color INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, $sync)');
-      await db.execute('CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, icon TEXT NOT NULL, color INTEGER NOT NULL, $sync)');
-      await db.execute("CREATE TABLE transactions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, amount INTEGER NOT NULL, account_id TEXT NOT NULL, to_account_id TEXT, category_id TEXT, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', debt_id TEXT, $sync)");
-      await db.execute("CREATE TABLE debts (id TEXT PRIMARY KEY, direction TEXT NOT NULL, person TEXT NOT NULL, amount INTEGER NOT NULL, mode TEXT NOT NULL, start_date TEXT NOT NULL, due_date TEXT, note TEXT NOT NULL DEFAULT '', $sync)");
-      await db.execute('CREATE TABLE installments (id TEXT PRIMARY KEY, debt_id TEXT NOT NULL, seq INTEGER NOT NULL, due_date TEXT NOT NULL, amount INTEGER NOT NULL, $sync)');
-      await db.insert('accounts', {'id': 'a', 'name': 'نقدي', 'type': 'cash', 'color': 1, 'created_at': 'x', 'updated_at': 'x'});
-      await db.insert('transactions', {'id': 't', 'kind': 'expense', 'amount': 500, 'account_id': 'a', 'date': '2026-01-01', 'created_at': 'x', 'updated_at': 'x'});
-    }));
+    final old = await f.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 2,
+        onCreate: (db, _) async {
+          const sync =
+              "space_id TEXT NOT NULL DEFAULT 'personal', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0";
+          await db.execute(
+            'CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, opening_balance INTEGER NOT NULL DEFAULT 0, color INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, $sync)',
+          );
+          await db.execute(
+            'CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, icon TEXT NOT NULL, color INTEGER NOT NULL, $sync)',
+          );
+          await db.execute(
+            "CREATE TABLE transactions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, amount INTEGER NOT NULL, account_id TEXT NOT NULL, to_account_id TEXT, category_id TEXT, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', debt_id TEXT, $sync)",
+          );
+          await db.execute(
+            "CREATE TABLE debts (id TEXT PRIMARY KEY, direction TEXT NOT NULL, person TEXT NOT NULL, amount INTEGER NOT NULL, mode TEXT NOT NULL, start_date TEXT NOT NULL, due_date TEXT, note TEXT NOT NULL DEFAULT '', $sync)",
+          );
+          await db.execute(
+            'CREATE TABLE installments (id TEXT PRIMARY KEY, debt_id TEXT NOT NULL, seq INTEGER NOT NULL, due_date TEXT NOT NULL, amount INTEGER NOT NULL, $sync)',
+          );
+          await db.insert('accounts', {
+            'id': 'a',
+            'name': 'نقدي',
+            'type': 'cash',
+            'color': 1,
+            'created_at': 'x',
+            'updated_at': 'x',
+          });
+          await db.insert('transactions', {
+            'id': 't',
+            'kind': 'expense',
+            'amount': 500,
+            'account_id': 'a',
+            'date': '2026-01-01',
+            'created_at': 'x',
+            'updated_at': 'x',
+          });
+        },
+      ),
+    );
     await old.close();
     final db = await AppDatabase.open(factory: f, path: path);
     final s = AppState(db);
@@ -47,12 +79,21 @@ void main() {
     test('edits are dirty until marked clean; re-edits stay dirty', () async {
       final cash = s.accounts.first;
       final exp = s.categoriesOf(TxnKind.expense).first.id;
-      final t = Txn(id: newId(), kind: TxnKind.expense, amount: 100, accountId: cash.id, categoryId: exp, date: DateTime.now());
+      final t = Txn(
+        id: newId(),
+        kind: TxnKind.expense,
+        amount: 100,
+        accountId: cash.id,
+        categoryId: exp,
+        date: DateTime.now(),
+      );
       await s.saveTxn(t);
       final row = (await db.dirtyRows('transactions')).single;
       expect(row['space_id'], personalSpace);
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      await s.saveTxn(Txn(id: t.id, kind: TxnKind.expense, amount: 200, accountId: cash.id, categoryId: exp, date: DateTime.now()));
+      await s.saveTxn(
+        Txn(id: t.id, kind: TxnKind.expense, amount: 200, accountId: cash.id, categoryId: exp, date: DateTime.now()),
+      );
       await db.markClean('transactions', t.id, row['updated_at'] as String); // stale upload
       expect(await db.dirtyRows('transactions'), hasLength(1));
       final fresh = (await db.dirtyRows('transactions')).single;
@@ -64,7 +105,10 @@ void main() {
       final cash = s.accounts.first;
       final remote = {
         ...Account(id: cash.id, name: 'من السحابة', type: AccountType.cash, openingBalance: 0, color: 1).toMap(),
-        'space_id': personalSpace, 'created_at': '2000', 'updated_at': '2000-01-01T00:00:00Z', 'deleted': 0,
+        'space_id': personalSpace,
+        'created_at': '2000',
+        'updated_at': '2000-01-01T00:00:00Z',
+        'deleted': 0,
       };
       await db.applyRemote('accounts', remote); // local is dirty and newer
       await s.load();
@@ -90,7 +134,16 @@ void main() {
       expect(s.accounts.single.id, isNot(personalCash));
       expect(s.currentSpace.members, ['a', 'b']);
       final exp = s.categoriesOf(TxnKind.expense).first.id;
-      await s.saveTxn(Txn(id: 'ft', kind: TxnKind.expense, amount: 900, accountId: s.accounts.single.id, categoryId: exp, date: DateTime.now()));
+      await s.saveTxn(
+        Txn(
+          id: 'ft',
+          kind: TxnKind.expense,
+          amount: 900,
+          accountId: s.accounts.single.id,
+          categoryId: exp,
+          date: DateTime.now(),
+        ),
+      );
       expect(s.txns.single.spaceId, 'f-1');
       await s.switchSpace('p-1');
       expect(s.txns, isEmpty);

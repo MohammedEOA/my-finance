@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
-
 import 'package:provider/provider.dart';
 
+import '../services/export.dart';
 import '../services/sync.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
 import 'account_screen.dart';
 import 'accounts_screen.dart';
-import 'family_screen.dart';
+import 'budgets_screen.dart';
 import 'categories_screen.dart';
+import 'family_screen.dart';
+import 'goals_screen.dart';
+import 'lock_gate.dart';
+import 'recurring_screen.dart';
+
+const appVersion = '0.4.0';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -14,6 +22,7 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sync = context.watch<SyncService>();
+    final s = context.watch<AppState>();
     void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد')),
@@ -31,7 +40,65 @@ class MoreScreen extends StatelessWidget {
             subtitle: const Text('تصنيفات الدخل والمصروف'),
             onTap: () => open(const CategoriesScreen()),
           ),
+          ListTile(
+            leading: const Icon(Icons.pie_chart_outline),
+            title: const Text('الميزانيات'),
+            subtitle: const Text('حد شهري لكل تصنيف مع تنبيه عند الاقتراب'),
+            onTap: () => open(const BudgetsScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.repeat),
+            title: const Text('العمليات المتكررة'),
+            subtitle: const Text('الراتب والإيجار والاشتراكات تُسجَّل تلقائياً'),
+            onTap: () => open(const RecurringScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.savings_outlined),
+            title: const Text('أهداف الادخار'),
+            subtitle: const Text('حدّد هدفاً وتابع تقدّمك'),
+            onTap: () => open(const GoalsScreen()),
+          ),
           const Divider(),
+          ListTile(
+            leading: const Icon(Icons.table_chart_outlined),
+            title: const Text('تصدير إلى Excel'),
+            subtitle: const Text('كل العمليات أو شهر محدد'),
+            onTap: () => _exportExcel(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined),
+            title: const Text('تقرير شهري PDF'),
+            onTap: () async {
+              final m = await pickMonth(context);
+              if (m != null && context.mounted) {
+                await _run(context, () => Exporter(context.read<AppState>()).sharePdf(m));
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.backup_outlined),
+            title: const Text('نسخة احتياطية'),
+            subtitle: const Text('احفظ ملفاً بكل بياناتك أو استعده'),
+            onTap: () => _backup(context),
+          ),
+          const Divider(),
+          SwitchListTile(
+            secondary: const Icon(Icons.fingerprint),
+            title: const Text('قفل التطبيق بالبصمة'),
+            subtitle: const Text('يُطلب عند فتح التطبيق'),
+            value: s.lockEnabled,
+            onChanged: (v) async {
+              final messenger = ScaffoldMessenger.of(context);
+              if (v) {
+                final err = await verifyLockAvailable();
+                if (err != null) {
+                  messenger.showSnackBar(SnackBar(content: Text(err)));
+                  return;
+                }
+              }
+              await s.setLock(v);
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.cloud_sync_outlined),
             title: const Text('الحساب والمزامنة'),
@@ -47,11 +114,92 @@ class MoreScreen extends StatelessWidget {
           const AboutListTile(
             icon: Icon(Icons.info_outline),
             applicationName: 'مالي',
-            applicationVersion: '0.3.0',
+            applicationVersion: appVersion,
             child: Text('عن التطبيق'),
           ),
         ],
       ),
     );
   }
+}
+
+Future<void> _run(BuildContext context, Future<void> Function() job) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await job();
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('تعذّر التصدير: $e')));
+  }
+}
+
+Future<void> _exportExcel(BuildContext context) async {
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(title: const Text('كل العمليات'), onTap: () => Navigator.pop(c, 'all')),
+          ListTile(title: const Text('شهر محدد'), onTap: () => Navigator.pop(c, 'month')),
+        ],
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  DateTime? month;
+  if (choice == 'month') {
+    month = await pickMonth(context);
+    if (month == null) return;
+  }
+  if (!context.mounted) return;
+  await _run(context, () => Exporter(context.read<AppState>()).shareExcel(month: month));
+}
+
+Future<void> _backup(BuildContext context) async {
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.upload_file),
+            title: const Text('حفظ نسخة احتياطية'),
+            subtitle: const Text('أرسلها لنفسك أو احفظها في Drive'),
+            onTap: () => Navigator.pop(c, 'save'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore),
+            title: const Text('استعادة من ملف'),
+            subtitle: const Text('يدمج الملف مع بياناتك الحالية دون حذف شيء'),
+            onTap: () => Navigator.pop(c, 'restore'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  final exporter = Exporter(context.read<AppState>());
+  final messenger = ScaffoldMessenger.of(context);
+  if (choice == 'save') {
+    await _run(context, exporter.shareBackup);
+  } else {
+    final msg = await exporter.restoreBackup();
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+}
+
+/// Simple month picker: the last 24 months.
+Future<DateTime?> pickMonth(BuildContext context) {
+  final now = DateTime.now();
+  final months = [for (var i = 0; i < 24; i++) DateTime(now.year, now.month - i)];
+  return showModalBottomSheet<DateTime>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [for (final m in months) ListTile(title: Text(formatMonth(m)), onTap: () => Navigator.pop(c, m))],
+      ),
+    ),
+  );
 }

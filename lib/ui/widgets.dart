@@ -79,6 +79,7 @@ class TxnTile extends StatelessWidget {
       subtitle = account?.name ?? '';
     }
     if (txn.note.isNotEmpty) subtitle = '$subtitle · ${txn.note}';
+    if (txn.receipt != null) subtitle = '📎 $subtitle';
     return ListTile(
       leading: leading,
       title: Text(title),

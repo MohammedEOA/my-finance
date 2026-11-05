@@ -68,6 +68,24 @@ class Reminders {
     }
   }
 
+  int _alertId = 1000;
+
+  /// Immediate notification (budget warnings).
+  Future<void> showNow(String title, String body) async {
+    if (!_ready) return;
+    await _plugin.show(id: _alertId++, title: title, body: body, notificationDetails: _alertDetails);
+  }
+
+  static const _alertDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'budget_alerts',
+      'تنبيهات الميزانية',
+      channelDescription: 'تنبيه عند الاقتراب من حد الميزانية أو تجاوزه',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+  );
+
   Future<void> sync(AppState s) async {
     if (!_ready) return;
     final items = <({String key, DateTime when, String title, String body})>[];
@@ -85,7 +103,9 @@ class Reminders {
     if (signature == _lastSignature) return;
     _lastSignature = signature;
 
-    await _plugin.cancelAll();
+    for (var n = 0; n < 50; n++) {
+      await _plugin.cancel(id: n);
+    }
     for (var n = 0; n < chosen.length; n++) {
       final i = chosen[n];
       await _plugin.zonedSchedule(

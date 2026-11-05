@@ -51,6 +51,28 @@ class _SignedIn extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Card(
+          child: ListTile(
+            leading: Icon(Icons.email_outlined, color: sync.email == null ? expenseColor : null),
+            title: Text(sync.email ?? 'لا يوجد بريد للاسترجاع'),
+            subtitle: Text(sync.email == null ? 'أضف بريداً ليمكنك استرجاع الرمز إن نسيته' : 'بريد استرجاع الرمز'),
+            trailing: TextButton(
+              onPressed: () => _editEmail(context),
+              child: Text(sync.email == null ? 'إضافة' : 'تغيير'),
+            ),
+          ),
+        ),
+        if (sync.serverOutdated) ...[
+          const SizedBox(height: 8),
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.warning_amber, color: expenseColor),
+              title: Text('قاعدة البيانات في السحابة تحتاج تحديثاً'),
+              subtitle: Text('بعض الميزات الجديدة لن تُزامَن حتى يُشغَّل ملف التحديث في Supabase.'),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Card(
           child: Column(
             children: [
               ListTile(
@@ -76,7 +98,7 @@ class _SignedIn extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'بياناتك تُحفظ على جوالك وتُرفع تلقائياً عند توفر الإنترنت. لو غيّرت جوالك، سجّل الدخول بنفس الاسم والرمز وستعود كل بياناتك.',
+          'بياناتك تُحفظ على جوالك وتُرفع تلقائياً عند توفر الإنترنت. لو غيّرت جوالك، سجّل الدخول بنفس الحساب وستعود كل بياناتك.',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 24),
@@ -160,11 +182,20 @@ class _SignInForm extends StatefulWidget {
 class _SignInFormState extends State<_SignInForm> {
   bool _newAccount = true;
   final _user = TextEditingController();
+  final _email = TextEditingController();
   final _pass = TextEditingController();
   final _pass2 = TextEditingController();
   bool _busy = false;
   bool _hide = true;
   String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_user, _email, _pass, _pass2]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   Future<void> _submit() async {
     final sync = context.read<SyncService>();
@@ -176,7 +207,9 @@ class _SignInFormState extends State<_SignInForm> {
       _busy = true;
       _error = null;
     });
-    final err = _newAccount ? await sync.register(_user.text, _pass.text) : await sync.login(_user.text, _pass.text);
+    final err = _newAccount
+        ? await sync.register(_user.text, _email.text, _pass.text)
+        : await sync.login(_user.text, _pass.text);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -204,19 +237,34 @@ class _SignInFormState extends State<_SignInForm> {
         Text(
           _newAccount
               ? 'أنشئ حساباً لتُحفظ بياناتك في السحابة وتشاركها مع عائلتك. ما سجّلته على هذا الجوال سيُرفع إلى حسابك.'
-              : 'سجّل الدخول لاسترجاع بياناتك من السحابة. لو نسيت الرمز، يعيّن لك مدير المشروع رمزاً جديداً.',
+              : 'سجّل الدخول لاسترجاع بياناتك من السحابة.',
         ),
         const SizedBox(height: 16),
         TextField(
           controller: _user,
           textDirection: TextDirection.ltr,
           autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: 'اسم المستخدم',
-            helperText: 'بالإنجليزي: حروف صغيرة وأرقام و _',
-            prefixIcon: Icon(Icons.person_outline),
+          keyboardType: _newAccount ? TextInputType.text : TextInputType.emailAddress,
+          decoration: InputDecoration(
+            labelText: _newAccount ? 'اسم المستخدم' : 'اسم المستخدم أو البريد',
+            helperText: _newAccount ? 'بالإنجليزي: حروف صغيرة وأرقام و _' : null,
+            prefixIcon: const Icon(Icons.person_outline),
           ),
         ),
+        if (_newAccount) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _email,
+            textDirection: TextDirection.ltr,
+            autocorrect: false,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'البريد الإلكتروني',
+              helperText: 'يصلك عليه كود لاسترجاع الرمز إن نسيته',
+              prefixIcon: Icon(Icons.email_outlined),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           controller: _pass,
@@ -239,8 +287,6 @@ class _SignInFormState extends State<_SignInForm> {
             textDirection: TextDirection.ltr,
             decoration: const InputDecoration(labelText: 'تأكيد الرمز السري', prefixIcon: Icon(Icons.lock_outline)),
           ),
-          const SizedBox(height: 8),
-          const Text('لو نسيت الرمز لاحقاً، يمكن لمدير المشروع (أنت) تعيين رمز جديد لأي حساب من لوحة Supabase.'),
         ],
         if (_error != null)
           Padding(
@@ -257,7 +303,203 @@ class _SignInFormState extends State<_SignInForm> {
                 : Text(_newAccount ? 'إنشاء الحساب' : 'دخول'),
           ),
         ),
+        if (!_newAccount) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(initialLogin: _user.text.trim()))),
+            child: const Text('نسيت الرمز السري؟'),
+          ),
+        ],
       ],
     );
   }
+}
+
+/// Two steps: send a code to the account's email, then enter it with a new password.
+class ForgotPasswordScreen extends StatefulWidget {
+  final String initialLogin;
+  const ForgotPasswordScreen({super.key, this.initialLogin = ''});
+
+  @override
+  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+}
+
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  late final _login = TextEditingController(text: widget.initialLogin);
+  final _code = TextEditingController();
+  final _pass = TextEditingController();
+  final _pass2 = TextEditingController();
+  String? _email; // set once the code was sent
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_login, _code, _pass, _pass2]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final (email, err) = await context.read<SyncService>().sendRecoveryCode(_login.text);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = err;
+      if (email != null) _email = email;
+    });
+  }
+
+  Future<void> _reset() async {
+    if (_pass.text != _pass2.text) {
+      setState(() => _error = 'الرمزان غير متطابقين');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await context.read<SyncService>().resetWithCode(_email!, _code.text, _pass.text);
+    if (!mounted) return;
+    if (err == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تعيين الرمز الجديد ودخلت حسابك')));
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = err;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sent = _email != null;
+    return Scaffold(
+      appBar: AppBar(title: const Text('استرجاع الرمز السري')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (!sent) ...[
+            const Text('اكتب اسم المستخدم أو البريد، وسنرسل كوداً إلى بريدك المسجّل.'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _login,
+              textDirection: TextDirection.ltr,
+              autocorrect: false,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'اسم المستخدم أو البريد',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+            ),
+          ] else ...[
+            Text('أرسلنا كوداً إلى $_email. اكتبه هنا مع الرمز الجديد. (تفقّد مجلد الرسائل غير المرغوبة)'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _code,
+              textDirection: TextDirection.ltr,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'الكود من البريد', prefixIcon: Icon(Icons.pin_outlined)),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _pass,
+              obscureText: true,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'الرمز الجديد', prefixIcon: Icon(Icons.lock_outline)),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _pass2,
+              obscureText: true,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'تأكيد الرمز', prefixIcon: Icon(Icons.lock_outline)),
+            ),
+          ],
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(_error!, style: const TextStyle(color: expenseColor)),
+            ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: _busy ? null : (sent ? _reset : _send),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: _busy
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text(sent ? 'تعيين الرمز الجديد' : 'إرسال الكود'),
+            ),
+          ),
+          if (sent) TextButton(onPressed: _busy ? null : _send, child: const Text('إعادة إرسال الكود')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Adds or changes the email used for password recovery.
+Future<void> _editEmail(BuildContext context) async {
+  final sync = context.read<SyncService>();
+  final messenger = ScaffoldMessenger.of(context);
+  final email = TextEditingController(text: sync.email ?? '');
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('بريد الاسترجاع'),
+      content: TextField(
+        controller: email,
+        textDirection: TextDirection.ltr,
+        keyboardType: TextInputType.emailAddress,
+        decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('إرسال كود')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final newEmail = email.text.trim().toLowerCase();
+  final err = await sync.requestEmailChange(newEmail);
+  if (err != null) {
+    messenger.showSnackBar(SnackBar(content: Text(err)));
+    return;
+  }
+  if (!context.mounted) return;
+  final code = TextEditingController();
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('تأكيد البريد'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('أرسلنا كوداً إلى $newEmail'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: code,
+            textDirection: TextDirection.ltr,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'الكود'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تأكيد')),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  final err2 = await sync.confirmEmailChange(newEmail, code.text);
+  messenger.showSnackBar(SnackBar(content: Text(err2 ?? 'تم حفظ بريد الاسترجاع')));
 }

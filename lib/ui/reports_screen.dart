@@ -48,6 +48,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ],
           ),
           const SizedBox(height: 16),
+          _Insights(month: _month),
           Text('المصروفات حسب التصنيف', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           if (byCat.isEmpty)
@@ -195,5 +196,54 @@ class _SixMonths extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _Insights extends StatelessWidget {
+  final DateTime month;
+  const _Insights({required this.month});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final items = s.monthInsights(month);
+    if (items.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        color: theme.colorScheme.tertiaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.lightbulb_outline),
+                  const SizedBox(width: 8),
+                  Text('ملاحظات مقارنة بالشهر السابق', style: theme.textTheme.titleSmall),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final i in items)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Text(_describe(i.category.name, i.now, i.before)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _describe(String name, int now, int before) {
+    if (before == 0) return '• $name: مصروف جديد هذا الشهر (${formatMoney(now)})';
+    if (now == 0) return '• $name: لم تصرف عليه هذا الشهر (كان ${formatMoney(before)})';
+    final pct = ((now - before).abs() * 100 / before).round();
+    return now > before
+        ? '• $name: زاد $pct٪ (${formatMoney(now)} مقابل ${formatMoney(before)})'
+        : '• $name: نقص $pct٪ (${formatMoney(now)} مقابل ${formatMoney(before)})';
   }
 }

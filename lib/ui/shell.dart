@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
+
+import '../data/models.dart';
 
 import '../services/sync.dart';
 
@@ -28,11 +31,23 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // Pick up changes made by family members while the app is open.
+    HomeWidget.initiallyLaunchedFromHomeWidget().then(_fromWidget);
+    _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
+  }
+
+  StreamSubscription<Uri?>? _widgetClicks;
+
+  /// Quick-add buttons on the home-screen widget open the add screen.
+  void _fromWidget(Uri? uri) {
+    if (uri == null || uri.host != 'add' || !mounted) return;
+    final kind = uri.queryParameters['kind'] == 'income' ? TxnKind.income : TxnKind.expense;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(initialKind: kind)));
   }
 
   @override
   void dispose() {
+    _widgetClicks?.cancel();
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

@@ -99,6 +99,7 @@ class Txn {
   final DateTime date;
   final String note;
   final String? debtId;
+  final String? receipt; // storage path of the receipt photo
 
   const Txn({
     this.spaceId = '',
@@ -111,6 +112,7 @@ class Txn {
     required this.date,
     this.note = '',
     this.debtId,
+    this.receipt,
   });
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -124,6 +126,7 @@ class Txn {
     date: DateTime.parse(m['date'] as String),
     note: (m['note'] as String?) ?? '',
     debtId: m['debt_id'] as String?,
+    receipt: m['receipt'] as String?,
   );
 
   Map<String, Object?> toMap() => {
@@ -268,5 +271,160 @@ class Space {
     'kind': kind,
     'invite_code': inviteCode,
     'members': members.join(','),
+  };
+}
+
+class Budget {
+  final String spaceId;
+  final String id;
+  final String categoryId;
+  final int amount; // monthly limit, halalas
+
+  const Budget({this.spaceId = '', required this.id, required this.categoryId, required this.amount});
+
+  factory Budget.fromMap(Map<String, Object?> m) => Budget(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    categoryId: m['category_id'] as String,
+    amount: m['amount'] as int,
+  );
+
+  Map<String, Object?> toMap() => {'id': id, 'category_id': categoryId, 'amount': amount};
+}
+
+enum Frequency { weekly, monthly, yearly }
+
+const frequencyLabels = {Frequency.weekly: 'أسبوعياً', Frequency.monthly: 'شهرياً', Frequency.yearly: 'سنوياً'};
+
+class Recurring {
+  final String spaceId;
+  final String id;
+  final TxnKind kind;
+  final int amount;
+  final String accountId;
+  final String? toAccountId;
+  final String? categoryId;
+  final String note;
+  final Frequency frequency;
+  final DateTime startDate;
+  final DateTime nextDate; // first date not yet generated
+  final bool active;
+
+  const Recurring({
+    this.spaceId = '',
+    required this.id,
+    required this.kind,
+    required this.amount,
+    required this.accountId,
+    this.toAccountId,
+    this.categoryId,
+    this.note = '',
+    required this.frequency,
+    required this.startDate,
+    required this.nextDate,
+    this.active = true,
+  });
+
+  factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    kind: TxnKind.values.byName(m['kind'] as String),
+    amount: m['amount'] as int,
+    accountId: m['account_id'] as String,
+    toAccountId: m['to_account_id'] as String?,
+    categoryId: m['category_id'] as String?,
+    note: (m['note'] as String?) ?? '',
+    frequency: Frequency.values.byName(m['frequency'] as String),
+    startDate: DateTime.parse(m['start_date'] as String),
+    nextDate: DateTime.parse(m['next_date'] as String),
+    active: (m['active'] as int) == 1,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'kind': kind.name,
+    'amount': amount,
+    'account_id': accountId,
+    'to_account_id': toAccountId,
+    'category_id': categoryId,
+    'note': note,
+    'frequency': frequency.name,
+    'start_date': dayString(startDate),
+    'next_date': dayString(nextDate),
+    'active': active ? 1 : 0,
+  };
+
+  Recurring copyWith({DateTime? nextDate, bool? active}) => Recurring(
+    spaceId: spaceId,
+    id: id,
+    kind: kind,
+    amount: amount,
+    accountId: accountId,
+    toAccountId: toAccountId,
+    categoryId: categoryId,
+    note: note,
+    frequency: frequency,
+    startDate: startDate,
+    nextDate: nextDate ?? this.nextDate,
+    active: active ?? this.active,
+  );
+
+  /// The occurrence after [d], keeping the original day of month where possible.
+  DateTime after(DateTime d) => switch (frequency) {
+    Frequency.weekly => DateTime(d.year, d.month, d.day + 7),
+    Frequency.monthly => _clampDay(d.year, d.month + 1, startDate.day),
+    Frequency.yearly => _clampDay(d.year + 1, startDate.month, startDate.day),
+  };
+
+  static DateTime _clampDay(int y, int m, int day) {
+    final last = DateTime(y, m + 1, 0).day;
+    return DateTime(y, m, day > last ? last : day);
+  }
+}
+
+class Goal {
+  final String spaceId;
+  final String id;
+  final String name;
+  final int target;
+  final int saved;
+  final DateTime? targetDate;
+  final String? accountId; // when set, progress follows that account's balance
+  final String icon;
+  final int color;
+
+  const Goal({
+    this.spaceId = '',
+    required this.id,
+    required this.name,
+    required this.target,
+    this.saved = 0,
+    this.targetDate,
+    this.accountId,
+    this.icon = 'savings',
+    this.color = 0xFF2E7D32,
+  });
+
+  factory Goal.fromMap(Map<String, Object?> m) => Goal(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    name: m['name'] as String,
+    target: m['target'] as int,
+    saved: m['saved'] as int,
+    targetDate: m['target_date'] == null ? null : DateTime.parse(m['target_date'] as String),
+    accountId: m['account_id'] as String?,
+    icon: m['icon'] as String,
+    color: m['color'] as int,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'target': target,
+    'saved': saved,
+    'target_date': targetDate == null ? null : dayString(targetDate!),
+    'account_id': accountId,
+    'icon': icon,
+    'color': color,
   };
 }

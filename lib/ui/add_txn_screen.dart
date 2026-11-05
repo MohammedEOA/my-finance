@@ -4,11 +4,13 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import '../services/receipts.dart';
 import 'widgets.dart';
 
 class AddTxnScreen extends StatefulWidget {
   final Txn? existing;
-  const AddTxnScreen({super.key, this.existing});
+  final TxnKind initialKind;
+  const AddTxnScreen({super.key, this.existing, this.initialKind = TxnKind.expense});
 
   @override
   State<AddTxnScreen> createState() => _AddTxnScreenState();
@@ -23,13 +25,15 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   String? _toAccountId;
   late DateTime _date;
   String? _error;
+  late final String _id = widget.existing?.id ?? newId();
+  late String? _receipt = widget.existing?.receipt;
 
   @override
   void initState() {
     super.initState();
     final s = context.read<AppState>();
     final e = widget.existing;
-    _kind = e?.kind ?? TxnKind.expense;
+    _kind = e?.kind ?? widget.initialKind;
     _date = e?.date ?? DateTime.now();
     _categoryId = e?.categoryId;
     _accountId = e?.accountId ?? (s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null);
@@ -66,7 +70,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     }
     await s.saveTxn(
       Txn(
-        id: widget.existing?.id ?? newId(),
+        id: _id,
         kind: _kind,
         amount: amount!,
         accountId: _accountId!,
@@ -74,6 +78,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         categoryId: _kind == TxnKind.transfer ? null : _categoryId,
         date: _date,
         note: _note.text.trim(),
+        receipt: _receipt,
       ),
     );
     if (mounted) Navigator.of(context).pop();
@@ -187,6 +192,16 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             controller: _note,
             decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
           ),
+          const SizedBox(height: 12),
+          _ReceiptField(
+            txn: widget.existing,
+            receipt: _receipt,
+            onPick: (camera) async {
+              final name = await Receipts.pick(camera: camera, txnId: _id);
+              if (name != null) setState(() => _receipt = name);
+            },
+            onRemove: () => setState(() => _receipt = null),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: expenseColor)),
@@ -196,6 +211,82 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             onPressed: _save,
             icon: const Icon(Icons.check),
             label: const Padding(padding: EdgeInsets.all(12), child: Text('حفظ')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReceiptField extends StatelessWidget {
+  final Txn? txn;
+  final String? receipt;
+  final void Function(bool camera) onPick;
+  final VoidCallback onRemove;
+  const _ReceiptField({required this.txn, required this.receipt, required this.onPick, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    if (receipt == null) {
+      return Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => onPick(true),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('تصوير الفاتورة'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => onPick(false),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('من المعرض'),
+            ),
+          ),
+        ],
+      );
+    }
+    final probe = Txn(
+      id: txn?.id ?? '',
+      spaceId: txn?.spaceId ?? '',
+      kind: TxnKind.expense,
+      amount: 1,
+      accountId: '',
+      date: DateTime.now(),
+      receipt: receipt,
+    );
+    return Card(
+      child: Column(
+        children: [
+          FutureBuilder(
+            future: Receipts.open(probe),
+            builder: (context, snap) {
+              final f = snap.data;
+              if (snap.connectionState != ConnectionState.done) {
+                return const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()));
+              }
+              if (f == null) {
+                return const SizedBox(height: 80, child: Center(child: Text('الصورة غير متاحة حالياً')));
+              }
+              return InkWell(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(title: const Text('الفاتورة')),
+                      body: InteractiveViewer(child: Center(child: Image.file(f))),
+                    ),
+                  ),
+                ),
+                child: Image.file(f, height: 200, fit: BoxFit.cover, width: double.infinity),
+              );
+            },
+          ),
+          TextButton.icon(
+            onPressed: onRemove,
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('إزالة الصورة'),
           ),
         ],
       ),

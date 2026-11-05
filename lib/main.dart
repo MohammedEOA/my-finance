@@ -10,8 +10,10 @@ import 'config.dart';
 
 import 'data/db.dart';
 import 'services/reminders.dart';
+import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
 import 'state/app_state.dart';
+import 'ui/lock_gate.dart';
 import 'ui/shell.dart';
 
 Future<void> main() async {
@@ -25,11 +27,19 @@ Future<void> main() async {
   } catch (_) {
     // Reminders are a convenience; the app must still open without them.
   }
+  final widget = HomeWidgetSync();
   state.onChanged = (s) async {
     try {
       await reminders.sync(s);
     } catch (_) {}
+    try {
+      await widget.update(s);
+    } catch (_) {}
   };
+  state.onAlert = (title, body) {
+    reminders.showNow(title, body).catchError((_) {});
+  };
+  await state.runRecurring();
   await state.load();
 
   final sync = SyncService(state);
@@ -74,7 +84,7 @@ class MyFinanceApp extends StatelessWidget {
         useMaterial3: true,
         inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
       ),
-      home: const Shell(),
+      home: const LockGate(child: Shell()),
     );
   }
 }

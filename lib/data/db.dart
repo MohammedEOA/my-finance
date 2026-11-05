@@ -8,7 +8,16 @@ import 'models.dart';
 /// (personal + family spaces) can be added later without migrating data.
 const personalSpace = 'personal';
 
-const syncedTables = ['accounts', 'categories', 'transactions', 'debts', 'installments'];
+const syncedTables = [
+  'accounts',
+  'categories',
+  'transactions',
+  'debts',
+  'installments',
+  'budgets',
+  'recurring',
+  'goals',
+];
 
 const _sync =
     '''
@@ -27,17 +36,21 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
           await _createDebtSchema(db);
-          await _createSyncSchema(db);
+          await _createSyncSchema(db, const ['accounts', 'categories', 'transactions', 'debts', 'installments']);
+          await _createV4Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
           if (from < 2) await _createDebtSchema(db);
-          if (from < 3) await _createSyncSchema(db);
+          if (from < 3) {
+            await _createSyncSchema(db, const ['accounts', 'categories', 'transactions', 'debts', 'installments']);
+          }
+          if (from < 4) await _createV4Schema(db);
         },
       ),
     );
@@ -102,8 +115,8 @@ class AppDatabase {
 
   /// dirty = changed on this phone and not yet uploaded. Existing rows start
   /// dirty so they are uploaded on the first sync.
-  static Future<void> _createSyncSchema(Database db) async {
-    for (final t in syncedTables) {
+  static Future<void> _createSyncSchema(Database db, List<String> tables) async {
+    for (final t in tables) {
       await db.execute('ALTER TABLE $t ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1');
     }
     await db.execute('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -112,6 +125,45 @@ class AppDatabase {
       "invite_code TEXT, members TEXT NOT NULL DEFAULT '')",
     );
     await db.insert('spaces', {'id': personalSpace, 'name': 'شخصي', 'kind': 'personal'});
+  }
+
+  /// Budgets, recurring transactions, savings goals and receipt photos.
+  static Future<void> _createV4Schema(Database db) async {
+    await db.execute("ALTER TABLE transactions ADD COLUMN receipt TEXT");
+    await db.execute('''
+      CREATE TABLE budgets (
+        id TEXT PRIMARY KEY,
+        category_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        $_sync,
+        dirty INTEGER NOT NULL DEFAULT 1)''');
+    await db.execute('''
+      CREATE TABLE recurring (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        account_id TEXT NOT NULL,
+        to_account_id TEXT,
+        category_id TEXT,
+        note TEXT NOT NULL DEFAULT '',
+        frequency TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        next_date TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        $_sync,
+        dirty INTEGER NOT NULL DEFAULT 1)''');
+    await db.execute('''
+      CREATE TABLE goals (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        target INTEGER NOT NULL,
+        saved INTEGER NOT NULL DEFAULT 0,
+        target_date TEXT,
+        account_id TEXT,
+        icon TEXT NOT NULL,
+        color INTEGER NOT NULL,
+        $_sync,
+        dirty INTEGER NOT NULL DEFAULT 1)''');
   }
 
   /// Default cash account and categories for a new space.
@@ -354,6 +406,66 @@ class AppDatabase {
     await db.update('transactions', gone, where: 'debt_id = ?', whereArgs: [id]);
     await db.update('installments', gone, where: 'debt_id = ?', whereArgs: [id]);
     await _softDelete('debts', id);
+  }
+
+  // ---------- budgets / recurring / goals ----------
+  Future<List<Budget>> budgets() async =>
+      (await db.query('budgets', where: 'deleted = 0', orderBy: 'created_at')).map(Budget.fromMap).toList();
+  Future<void> saveBudget(Budget b, String spaceId) => _upsert('budgets', b.toMap(), spaceId);
+  Future<void> deleteBudget(String id) => _softDelete('budgets', id);
+
+  Future<List<Recurring>> recurring() async =>
+      (await db.query('recurring', where: 'deleted = 0', orderBy: 'created_at')).map(Recurring.fromMap).toList();
+  Future<void> saveRecurring(Recurring r, String spaceId) => _upsert('recurring', r.toMap(), spaceId);
+  Future<void> deleteRecurring(String id) => _softDelete('recurring', id);
+
+  Future<List<Goal>> goals() async =>
+      (await db.query('goals', where: 'deleted = 0', orderBy: 'created_at')).map(Goal.fromMap).toList();
+  Future<void> saveGoal(Goal g, String spaceId) => _upsert('goals', g.toMap(), spaceId);
+  Future<void> deleteGoal(String id) => _softDelete('goals', id);
+
+  /// Inserts a generated transaction unless it already exists (ids are
+  /// deterministic, so two family phones never create the same one twice).
+  Future<bool> insertTxnIfMissing(Txn t, String spaceId) async {
+    final exists = await db.query('transactions', columns: ['id'], where: 'id = ?', whereArgs: [t.id]);
+    if (exists.isNotEmpty) return false;
+    final now = nowIso();
+    await db.insert('transactions', {
+      ...t.toMap(),
+      'space_id': spaceId,
+      'created_at': now,
+      'updated_at': now,
+      'dirty': 1,
+    });
+    return true;
+  }
+
+  /// Full dump of this phone's data, for a backup file.
+  Future<Map<String, List<Map<String, Object?>>>> dumpAll() async => {
+    for (final t in syncedTables) t: await db.query(t),
+    'spaces': await db.query('spaces'),
+  };
+
+  /// Restores a backup file: rows are merged (newer edit wins) and marked for upload.
+  Future<int> restoreDump(Map<String, dynamic> dump) async {
+    var n = 0;
+    await db.transaction((tx) async {
+      for (final t in syncedTables) {
+        final rows = (dump[t] as List?) ?? const [];
+        for (final r in rows.cast<Map<String, dynamic>>()) {
+          final local = await tx.query(t, columns: ['updated_at'], where: 'id = ?', whereArgs: [r['id']]);
+          if (local.isNotEmpty && (local.first['updated_at'] as String).compareTo(r['updated_at'] as String) >= 0) {
+            continue;
+          }
+          await tx.insert(t, {...r, 'dirty': 1}, conflictAlgorithm: ConflictAlgorithm.replace);
+          n++;
+        }
+      }
+      for (final sp in ((dump['spaces'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+        await tx.insert('spaces', sp, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+    return n;
   }
 
   Future<void> close() => db.close();

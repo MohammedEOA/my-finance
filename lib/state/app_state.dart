@@ -157,6 +157,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<Account> _allAccounts = [];
   List<Category> _allCategories = [];
   List<Txn> _allTxns = [];
+  List<Txn> get allTxns => _allTxns;
   List<Debt> _allDebts = [];
   List<Installment> _allInstallments = [];
 
@@ -171,6 +172,21 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<Debt> debts = [];
   @override
   List<Installment> installments = [];
+
+  List<Budget> _allBudgets = [];
+  List<Recurring> _allRecurring = [];
+  List<Goal> _allGoals = [];
+  List<Budget> budgets = [];
+  List<Recurring> recurring = [];
+  List<Goal> goals = [];
+
+  bool lockEnabled = false;
+
+  Future<void> setLock(bool v) async {
+    lockEnabled = v;
+    await _db.setMeta('lock_enabled', v ? '1' : null);
+    notifyListeners();
+  }
 
   List<Space> spaces = [];
   String currentSpaceId = personalSpace;
@@ -194,7 +210,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allTxns = await _db.transactions();
     _allDebts = await _db.debts();
     _allInstallments = await _db.installments();
+    _allBudgets = await _db.budgets();
+    _allRecurring = await _db.recurring();
+    _allGoals = await _db.goals();
     spaces = await _db.spaces();
+    lockEnabled = await _db.getMeta('lock_enabled') == '1';
     final saved = await _db.getMeta('current_space');
     currentSpaceId = spaces.any((s) => s.id == saved)
         ? saved!
@@ -212,6 +232,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
     txns = v.txns;
     debts = v.debts;
     installments = v.installments;
+    budgets = _allBudgets.where((x) => x.spaceId == currentSpaceId).toList();
+    recurring = _allRecurring.where((x) => x.spaceId == currentSpaceId).toList();
+    goals = _allGoals.where((x) => x.spaceId == currentSpaceId).toList();
   }
 
   SpaceView viewOf(String spaceId) => SpaceView(
@@ -229,6 +252,142 @@ class AppState extends ChangeNotifier with FinanceQueries {
     notifyListeners();
   }
 
+  /// Shows a notification (set in main); used for budget warnings.
+  void Function(String title, String body)? onAlert;
+
+  // ---------------- budgets ----------------
+
+  Budget? budgetFor(String? categoryId) {
+    for (final b in budgets) {
+      if (b.categoryId == categoryId) return b;
+    }
+    return null;
+  }
+
+  int spentIn(String categoryId, DateTime month) =>
+      txnsInMonth(month)
+          .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId)
+          .fold(0, (s, t) => s + t.amount);
+
+  /// Budgets at or above 80% this month, most used first.
+  List<(Budget, int)> budgetsNearLimit() {
+    final now = DateTime.now();
+    final list = [
+      for (final b in budgets)
+        if (spentIn(b.categoryId, now) >= b.amount * 0.8) (b, spentIn(b.categoryId, now)),
+    ]..sort((a, b) => (b.$2 / b.$1.amount).compareTo(a.$2 / a.$1.amount));
+    return list;
+  }
+
+  void _checkBudget(Txn t, int before) {
+    if (t.kind != TxnKind.expense || t.categoryId == null) return;
+    final b = budgetFor(t.categoryId);
+    if (b == null) return;
+    final now = DateTime.now();
+    if (t.date.year != now.year || t.date.month != now.month) return;
+    final after = spentIn(t.categoryId!, now);
+    final name = category(t.categoryId)?.name ?? '';
+    if (before < b.amount && after >= b.amount) {
+      onAlert?.call('تجاوزت ميزانية $name', 'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر');
+    } else if (before < b.amount * 0.8 && after >= b.amount * 0.8) {
+      onAlert?.call('اقتربت من حد ميزانية $name', 'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر');
+    }
+  }
+
+  Future<void> saveBudget(Budget b) async {
+    await _db.saveBudget(b, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteBudget(String id) async {
+    await _db.deleteBudget(id);
+    await _afterLocalChange();
+  }
+
+  // ---------------- recurring ----------------
+
+  Future<void> saveRecurring(Recurring r) async {
+    await _db.saveRecurring(r, currentSpaceId);
+    await runRecurring();
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteRecurring(String id) async {
+    await _db.deleteRecurring(id);
+    await _afterLocalChange();
+  }
+
+  /// Creates every recurring transaction that has come due (in all spaces).
+  /// Returns how many were created.
+  Future<int> runRecurring() async {
+    final today = DateTime.now();
+    final end = DateTime(today.year, today.month, today.day);
+    var created = 0;
+    for (final r in await _db.recurring()) {
+      if (!r.active) continue;
+      var next = r.nextDate;
+      var guard = 0;
+      while (!next.isAfter(end) && guard++ < 500) {
+        if (await _db.insertTxnIfMissing(
+          Txn(
+            id: 'r-${r.id}-${dayString(next)}',
+            kind: r.kind,
+            amount: r.amount,
+            accountId: r.accountId,
+            toAccountId: r.kind == TxnKind.transfer ? r.toAccountId : null,
+            categoryId: r.kind == TxnKind.transfer ? null : r.categoryId,
+            date: next,
+            note: r.note,
+          ),
+          r.spaceId,
+        )) {
+          created++;
+        }
+        next = r.after(next);
+      }
+      if (next != r.nextDate) await _db.saveRecurring(r.copyWith(nextDate: next), r.spaceId);
+    }
+    return created;
+  }
+
+  // ---------------- goals ----------------
+
+  int goalProgress(Goal g) => g.accountId != null && account(g.accountId) != null ? balanceOf(g.accountId!) : g.saved;
+
+  Future<void> saveGoal(Goal g) async {
+    await _db.saveGoal(g, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteGoal(String id) async {
+    await _db.deleteGoal(id);
+    await _afterLocalChange();
+  }
+
+  // ---------------- insights ----------------
+
+  /// Expense categories that changed notably compared with the previous month.
+  List<({Category category, int now, int before})> monthInsights(DateTime month) {
+    final prev = DateTime(month.year, month.month - 1);
+    final cur = {for (final e in byCategory(txnsInMonth(month), TxnKind.expense)) e.key.id: e};
+    final old = {for (final e in byCategory(txnsInMonth(prev), TxnKind.expense)) e.key.id: e.value};
+    final out = <({Category category, int now, int before})>[];
+    for (final e in cur.values) {
+      final before = old[e.key.id] ?? 0;
+      if (before == 0 || (e.value - before).abs() * 100 >= before * 30) {
+        if (e.value >= 5000 || before >= 5000) out.add((category: e.key, now: e.value, before: before));
+      }
+    }
+    for (final entry in old.entries) {
+      if (!cur.containsKey(entry.key) && entry.value >= 5000) {
+        final c = category(entry.key);
+        if (c != null) out.add((category: c, now: 0, before: entry.value));
+      }
+    }
+    out.sort((a, b) => (b.now - b.before).abs().compareTo((a.now - a.before).abs()));
+    return out.take(5).toList();
+  }
+
   Future<void> _afterLocalChange() async {
     await load();
     _syncTimer?.cancel();
@@ -240,8 +399,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
   // ---------------- edits (always into the current space) ----------------
 
   Future<void> saveTxn(Txn t) async {
+    final before = t.categoryId == null ? 0 : spentIn(t.categoryId!, DateTime.now());
+    final old = txns.where((x) => x.id == t.id).firstOrNull;
+    final adjusted = old != null && old.categoryId == t.categoryId && old.kind == TxnKind.expense
+        ? before - old.amount
+        : before;
     await _db.saveTxn(t, currentSpaceId);
     await _afterLocalChange();
+    _checkBudget(t, adjusted);
   }
 
   Future<void> deleteTxn(String id) async {

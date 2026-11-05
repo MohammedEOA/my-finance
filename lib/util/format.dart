@@ -78,6 +78,12 @@ const Map<String, IconData> appIcons = {
   'card': Icons.credit_card,
   'wallet': Icons.account_balance_wallet,
   'savings': Icons.savings,
+  'car': Icons.directions_car_filled,
+  'house': Icons.house,
+  'umbrella': Icons.beach_access,
+  'emergency': Icons.health_and_safety,
+  'ring': Icons.diamond,
+  'kaaba': Icons.mosque,
 };
 
 IconData iconFor(String key) => appIcons[key] ?? Icons.category;

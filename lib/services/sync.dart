@@ -6,6 +6,7 @@ import '../data/db.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'receipts.dart';
 
 /// Sign-in plus two-way sync with Supabase.
 ///
@@ -50,13 +51,24 @@ class SyncService extends ChangeNotifier {
     return null;
   }
 
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   /// Returns an error message, or null on success.
-  Future<String?> register(String username, String password) async {
+  Future<String?> register(String username, String email, String password) async {
     username = username.trim().toLowerCase();
+    email = email.trim().toLowerCase();
     final invalid = validate(username, password);
     if (invalid != null) return invalid;
+    if (!_emailPattern.hasMatch(email)) return 'اكتب بريداً إلكترونياً صحيحاً';
     try {
-      final res = await _c.auth.signUp(email: emailFor(username), password: password, data: {'username': username});
+      bool taken = false;
+      try {
+        taken = await _c.rpc('username_taken', params: {'p_username': username}) == true;
+      } on PostgrestException {
+        // Older server without the check; setup_account still rejects duplicates.
+      }
+      if (taken) return 'اسم المستخدم محجوز، اختر اسماً آخر';
+      final res = await _c.auth.signUp(email: email, password: password, data: {'username': username});
       if (res.session == null) {
         return 'أُنشئ الحساب لكن «تأكيد البريد» مفعّل في Supabase. أطفئه ثم سجّل الدخول.';
       }
@@ -69,14 +81,98 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<String?> login(String username, String password) async {
-    username = username.trim().toLowerCase();
+  /// Email for a login name: an email as typed, or the one behind a username.
+  Future<String?> _resolveEmail(String login) async {
+    login = login.trim().toLowerCase();
+    if (login.contains('@')) return login;
     try {
-      await _c.auth.signInWithPassword(email: emailFor(username), password: password);
+      return await _c.rpc('login_email', params: {'p_username': login}) as String?;
+    } on PostgrestException {
+      return null; // server not updated yet: fall back to the synthetic address
+    }
+  }
+
+  /// [login] is an email or a username.
+  Future<String?> login(String login, String password) async {
+    try {
+      final email = await _resolveEmail(login) ?? emailFor(login.trim().toLowerCase());
+      final res = await _c.auth.signInWithPassword(email: email, password: password);
+      final username = res.user?.userMetadata?['username'] as String? ?? login.trim().toLowerCase();
       await _afterSignIn(username);
       return null;
     } on AuthException catch (e) {
       return _authMessage(e);
+    } catch (e) {
+      return _networkMessage(e);
+    }
+  }
+
+  // ---------------- password recovery by email ----------------
+
+  /// Step 1: emails a one-time code. Returns the email used, or throws a message.
+  Future<(String?, String?)> sendRecoveryCode(String login) async {
+    try {
+      final email = await _resolveEmail(login);
+      if (email == null || email.endsWith('@users.myfinance.app')) {
+        return (null, 'لا يوجد بريد مرتبط بهذا الحساب. اطلب من مدير المشروع تعيين رمز جديد.');
+      }
+      await _c.auth.resetPasswordForEmail(email);
+      return (email, null);
+    } on AuthException catch (e) {
+      return (null, _authMessage(e));
+    } catch (e) {
+      return (null, _networkMessage(e));
+    }
+  }
+
+  /// Step 2: the code from the email plus the new password.
+  Future<String?> resetWithCode(String email, String code, String newPassword) async {
+    if (newPassword.length < 6) return 'الرمز 6 خانات على الأقل';
+    try {
+      final res = await _c.auth.verifyOTP(type: OtpType.recovery, email: email, token: code.trim());
+      if (res.session == null) return 'الكود غير صحيح أو انتهت صلاحيته';
+      await _c.auth.updateUser(UserAttributes(password: newPassword));
+      await _afterSignIn(res.user?.userMetadata?['username'] as String? ?? email.split('@').first);
+      return null;
+    } on AuthException catch (e) {
+      return e.message.toLowerCase().contains('expired') || e.message.toLowerCase().contains('invalid')
+          ? 'الكود غير صحيح أو انتهت صلاحيته'
+          : _authMessage(e);
+    } catch (e) {
+      return _networkMessage(e);
+    }
+  }
+
+  /// The real email of the signed-in account, or null for username-only accounts.
+  String? get email {
+    final e = configured ? _c.auth.currentUser?.email : null;
+    return e == null || e.endsWith('@users.myfinance.app') ? null : e;
+  }
+
+  /// Adds or changes the recovery email: sends a confirmation code to it.
+  Future<String?> requestEmailChange(String newEmail) async {
+    newEmail = newEmail.trim().toLowerCase();
+    if (!_emailPattern.hasMatch(newEmail)) return 'اكتب بريداً إلكترونياً صحيحاً';
+    try {
+      await _c.auth.updateUser(UserAttributes(email: newEmail));
+      return null;
+    } on AuthException catch (e) {
+      return _authMessage(e);
+    } catch (e) {
+      return _networkMessage(e);
+    }
+  }
+
+  Future<String?> confirmEmailChange(String newEmail, String code) async {
+    try {
+      await _c.auth.verifyOTP(type: OtpType.emailChange, email: newEmail.trim().toLowerCase(), token: code.trim());
+      await _c.auth.refreshSession();
+      notifyListeners();
+      return null;
+    } on AuthException catch (e) {
+      return e.message.toLowerCase().contains('expired') || e.message.toLowerCase().contains('invalid')
+          ? 'الكود غير صحيح أو انتهت صلاحيته'
+          : _authMessage(e);
     } catch (e) {
       return _networkMessage(e);
     }
@@ -179,9 +275,16 @@ class SyncService extends ChangeNotifier {
     syncing = true;
     notifyListeners();
     try {
+      serverOutdated = false;
       await _refreshSpaces();
       await _push();
       await _pull();
+      if (await state.runRecurring() > 0) await _push();
+      try {
+        await Receipts.uploadPending(_db, state.allTxns);
+      } catch (e) {
+        debugPrint('receipt upload failed: $e');
+      }
       lastSync = DateTime.now();
       await _db.setMeta('last_sync', lastSync!.toIso8601String());
       error = null;
@@ -216,13 +319,34 @@ class SyncService extends ChangeNotifier {
     await _db.replaceSpaces(list);
   }
 
+  /// True when the server lacks tables or columns this version uses.
+  bool serverOutdated = false;
+
+  static bool _missingTable(PostgrestException e) =>
+      e.code == 'PGRST205' || e.code == '42P01' || e.message.contains('Could not find the table');
+
   Future<void> _push() async {
     final spaceIds = (await _db.spaces()).map((s) => s.id).toSet();
     for (final t in syncedTables) {
       final rows = (await _db.dirtyRows(t)).where((r) => spaceIds.contains(r['space_id'])).toList();
       for (var i = 0; i < rows.length; i += 200) {
         final chunk = rows.sublist(i, i + 200 > rows.length ? rows.length : i + 200);
-        await _c.from(t).upsert([for (final r in chunk) Map.of(r)..remove('dirty')]);
+        final payload = [for (final r in chunk) Map.of(r)..remove('dirty')];
+        try {
+          await _c.from(t).upsert(payload);
+        } on PostgrestException catch (e) {
+          if (_missingTable(e)) {
+            serverOutdated = true;
+            break; // keep the rows dirty until the server has the table
+          }
+          if (e.code == 'PGRST204' && t == 'transactions') {
+            // Server lacks the receipt column: send the rest of the data anyway.
+            serverOutdated = true;
+            await _c.from(t).upsert([for (final r in payload) r..remove('receipt')]);
+          } else {
+            rethrow;
+          }
+        }
         for (final r in chunk) {
           await _db.markClean(t, r['id'] as String, r['updated_at'] as String);
         }
@@ -236,7 +360,14 @@ class SyncService extends ChangeNotifier {
       // A small overlap catches writes that committed out of order.
       var from = last > 50 ? last - 50 : 0;
       while (true) {
-        final rows = (await _c.from(t).select().gt('rev', from).order('rev').limit(1000)) as List;
+        List rows;
+        try {
+          rows = (await _c.from(t).select().gt('rev', from).order('rev').limit(1000)) as List;
+        } on PostgrestException catch (e) {
+          if (!_missingTable(e)) rethrow;
+          serverOutdated = true;
+          break;
+        }
         for (final r in rows.cast<Map<String, dynamic>>()) {
           final rev = (r['rev'] as num).toInt();
           if (rev > last) last = rev;
@@ -266,7 +397,11 @@ class SyncService extends ChangeNotifier {
   String _authMessage(AuthException e) {
     final m = e.message.toLowerCase();
     if (m.contains('invalid login')) return 'اسم المستخدم أو الرمز غير صحيح';
-    if (m.contains('already registered') || m.contains('already exists')) return 'اسم المستخدم محجوز، اختر اسماً آخر';
+    if (m.contains('already registered') || m.contains('already exists')) return 'هذا البريد مسجّل من قبل، جرّب الدخول';
+    if (m.contains('rate limit') || m.contains('too many')) return 'محاولات كثيرة، انتظر قليلاً ثم حاول';
+    if (m.contains('smtp') || m.contains('sending')) {
+      return 'تعذّر إرسال البريد. تأكد من إعداد البريد (SMTP) في Supabase.';
+    }
     if (m.contains('password')) return 'الرمز ضعيف، استخدم 6 خانات على الأقل';
     return 'تعذّر الدخول: ${e.message}';
   }

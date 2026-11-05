@@ -6,6 +6,8 @@ import '../state/app_state.dart';
 import '../util/format.dart';
 import '../services/sync.dart';
 import 'accounts_screen.dart';
+import 'budgets_screen.dart';
+import 'goals_screen.dart';
 import 'debt_detail_screen.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
@@ -107,6 +109,24 @@ class HomeScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ],
+            if (s.budgetsNearLimit().isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _SectionHeader(
+                title: 'ميزانيات قاربت الحد',
+                action: 'الكل',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BudgetsScreen())),
+              ),
+              Card(child: Column(children: [for (final b in s.budgetsNearLimit()) BudgetTile(b.$1)])),
+            ],
+            if (s.goals.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _SectionHeader(
+                title: 'أهداف الادخار',
+                action: 'الكل',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoalsScreen())),
+              ),
+              for (final g in s.goals.take(2)) GoalCard(g),
             ],
             const SizedBox(height: 16),
             _SectionHeader(title: 'آخر العمليات'),
