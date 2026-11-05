@@ -36,11 +36,7 @@ class Reminders {
     _ready = true;
   }
 
-  Future<void> sync(AppState s) async {
-    if (!_ready) return;
-    final items = <({String key, DateTime when, String title, String body})>[];
-    final now = tz.TZDateTime.now(tz.local);
-
+  void _collect(SpaceView s, List<({String key, DateTime when, String title, String body})> items) {
     for (final d in s.debts) {
       if (s.isClosed(d)) continue;
       final who = d.direction == DebtDirection.owedToMe ? 'تحصيل من ${d.person}' : 'سداد لـ ${d.person}';
@@ -69,6 +65,17 @@ class Reminders {
           body: body,
         ));
       }
+    }
+  }
+
+  Future<void> sync(AppState s) async {
+    if (!_ready) return;
+    final items = <({String key, DateTime when, String title, String body})>[];
+    final now = tz.TZDateTime.now(tz.local);
+
+    for (final space in s.spaces) {
+      final v = s.viewOf(space.id);
+      _collect(v, items);
     }
 
     final upcoming = items.where((i) => i.when.isAfter(now)).toList()..sort((a, b) => a.when.compareTo(b.when));

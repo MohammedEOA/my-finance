@@ -93,8 +93,12 @@ void main() {
   test('lent debt moves money out, payments bring it back', () async {
     final cash = s.accounts.first;
     final d = Debt(
-      id: newId(), direction: DebtDirection.owedToMe, person: 'خالد', amount: 300000,
-      mode: DebtMode.scheduled, startDate: DateTime(2026, 1, 1),
+      id: newId(),
+      direction: DebtDirection.owedToMe,
+      person: 'خالد',
+      amount: 300000,
+      mode: DebtMode.scheduled,
+      startDate: DateTime(2026, 1, 1),
     );
     await s.saveDebt(d, AppState.buildSchedule(d.id, d.amount, 3, DateTime(2026, 2, 1)), accountId: cash.id);
     expect(s.balanceOf(cash.id), -300000);
@@ -126,8 +130,13 @@ void main() {
   test('borrowed debt without account link leaves balance alone', () async {
     final cash = s.accounts.first;
     final d = Debt(
-      id: newId(), direction: DebtDirection.iOwe, person: 'البنك', amount: 50000,
-      mode: DebtMode.lump, startDate: DateTime(2026, 1, 1), dueDate: DateTime(2026, 6, 1),
+      id: newId(),
+      direction: DebtDirection.iOwe,
+      person: 'البنك',
+      amount: 50000,
+      mode: DebtMode.lump,
+      startDate: DateTime(2026, 1, 1),
+      dueDate: DateTime(2026, 6, 1),
     );
     await s.saveDebt(d, const []);
     expect(s.balanceOf(cash.id), 0);

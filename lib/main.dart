@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'config.dart';
 
 import 'data/db.dart';
 import 'services/reminders.dart';
+import 'services/sync.dart';
 import 'state/app_state.dart';
 import 'ui/shell.dart';
 
@@ -25,7 +31,24 @@ Future<void> main() async {
     } catch (_) {}
   };
   await state.load();
-  runApp(ChangeNotifierProvider.value(value: state, child: const MyFinanceApp()));
+
+  final sync = SyncService(state);
+  if (cloudConfigured) {
+    await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
+    await sync.init();
+    state.onLocalEdit = sync.sync;
+    unawaited(sync.sync());
+  }
+
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: state),
+        ChangeNotifierProvider.value(value: sync),
+      ],
+      child: const MyFinanceApp(),
+    ),
+  );
 }
 
 class MyFinanceApp extends StatelessWidget {

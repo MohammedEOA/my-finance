@@ -21,6 +21,7 @@ const accountTypeIcons = {
 };
 
 class Account {
+  final String spaceId;
   final String id;
   final String name;
   final AccountType type;
@@ -29,6 +30,7 @@ class Account {
   final bool archived;
 
   const Account({
+    this.spaceId = '',
     required this.id,
     required this.name,
     required this.type,
@@ -38,6 +40,7 @@ class Account {
   });
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
+    spaceId: (m['space_id'] as String?) ?? '',
     id: m['id'] as String,
     name: m['name'] as String,
     type: AccountType.values.byName(m['type'] as String),
@@ -57,15 +60,24 @@ class Account {
 }
 
 class Category {
+  final String spaceId;
   final String id;
   final String name;
   final TxnKind kind; // income or expense
   final String icon;
   final int color;
 
-  const Category({required this.id, required this.name, required this.kind, required this.icon, required this.color});
+  const Category({
+    this.spaceId = '',
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.icon,
+    required this.color,
+  });
 
   factory Category.fromMap(Map<String, Object?> m) => Category(
+    spaceId: (m['space_id'] as String?) ?? '',
     id: m['id'] as String,
     name: m['name'] as String,
     kind: TxnKind.values.byName(m['kind'] as String),
@@ -77,6 +89,7 @@ class Category {
 }
 
 class Txn {
+  final String spaceId;
   final String id;
   final TxnKind kind;
   final int amount; // halalas, always positive
@@ -88,6 +101,7 @@ class Txn {
   final String? debtId;
 
   const Txn({
+    this.spaceId = '',
     required this.id,
     required this.kind,
     required this.amount,
@@ -100,6 +114,7 @@ class Txn {
   });
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
+    spaceId: (m['space_id'] as String?) ?? '',
     id: m['id'] as String,
     kind: TxnKind.values.byName(m['kind'] as String),
     amount: m['amount'] as int,
@@ -138,6 +153,7 @@ const debtModeLabels = {
 };
 
 class Debt {
+  final String spaceId;
   final String id;
   final DebtDirection direction;
   final String person;
@@ -148,6 +164,7 @@ class Debt {
   final String note;
 
   const Debt({
+    this.spaceId = '',
     required this.id,
     required this.direction,
     required this.person,
@@ -165,6 +182,7 @@ class Debt {
   TxnKind get openingKind => direction == DebtDirection.owedToMe ? TxnKind.debtOut : TxnKind.debtIn;
 
   factory Debt.fromMap(Map<String, Object?> m) => Debt(
+    spaceId: (m['space_id'] as String?) ?? '',
     id: m['id'] as String,
     direction: DebtDirection.values.byName(m['direction'] as String),
     person: m['person'] as String,
@@ -188,6 +206,7 @@ class Debt {
 }
 
 class Installment {
+  final String spaceId;
   final String id;
   final String debtId;
   final int seq;
@@ -195,6 +214,7 @@ class Installment {
   final int amount;
 
   const Installment({
+    this.spaceId = '',
     required this.id,
     required this.debtId,
     required this.seq,
@@ -203,6 +223,7 @@ class Installment {
   });
 
   factory Installment.fromMap(Map<String, Object?> m) => Installment(
+    spaceId: (m['space_id'] as String?) ?? '',
     id: m['id'] as String,
     debtId: m['debt_id'] as String,
     seq: m['seq'] as int,
@@ -221,3 +242,31 @@ class Installment {
 
 String dayString(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class Space {
+  final String id;
+  final String name;
+  final String kind; // personal | family
+  final String? inviteCode;
+  final List<String> members;
+
+  const Space({required this.id, required this.name, required this.kind, this.inviteCode, this.members = const []});
+
+  bool get isFamily => kind == 'family';
+
+  factory Space.fromMap(Map<String, Object?> m) => Space(
+    id: m['id'] as String,
+    name: m['name'] as String,
+    kind: m['kind'] as String,
+    inviteCode: m['invite_code'] as String?,
+    members: ((m['members'] as String?) ?? '').split(',').where((x) => x.isNotEmpty).toList(),
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'kind': kind,
+    'invite_code': inviteCode,
+    'members': members.join(','),
+  };
+}

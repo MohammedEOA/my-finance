@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'package:provider/provider.dart';
+
+import '../services/sync.dart';
+import 'account_screen.dart';
 import 'accounts_screen.dart';
+import 'family_screen.dart';
 import 'categories_screen.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -8,6 +13,7 @@ class MoreScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sync = context.watch<SyncService>();
     void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد')),
@@ -26,16 +32,22 @@ class MoreScreen extends StatelessWidget {
             onTap: () => open(const CategoriesScreen()),
           ),
           const Divider(),
-          const ListTile(
-            enabled: false,
-            leading: Icon(Icons.family_restroom),
-            title: Text('المساحة العائلية والمزامنة'),
-            subtitle: Text('قريباً'),
+          ListTile(
+            leading: const Icon(Icons.cloud_sync_outlined),
+            title: const Text('الحساب والمزامنة'),
+            subtitle: Text(sync.signedIn ? 'مسجّل باسم ${sync.username}' : 'احفظ بياناتك في السحابة'),
+            onTap: () => open(const AccountScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.family_restroom),
+            title: const Text('المساحة العائلية'),
+            subtitle: const Text('حسابات ومصروفات مشتركة مع العائلة'),
+            onTap: () => open(const FamilyScreen()),
           ),
           const AboutListTile(
             icon: Icon(Icons.info_outline),
             applicationName: 'مالي',
-            applicationVersion: '0.2.0',
+            applicationVersion: '0.3.0',
             child: Text('عن التطبيق'),
           ),
         ],

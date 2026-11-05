@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import '../services/sync.dart';
 import 'accounts_screen.dart';
 import 'debt_detail_screen.dart';
+import 'space_switcher.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -21,96 +23,99 @@ class HomeScreen extends StatelessWidget {
     final recent = s.txns.take(6).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('مالي')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-        children: [
-          Card(
-            color: theme.colorScheme.primaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('الرصيد الكلي', style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 4),
-                  AmountText(s.totalBalance, style: theme.textTheme.headlineMedium),
-                  const SizedBox(height: 16),
-                  Text(formatMonth(DateTime.now()), style: theme.textTheme.labelLarge),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Stat(label: 'الدخل', value: income, kind: TxnKind.income),
-                      ),
-                      Expanded(
-                        child: _Stat(label: 'المصروف', value: expense, kind: TxnKind.expense),
-                      ),
-                      Expanded(
-                        child: _Stat(label: 'الصافي', value: income - expense),
-                      ),
-                    ],
-                  ),
-                ],
+      appBar: AppBar(title: const Text('مالي'), actions: const [SpaceSwitcher()]),
+      body: RefreshIndicator(
+        onRefresh: () => context.read<SyncService>().sync(),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+          children: [
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('الرصيد الكلي', style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 4),
+                    AmountText(s.totalBalance, style: theme.textTheme.headlineMedium),
+                    const SizedBox(height: 16),
+                    Text(formatMonth(DateTime.now()), style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _Stat(label: 'الدخل', value: income, kind: TxnKind.income),
+                        ),
+                        Expanded(
+                          child: _Stat(label: 'المصروف', value: expense, kind: TxnKind.expense),
+                        ),
+                        Expanded(
+                          child: _Stat(label: 'الصافي', value: income - expense),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          _SectionHeader(
-            title: 'الحسابات',
-            action: 'إدارة',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen())),
-          ),
-          Card(
-            child: Column(
-              children: [
-                for (final a in s.activeAccounts)
-                  ListTile(
-                    leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
-                    title: Text(a.name),
-                    subtitle: Text(accountTypeLabels[a.type]!),
-                    trailing: AmountText(s.balanceOf(a.id)),
-                  ),
-              ],
-            ),
-          ),
-          if (s.debts.isNotEmpty) ...[
             const SizedBox(height: 16),
-            _SectionHeader(title: 'الديون'),
+            _SectionHeader(
+              title: 'الحسابات',
+              action: 'إدارة',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen())),
+            ),
             Card(
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.call_received, color: incomeColor),
-                    title: const Text('لي عند الناس'),
-                    trailing: AmountText(s.totalRemaining(DebtDirection.owedToMe)),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.call_made, color: expenseColor),
-                    title: const Text('عليّ للناس'),
-                    trailing: AmountText(s.totalRemaining(DebtDirection.iOwe)),
-                  ),
-                  for (final d in _dueSoon(s))
+                  for (final a in s.activeAccounts)
                     ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.alarm),
-                      title: Text(d.$1.person),
-                      subtitle: Text('${formatShortDate(d.$2)} · ${formatMoney(d.$3)}'),
-                      onTap: () =>
-                          Navigator.of(context)
-                              .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: d.$1.id))),
+                      leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
+                      title: Text(a.name),
+                      subtitle: Text(accountTypeLabels[a.type]!),
+                      trailing: AmountText(s.balanceOf(a.id)),
                     ),
                 ],
               ),
             ),
+            if (s.debts.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _SectionHeader(title: 'الديون'),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.call_received, color: incomeColor),
+                      title: const Text('لي عند الناس'),
+                      trailing: AmountText(s.totalRemaining(DebtDirection.owedToMe)),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.call_made, color: expenseColor),
+                      title: const Text('عليّ للناس'),
+                      trailing: AmountText(s.totalRemaining(DebtDirection.iOwe)),
+                    ),
+                    for (final d in _dueSoon(s))
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.alarm),
+                        title: Text(d.$1.person),
+                        subtitle: Text('${formatShortDate(d.$2)} · ${formatMoney(d.$3)}'),
+                        onTap: () =>
+                            Navigator.of(context)
+                                .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: d.$1.id))),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            _SectionHeader(title: 'آخر العمليات'),
+            if (recent.isEmpty)
+              const EmptyHint(icon: Icons.receipt_long, text: 'لا توجد عمليات بعد.\nاضغط زر + لإضافة أول دخل أو مصروف.')
+            else
+              Card(child: Column(children: [for (final t in recent) TxnTile(t)])),
           ],
-          const SizedBox(height: 16),
-          _SectionHeader(title: 'آخر العمليات'),
-          if (recent.isEmpty)
-            const EmptyHint(icon: Icons.receipt_long, text: 'لا توجد عمليات بعد.\nاضغط زر + لإضافة أول دخل أو مصروف.')
-          else
-            Card(child: Column(children: [for (final t in recent) TxnTile(t)])),
-        ],
+        ),
       ),
     );
   }

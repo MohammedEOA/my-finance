@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'space_switcher.dart';
 import 'widgets.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -28,7 +29,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final byCat = s.byCategory(list, TxnKind.expense);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('التقارير')),
+      appBar: AppBar(title: const Text('التقارير'), actions: const [SpaceSwitcher()]),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
         children: [

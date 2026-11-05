@@ -1,35 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../data/db.dart';
 import '../data/models.dart';
 import '../util/format.dart';
 
-/// Holds everything in memory (personal data stays small) and recomputes
-/// balances from transactions, so a balance can never drift out of sync.
-class AppState extends ChangeNotifier {
-  final AppDatabase _db;
-  AppState(this._db);
-
-  List<Account> accounts = [];
-  List<Category> categories = [];
-  List<Txn> txns = [];
-  List<Debt> debts = [];
-  List<Installment> installments = [];
-  bool loaded = false;
-
-  /// Called after every load so reminders always match the data (set in main).
-  Future<void> Function(AppState)? onChanged;
-
-  Future<void> load() async {
-    accounts = await _db.accounts();
-    categories = await _db.categories();
-    txns = await _db.transactions();
-    debts = await _db.debts();
-    installments = await _db.installments();
-    loaded = true;
-    notifyListeners();
-    await onChanged?.call(this);
-  }
+/// All read-only calculations over one space's data. Balances are always
+/// recomputed from transactions, so a balance can never drift out of sync.
+mixin FinanceQueries {
+  List<Account> get accounts;
+  List<Category> get categories;
+  List<Txn> get txns;
+  List<Debt> get debts;
+  List<Installment> get installments;
 
   List<Account> get activeAccounts => accounts.where((a) => !a.archived).toList();
 
@@ -93,41 +77,6 @@ class AppState extends ChangeNotifier {
     return entries;
   }
 
-  Future<void> saveTxn(Txn t) async {
-    await _db.saveTxn(t);
-    await load();
-  }
-
-  Future<void> deleteTxn(String id) async {
-    await _db.deleteTxn(id);
-    await load();
-  }
-
-  Future<void> saveAccount(Account a) async {
-    await _db.saveAccount(a);
-    await load();
-  }
-
-  /// Returns false when the account has transactions (archive it instead).
-  Future<bool> deleteAccount(String id) async {
-    if (await _db.accountInUse(id)) return false;
-    await _db.deleteAccount(id);
-    await load();
-    return true;
-  }
-
-  Future<void> saveCategory(Category c) async {
-    await _db.saveCategory(c);
-    await load();
-  }
-
-  Future<void> deleteCategory(String id) async {
-    await _db.deleteCategory(id);
-    await load();
-  }
-
-  // ---------------- debts ----------------
-
   Debt? debt(String? id) {
     for (final d in debts) {
       if (d.id == id) return d;
@@ -181,6 +130,149 @@ class AppState extends ChangeNotifier {
   List<Debt> openDebts(DebtDirection dir) => debts.where((d) => d.direction == dir && !isClosed(d)).toList();
 
   int totalRemaining(DebtDirection dir) => openDebts(dir).fold(0, (s, d) => s + remainingOf(d));
+}
+
+/// A read-only snapshot of one space (used for reminders across all spaces).
+class SpaceView with FinanceQueries {
+  @override
+  final List<Account> accounts;
+  @override
+  final List<Category> categories;
+  @override
+  final List<Txn> txns;
+  @override
+  final List<Debt> debts;
+  @override
+  final List<Installment> installments;
+  SpaceView(this.accounts, this.categories, this.txns, this.debts, this.installments);
+}
+
+class AppState extends ChangeNotifier with FinanceQueries {
+  final AppDatabase _db;
+  AppState(this._db);
+
+  AppDatabase get db => _db;
+
+  // Every row on the phone, all spaces.
+  List<Account> _allAccounts = [];
+  List<Category> _allCategories = [];
+  List<Txn> _allTxns = [];
+  List<Debt> _allDebts = [];
+  List<Installment> _allInstallments = [];
+
+  // The current space only (what every screen shows).
+  @override
+  List<Account> accounts = [];
+  @override
+  List<Category> categories = [];
+  @override
+  List<Txn> txns = [];
+  @override
+  List<Debt> debts = [];
+  @override
+  List<Installment> installments = [];
+
+  List<Space> spaces = [];
+  String currentSpaceId = personalSpace;
+  bool loaded = false;
+
+  Space get currentSpace => spaces.firstWhere(
+    (s) => s.id == currentSpaceId,
+    orElse: () => const Space(id: personalSpace, name: 'شخصي', kind: 'personal'),
+  );
+
+  /// Called after every load so reminders always match the data (set in main).
+  Future<void> Function(AppState)? onChanged;
+
+  /// Called (debounced) after a local edit so it is uploaded (set in main).
+  Future<void> Function()? onLocalEdit;
+  Timer? _syncTimer;
+
+  Future<void> load() async {
+    _allAccounts = await _db.accounts();
+    _allCategories = await _db.categories();
+    _allTxns = await _db.transactions();
+    _allDebts = await _db.debts();
+    _allInstallments = await _db.installments();
+    spaces = await _db.spaces();
+    final saved = await _db.getMeta('current_space');
+    currentSpaceId = spaces.any((s) => s.id == saved)
+        ? saved!
+        : spaces.firstWhere((s) => s.kind == 'personal', orElse: () => spaces.first).id;
+    _filter();
+    loaded = true;
+    notifyListeners();
+    await onChanged?.call(this);
+  }
+
+  void _filter() {
+    final v = viewOf(currentSpaceId);
+    accounts = v.accounts;
+    categories = v.categories;
+    txns = v.txns;
+    debts = v.debts;
+    installments = v.installments;
+  }
+
+  SpaceView viewOf(String spaceId) => SpaceView(
+    _allAccounts.where((x) => x.spaceId == spaceId).toList(),
+    _allCategories.where((x) => x.spaceId == spaceId).toList(),
+    _allTxns.where((x) => x.spaceId == spaceId).toList(),
+    _allDebts.where((x) => x.spaceId == spaceId).toList(),
+    _allInstallments.where((x) => x.spaceId == spaceId).toList(),
+  );
+
+  Future<void> switchSpace(String id) async {
+    currentSpaceId = id;
+    await _db.setMeta('current_space', id);
+    _filter();
+    notifyListeners();
+  }
+
+  Future<void> _afterLocalChange() async {
+    await load();
+    _syncTimer?.cancel();
+    if (onLocalEdit != null) {
+      _syncTimer = Timer(const Duration(seconds: 2), () => onLocalEdit!());
+    }
+  }
+
+  // ---------------- edits (always into the current space) ----------------
+
+  Future<void> saveTxn(Txn t) async {
+    await _db.saveTxn(t, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteTxn(String id) async {
+    await _db.deleteTxn(id);
+    await _afterLocalChange();
+  }
+
+  Future<void> saveAccount(Account a) async {
+    await _db.saveAccount(a, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  /// Returns false when the account has transactions (archive it instead).
+  Future<bool> deleteAccount(String id) async {
+    if (await _db.accountInUse(id)) return false;
+    await _db.deleteAccount(id);
+    await _afterLocalChange();
+    return true;
+  }
+
+  Future<void> saveCategory(Category c) async {
+    await _db.saveCategory(c, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteCategory(String id) async {
+    await _db.deleteCategory(id);
+    await _afterLocalChange();
+  }
+
+  // ---------------- debts ----------------
 
   /// Splits [total] into [count] monthly installments; the last one absorbs rounding.
   static List<Installment> buildSchedule(String debtId, int total, int count, DateTime first) {
@@ -207,7 +299,7 @@ class AppState extends ChangeNotifier {
   /// Saves a debt. When [accountId] is given, the money is recorded as leaving
   /// (lent) or entering (borrowed) that account on the start date.
   Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId}) async {
-    await _db.saveDebt(d, schedule);
+    await _db.saveDebt(d, schedule, currentSpaceId);
     final existing = openingTxnOf(d);
     if (accountId == null) {
       if (existing != null) await _db.deleteTxn(existing.id);
@@ -222,9 +314,10 @@ class AppState extends ChangeNotifier {
           note: d.note,
           debtId: d.id,
         ),
+        currentSpaceId,
       );
     }
-    await load();
+    await _afterLocalChange();
   }
 
   Future<void> addPayment(Debt d, int amount, String accountId, DateTime date, String note) => saveTxn(
@@ -233,6 +326,6 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteDebt(String id) async {
     await _db.deleteDebt(id);
-    await load();
+    await _afterLocalChange();
   }
 }

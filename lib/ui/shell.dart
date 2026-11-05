@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../services/sync.dart';
 
 import 'add_txn_screen.dart';
 import 'debts_screen.dart';
@@ -14,8 +19,29 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Pick up changes made by family members while the app is open.
+    _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) context.read<SyncService>().sync();
+  }
 
   static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), ReportsScreen(), MoreScreen()];
 

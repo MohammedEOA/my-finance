@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'space_switcher.dart';
 import 'widgets.dart';
 
 class TxnsScreen extends StatefulWidget {
@@ -38,7 +39,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('العمليات')),
+      appBar: AppBar(title: const Text('العمليات'), actions: const [SpaceSwitcher()]),
       body: Column(
         children: [
           MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
