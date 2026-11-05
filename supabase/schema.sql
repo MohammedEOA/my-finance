@@ -178,3 +178,18 @@ grant select, insert, update on public.accounts, public.categories, public.trans
   public.debts, public.installments to authenticated;
 grant select on public.profiles, public.spaces, public.space_members to authenticated;
 grant usage on sequence public.sync_rev to authenticated;
+
+-- ---------- password reset by the project owner ----------
+-- Run from Supabase > SQL Editor only (not callable from the app):
+--   select admin_reset_password('username', 'new-password');
+create or replace function public.admin_reset_password(p_username text, p_password text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare uid uuid;
+begin
+  if length(p_password) < 6 then raise exception 'password must be at least 6 characters'; end if;
+  select id into uid from profiles where username = lower(trim(p_username));
+  if uid is null then raise exception 'no such user: %', p_username; end if;
+  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = uid;
+  return 'password changed for ' || lower(trim(p_username));
+end $$;
+revoke all on function public.admin_reset_password(text, text) from public, anon, authenticated;
