@@ -1,0 +1,109 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../data/models.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
+import 'accounts_screen.dart';
+import 'widgets.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final month = s.txnsInMonth(DateTime.now());
+    final income = s.sumOf(month, TxnKind.income);
+    final expense = s.sumOf(month, TxnKind.expense);
+    final recent = s.txns.take(6).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('مالي')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+        children: [
+          Card(
+            color: theme.colorScheme.primaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('الرصيد الكلي', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                AmountText(s.totalBalance, style: theme.textTheme.headlineMedium),
+                const SizedBox(height: 16),
+                Text(formatMonth(DateTime.now()), style: theme.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: _Stat(label: 'الدخل', value: income, kind: TxnKind.income)),
+                  Expanded(child: _Stat(label: 'المصروف', value: expense, kind: TxnKind.expense)),
+                  Expanded(child: _Stat(label: 'الصافي', value: income - expense)),
+                ]),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _SectionHeader(
+            title: 'الحسابات',
+            action: 'إدارة',
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AccountsScreen())),
+          ),
+          Card(
+            child: Column(children: [
+              for (final a in s.activeAccounts)
+                ListTile(
+                  leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
+                  title: Text(a.name),
+                  subtitle: Text(accountTypeLabels[a.type]!),
+                  trailing: AmountText(s.balanceOf(a.id)),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          _SectionHeader(title: 'آخر العمليات'),
+          if (recent.isEmpty)
+            const EmptyHint(
+                icon: Icons.receipt_long,
+                text: 'لا توجد عمليات بعد.\nاضغط زر + لإضافة أول دخل أو مصروف.')
+          else
+            Card(child: Column(children: [for (final t in recent) TxnTile(t)])),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  final String label;
+  final int value;
+  final TxnKind? kind;
+  const _Stat({required this.label, required this.value, this.kind});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          FittedBox(child: AmountText(value, kind: kind)),
+        ],
+      );
+}
+
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final String? action;
+  final VoidCallback? onTap;
+  const _SectionHeader({required this.title, this.action, this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Row(children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const Spacer(),
+          if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
+        ]),
+      );
+}

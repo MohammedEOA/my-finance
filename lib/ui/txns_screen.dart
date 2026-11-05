@@ -1,0 +1,110 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../data/models.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
+import 'widgets.dart';
+
+class TxnsScreen extends StatefulWidget {
+  const TxnsScreen({super.key});
+
+  @override
+  State<TxnsScreen> createState() => _TxnsScreenState();
+}
+
+class _TxnsScreenState extends State<TxnsScreen> {
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  TxnKind? _kind;
+  String? _accountId;
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final q = _query.trim();
+    final list = s.txnsInMonth(_month).where((t) {
+      if (_kind != null && t.kind != _kind) return false;
+      if (_accountId != null && t.accountId != _accountId && t.toAccountId != _accountId) return false;
+      if (q.isEmpty) return true;
+      final cat = s.category(t.categoryId)?.name ?? '';
+      return t.note.contains(q) || cat.contains(q);
+    }).toList();
+
+    final groups = <String, List<Txn>>{};
+    for (final t in list) {
+      groups.putIfAbsent(dateKey(t.date), () => []).add(t);
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('العمليات')),
+      body: Column(children: [
+        MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: TextField(
+            decoration: const InputDecoration(
+              hintText: 'بحث في الملاحظات والتصنيفات',
+              prefixIcon: Icon(Icons.search),
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Row(children: [
+            for (final e in {null: 'الكل', TxnKind.expense: 'مصروف', TxnKind.income: 'دخل', TxnKind.transfer: 'تحويل'}.entries)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: ChoiceChip(
+                  label: Text(e.value),
+                  selected: _kind == e.key,
+                  onSelected: (_) => setState(() => _kind = e.key),
+                ),
+              ),
+            DropdownButton<String?>(
+              value: _accountId,
+              hint: const Text('كل الحسابات'),
+              underline: const SizedBox(),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('كل الحسابات')),
+                for (final a in s.accounts) DropdownMenuItem(value: a.id, child: Text(a.name)),
+              ],
+              onChanged: (v) => setState(() => _accountId = v),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(children: [
+            const Text('الدخل: '),
+            AmountText(s.sumOf(list, TxnKind.income), kind: TxnKind.income),
+            const Spacer(),
+            const Text('المصروف: '),
+            AmountText(s.sumOf(list, TxnKind.expense), kind: TxnKind.expense),
+          ]),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: list.isEmpty
+              ? const Center(child: EmptyHint(icon: Icons.search_off, text: 'لا توجد عمليات في هذا الشهر'))
+              : ListView(
+                  padding: const EdgeInsets.only(bottom: 120),
+                  children: [
+                    for (final g in groups.entries) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Text(formatDayHeader(parseDateKey(g.key)),
+                            style: Theme.of(context).textTheme.labelLarge),
+                      ),
+                      for (final t in g.value) TxnTile(t),
+                    ],
+                  ],
+                ),
+        ),
+      ]),
+    );
+  }
+}

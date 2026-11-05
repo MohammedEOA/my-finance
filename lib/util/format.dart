@@ -1,0 +1,89 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+final _money = NumberFormat('#,##0.##', 'en');
+
+/// Amounts are stored as halalas (1 SAR = 100 halalas) to avoid rounding errors.
+String formatMoney(int halalas, {bool withCurrency = true}) {
+  final text = _money.format(halalas / 100);
+  return withCurrency ? '$text ر.س' : text;
+}
+
+/// Parses user input such as "1,250.5" or Arabic digits "١٢٥٠٫٥" into halalas.
+int? parseMoney(String input) {
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  var s = input.trim();
+  for (var i = 0; i < 10; i++) {
+    s = s.replaceAll(arabic[i], '$i');
+  }
+  s = s.replaceAll('٫', '.').replaceAll('٬', '').replaceAll(',', '');
+  final value = double.tryParse(s);
+  if (value == null || value <= 0) return null;
+  return (value * 100).round();
+}
+
+final _day = DateFormat('yyyy-MM-dd');
+String dateKey(DateTime d) => _day.format(d);
+DateTime parseDateKey(String s) => _day.parse(s);
+
+String formatDayHeader(DateTime d) {
+  final today = DateTime.now();
+  final t = DateTime(today.year, today.month, today.day);
+  final diff = t.difference(DateTime(d.year, d.month, d.day)).inDays;
+  if (diff == 0) return 'اليوم';
+  if (diff == 1) return 'أمس';
+  return DateFormat('EEEE d MMMM y', 'ar').format(d);
+}
+
+String formatMonth(DateTime d) => DateFormat('MMMM y', 'ar').format(d);
+String formatShortDate(DateTime d) => DateFormat('d MMMM y', 'ar').format(d);
+
+final _rnd = Random.secure();
+
+/// Random 128-bit id, so records created on different phones never collide when syncing.
+String newId() {
+  final b = List<int>.generate(16, (_) => _rnd.nextInt(256));
+  return b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+}
+
+String nowIso() => DateTime.now().toUtc().toIso8601String();
+
+/// Fixed icon set (constant IconData keeps release builds tree-shakable).
+const Map<String, IconData> appIcons = {
+  'salary': Icons.work,
+  'freelance': Icons.laptop,
+  'gift': Icons.card_giftcard,
+  'profit': Icons.trending_up,
+  'other_in': Icons.add_card,
+  'food': Icons.restaurant,
+  'grocery': Icons.shopping_cart,
+  'transport': Icons.directions_car,
+  'fuel': Icons.local_gas_station,
+  'home': Icons.home,
+  'bills': Icons.receipt_long,
+  'phone': Icons.phone_android,
+  'health': Icons.local_hospital,
+  'education': Icons.school,
+  'clothes': Icons.checkroom,
+  'family': Icons.family_restroom,
+  'fun': Icons.celebration,
+  'travel': Icons.flight,
+  'charity': Icons.volunteer_activism,
+  'subscription': Icons.subscriptions,
+  'other_out': Icons.more_horiz,
+  'cash': Icons.payments,
+  'bank': Icons.account_balance,
+  'card': Icons.credit_card,
+  'wallet': Icons.account_balance_wallet,
+  'savings': Icons.savings,
+};
+
+IconData iconFor(String key) => appIcons[key] ?? Icons.category;
+
+const List<int> appColors = [
+  0xFF2E7D32, 0xFF1565C0, 0xFFC62828, 0xFFEF6C00, 0xFF6A1B9A,
+  0xFF00838F, 0xFFAD1457, 0xFF4E342E, 0xFF558B2F, 0xFF283593,
+  0xFFF9A825, 0xFF37474F,
+];
