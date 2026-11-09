@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 
 import 'data/db.dart';
+import 'services/auto_backup.dart';
 import 'services/reminders.dart';
 import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
@@ -41,6 +42,7 @@ Future<void> main() async {
   };
   await state.runRecurring();
   await state.load();
+  unawaited(AutoBackup.runDaily(db));
 
   final sync = SyncService(state);
   if (cloudConfigured) {

@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../services/sync.dart';
+import 'account_screen.dart';
 import 'accounts_screen.dart';
 import 'budgets_screen.dart';
 import 'goals_screen.dart';
@@ -32,6 +33,7 @@ class HomeScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
           children: [
+            const _CloudWarning(),
             Card(
               color: theme.colorScheme.primaryContainer,
               child: Padding(
@@ -196,4 +198,34 @@ class _SectionHeader extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Loud warning while data exists only on this phone.
+class _CloudWarning extends StatelessWidget {
+  const _CloudWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = context.watch<SyncService>();
+    if (!sync.configured) return const SizedBox.shrink();
+    String? text;
+    if (!sync.signedIn) {
+      text = 'بياناتك محفوظة على هذا الجوال فقط. سجّل الدخول لحفظها في السحابة، ولا تحذف التطبيق قبل ذلك.';
+    } else if (sync.error != null && sync.pending > 0) {
+      text = '${sync.pending} تغيير لم يُرفع للسحابة بعد: ${sync.error}';
+    } else if (sync.pending > 0 &&
+        (sync.lastSync == null || DateTime.now().difference(sync.lastSync!) > const Duration(hours: 24))) {
+      text = '${sync.pending} تغيير لم يُرفع للسحابة منذ أكثر من يوم.';
+    }
+    if (text == null) return const SizedBox.shrink();
+    return Card(
+      color: Theme.of(context).colorScheme.errorContainer,
+      child: ListTile(
+        leading: Icon(Icons.cloud_off, color: Theme.of(context).colorScheme.error),
+        title: Text(text),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountScreen())),
+      ),
+    );
+  }
 }

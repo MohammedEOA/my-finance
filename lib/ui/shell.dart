@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 
+import '../services/auto_backup.dart';
 import '../services/sync.dart';
+import '../state/app_state.dart';
 
 import 'add_txn_screen.dart';
 import 'debts_screen.dart';
@@ -55,7 +57,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) context.read<SyncService>().sync();
+    if (state == AppLifecycleState.resumed) {
+      context.read<SyncService>().sync();
+      AutoBackup.runDaily(context.read<AppState>().db);
+    }
   }
 
   static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), ReportsScreen(), MoreScreen()];
