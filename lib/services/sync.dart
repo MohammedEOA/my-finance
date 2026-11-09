@@ -409,7 +409,7 @@ class SyncService extends ChangeNotifier {
   String _networkMessage(Object e) {
     final m = e.toString().toLowerCase();
     if (m.contains('socket') || m.contains('failed host') || m.contains('network') || m.contains('timed out')) {
-      return 'لا يوجد اتصال بالإنترنت';
+      return 'تعذّر الاتصال بالخادم. تأكد من الإنترنت ثم حاول مرة أخرى.';
     }
     return 'حدث خطأ: $e';
   }
