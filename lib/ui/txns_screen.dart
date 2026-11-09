@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'add_txn_screen.dart';
 import 'recurring_screen.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
@@ -43,6 +44,29 @@ class _TxnsScreenState extends State<TxnsScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
+        // The + button follows the open tab: a transaction, or a recurring bill.
+        floatingActionButton: Builder(
+          builder: (context) {
+            final tabs = DefaultTabController.of(context);
+            return AnimatedBuilder(
+              animation: tabs,
+              builder: (context, _) => tabs.index == 0
+                  ? FloatingActionButton(
+                      heroTag: 'add-txn',
+                      tooltip: 'إضافة عملية',
+                      onPressed: () =>
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddTxnScreen())),
+                      child: const Icon(Icons.add),
+                    )
+                  : FloatingActionButton.extended(
+                      heroTag: 'add-recurring',
+                      onPressed: () => openRecurringForm(context, null),
+                      icon: const Icon(Icons.add),
+                      label: const Text('فاتورة متكررة'),
+                    ),
+            );
+          },
+        ),
         appBar: AppBar(
           title: const Text('العمليات'),
           actions: const [SpaceSwitcher()],

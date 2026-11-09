@@ -260,4 +260,22 @@ void main() {
     expect(d.direction, DebtDirection.iOwe);
     expect(s.remainingOf(d), 40000);
   });
+
+  test('shared income for the same category grows one debt with a history', () async {
+    final cat = s.categoriesOf(TxnKind.income).first;
+    final cash = s.accounts.first.id;
+    Txn inc(String id, int amount) =>
+        Txn(id: id, kind: TxnKind.income, amount: amount, accountId: cash, categoryId: cat.id, date: DateTime.now());
+    await s.saveSharedIncome(inc('i1', 100000), 40000);
+    await s.saveSharedIncome(inc('i2', 50000), 10000);
+    expect(s.debts, hasLength(1));
+    final d = s.debts.single;
+    expect(d.amount, 50000);
+    expect(s.remainingOf(d), 50000);
+    expect(s.increasesOf(d), hasLength(1));
+    expect(s.balanceOf(cash), 150000);
+    await s.removeDebtIncrease(d, s.increasesOf(d).single);
+    expect(s.debts.single.amount, 40000);
+    expect(s.balanceOf(cash), 140000);
+  });
 }

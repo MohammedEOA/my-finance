@@ -86,12 +86,18 @@ mixin FinanceQueries {
 
   List<Txn> paymentsOf(Debt d) => txns.where((t) => t.debtId == d.id && t.kind == d.paymentKind).toList();
 
+  /// The transaction that created the debt (increases have ids starting "add-").
   Txn? openingTxnOf(Debt d) {
     for (final t in txns) {
-      if (t.debtId == d.id && t.kind == d.openingKind) return t;
+      if (t.debtId == d.id && t.kind == d.openingKind && !t.id.startsWith('add-')) return t;
     }
     return null;
   }
+
+  /// Later additions to the same debt, oldest first.
+  List<Txn> increasesOf(Debt d) =>
+      txns.where((t) => t.debtId == d.id && t.kind == d.openingKind && t.id.startsWith('add-')).toList()
+        ..sort((a, b) => a.date.compareTo(b.date));
 
   int paidOf(Debt d) => paymentsOf(d).fold(0, (s, t) => s + t.amount);
   int remainingOf(Debt d) => (d.amount - paidOf(d)).clamp(0, d.amount);
@@ -593,6 +599,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
       );
     }
     final who = category(income.categoryId)?.name ?? 'دخل مشترك';
+    final existing = debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who).toList()
+      ..sort((a, b) => b.startDate.compareTo(a.startDate));
+    if (existing.isNotEmpty) {
+      await addToDebt(existing.first, othersPart, income.accountId, income.date, income.note);
+      return;
+    }
     await saveDebt(
       Debt(
         id: newId(),
@@ -657,6 +669,31 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Saves a debt. When [accountId] is given, the money is recorded as leaving
   /// (lent) or entering (borrowed) that account on the start date.
+  /// Adds [amount] to an existing debt and records when (shown in its history).
+  Future<void> addToDebt(Debt d, int amount, String accountId, DateTime date, String note) async {
+    await _db.saveDebtRow(d.copyWith(amount: d.amount + amount), currentSpaceId);
+    await _db.saveTxn(
+      Txn(
+        id: 'add-${d.id}-${DateTime.now().microsecondsSinceEpoch}',
+        kind: d.openingKind,
+        amount: amount,
+        accountId: accountId,
+        date: date,
+        note: note.isEmpty ? 'إضافة من دخل ${formatShortDate(date)}' : note,
+        debtId: d.id,
+      ),
+      currentSpaceId,
+    );
+    await _afterLocalChange();
+  }
+
+  /// Undoes one addition to a debt.
+  Future<void> removeDebtIncrease(Debt d, Txn t) async {
+    await _db.deleteTxn(t.id);
+    await _db.saveDebtRow(d.copyWith(amount: d.amount - t.amount), currentSpaceId);
+    await _afterLocalChange();
+  }
+
   Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId}) async {
     await _db.saveDebt(d, schedule, currentSpaceId);
     final existing = openingTxnOf(d);
@@ -667,7 +704,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         Txn(
           id: existing?.id ?? newId(),
           kind: d.openingKind,
-          amount: d.amount,
+          amount: d.amount - increasesOf(d).fold<int>(0, (a, t) => a + t.amount),
           accountId: accountId,
           date: d.startDate,
           note: d.note,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
 
@@ -58,6 +59,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // A keyboard left "open" in the background can shrink the screen to its top half.
+      FocusManager.instance.primaryFocus?.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
       context.read<SyncService>().sync();
       AutoBackup.runDaily(context.read<AppState>().db);
     }
@@ -69,8 +73,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),
-      // The debts tab has its own add button.
-      floatingActionButton: _index == 2
+      // The transactions and debts tabs have their own add buttons.
+      floatingActionButton: _index == 1 || _index == 2
           ? null
           : FloatingActionButton(
               heroTag: 'add-txn',

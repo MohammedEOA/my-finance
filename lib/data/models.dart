@@ -178,6 +178,18 @@ class Debt {
     this.note = '',
   });
 
+  Debt copyWith({int? amount}) => Debt(
+    spaceId: spaceId,
+    id: id,
+    direction: direction,
+    person: person,
+    amount: amount ?? this.amount,
+    mode: mode,
+    startDate: startDate,
+    dueDate: dueDate,
+    note: note,
+  );
+
   /// Kind of the transaction that repays this debt.
   TxnKind get paymentKind => direction == DebtDirection.owedToMe ? TxnKind.debtIn : TxnKind.debtOut;
 

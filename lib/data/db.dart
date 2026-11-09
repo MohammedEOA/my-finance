@@ -399,6 +399,9 @@ class AppDatabase {
       (await db.query('installments', where: 'deleted = 0', orderBy: 'debt_id, seq')).map(Installment.fromMap).toList();
 
   /// Saves the debt and replaces its installment schedule in one transaction.
+  /// Updates the debt row only, leaving its schedule untouched.
+  Future<void> saveDebtRow(Debt d, String spaceId) => _upsert('debts', d.toMap(), spaceId);
+
   Future<void> saveDebt(Debt d, List<Installment> schedule, String spaceId) async {
     await _upsert('debts', d.toMap(), spaceId);
     final now = nowIso();

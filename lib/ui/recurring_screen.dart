@@ -161,7 +161,13 @@ class _RecurringFormState extends State<RecurringForm> {
       _amount.text = formatMoney(e.amount, withCurrency: false);
       _note.text = e.note;
     }
+    _initial = _snapshot;
   }
+
+  late String _initial;
+  String get _snapshot =>
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm';
+  bool get _dirty => _snapshot != _initial;
 
   Future<void> _save() async {
     final amount = parseMoney(_amount.text);
@@ -216,142 +222,157 @@ class _RecurringFormState extends State<RecurringForm> {
     final cats = _kind == TxnKind.transfer ? <Category>[] : s.categoriesOf(_kind);
     final today = DateTime.now();
     final startsPast = _start.isBefore(DateTime(today.year, today.month, today.day));
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.existing == null ? 'عملية متكررة جديدة' : 'تعديل العملية المتكررة'),
-        actions: [
-          if (widget.existing != null)
-            IconButton(
-              tooltip: 'حذف',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () async {
-                await context.read<AppState>().deleteRecurring(widget.existing!.id);
-                if (context.mounted) Navigator.pop(context);
-              },
+    return PopScope(
+      // Decided at the moment of leaving, so every edit counts (not only ones that rebuilt the screen).
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (!_dirty) {
+          Navigator.of(context).pop();
+          return;
+        }
+        final choice = await askUnsaved(context);
+        if (!context.mounted) return;
+        if (choice == UnsavedChoice.save) await _save();
+        if (choice == UnsavedChoice.discard && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.existing == null ? 'عملية متكررة جديدة' : 'تعديل العملية المتكررة'),
+          actions: [
+            if (widget.existing != null)
+              IconButton(
+                tooltip: 'حذف',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  await context.read<AppState>().deleteRecurring(widget.existing!.id);
+                  if (context.mounted) Navigator.pop(context);
+                },
+              ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SegmentedButton<TxnKind>(
+              segments: const [
+                ButtonSegment(value: TxnKind.expense, label: Text('مصروف')),
+                ButtonSegment(value: TxnKind.income, label: Text('دخل')),
+                ButtonSegment(value: TxnKind.transfer, label: Text('تحويل')),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (v) => setState(() {
+                _kind = v.first;
+                _categoryId = null;
+              }),
             ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SegmentedButton<TxnKind>(
-            segments: const [
-              ButtonSegment(value: TxnKind.expense, label: Text('مصروف')),
-              ButtonSegment(value: TxnKind.income, label: Text('دخل')),
-              ButtonSegment(value: TxnKind.transfer, label: Text('تحويل')),
-            ],
-            selected: {_kind},
-            onSelectionChanged: (v) => setState(() {
-              _kind = v.first;
-              _categoryId = null;
-            }),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _amount,
-            onTap: () => cursorToEnd(_amount),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _note,
-            decoration: const InputDecoration(labelText: 'الاسم (مثلاً: إيجار الشقة)'),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _accountId,
-            decoration: InputDecoration(labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب'),
-            items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-            onChanged: (v) => setState(() => _accountId = v),
-          ),
-          if (_kind == TxnKind.transfer) ...[
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amount,
+              onTap: () => cursorToEnd(_amount),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _note,
+              decoration: const InputDecoration(labelText: 'الاسم (مثلاً: إيجار الشقة)'),
+            ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _toAccountId,
-              decoration: const InputDecoration(labelText: 'إلى حساب'),
+              initialValue: _accountId,
+              decoration: InputDecoration(labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب'),
               items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-              onChanged: (v) => setState(() => _toAccountId = v),
+              onChanged: (v) => setState(() => _accountId = v),
             ),
-          ],
-          if (cats.isNotEmpty) ...[
+            if (_kind == TxnKind.transfer) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _toAccountId,
+                decoration: const InputDecoration(labelText: 'إلى حساب'),
+                items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                onChanged: (v) => setState(() => _toAccountId = v),
+              ),
+            ],
+            if (cats.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in cats)
+                    ChoiceChip(
+                      avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
+                      label: Text(c.name),
+                      selected: _categoryId == c.id,
+                      onSelected: (_) => setState(() => _categoryId = c.id),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final c in cats)
-                  ChoiceChip(
-                    avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
-                    label: Text(c.name),
-                    selected: _categoryId == c.id,
-                    onSelected: (_) => setState(() => _categoryId = c.id),
-                  ),
-              ],
+            DropdownButtonFormField<Frequency>(
+              initialValue: _frequency,
+              decoration: const InputDecoration(labelText: 'التكرار'),
+              items: [for (final f in Frequency.values) DropdownMenuItem(value: f, child: Text(frequencyLabels[f]!))],
+              onChanged: (v) => setState(() => _frequency = v!),
             ),
-          ],
-          const SizedBox(height: 12),
-          DropdownButtonFormField<Frequency>(
-            initialValue: _frequency,
-            decoration: const InputDecoration(labelText: 'التكرار'),
-            items: [for (final f in Frequency.values) DropdownMenuItem(value: f, child: Text(frequencyLabels[f]!))],
-            onChanged: (v) => setState(() => _frequency = v!),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event),
-            title: Text(formatShortDate(_start)),
-            subtitle: Text(widget.existing == null ? 'تاريخ أول مرة' : 'الموعد القادم'),
-            onTap: () async {
-              final d = await showDatePicker(
-                context: context,
-                initialDate: _start,
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
-              );
-              if (d != null) setState(() => _start = d);
-            },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('تذكيري وأؤكد السداد بنفسي'),
-            subtitle: Text(
-              _confirm
-                  ? 'يصلك تذكير في الموعد، وتضغط «تم السداد» أو تؤجّلها لتاريخ آخر'
-                  : 'تُسجَّل تلقائياً في موعدها دون سؤال (مناسب للراتب والاستقطاع الآلي)',
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event),
+              title: Text(formatShortDate(_start)),
+              subtitle: Text(widget.existing == null ? 'تاريخ أول مرة' : 'الموعد القادم'),
+              onTap: () async {
+                final d = await showDatePicker(
+                  context: context,
+                  initialDate: _start,
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                );
+                if (d != null) setState(() => _start = d);
+              },
             ),
-            value: _confirm,
-            onChanged: (v) => setState(() => _confirm = v),
-          ),
-          if (startsPast && _confirm)
-            Text(
-              'التاريخ في الماضي: يُعتبر آخر موعد فائت هو المستحق الآن، دون احتساب ما قبله.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          if (startsPast && !_confirm)
-            Text(
-              'التاريخ في الماضي: ستُسجَّل كل المرات الفائتة حتى اليوم.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          if (widget.existing != null)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('مفعّلة'),
-              value: _active,
-              onChanged: (v) => setState(() => _active = v),
+              title: const Text('تذكيري وأؤكد السداد بنفسي'),
+              subtitle: Text(
+                _confirm
+                    ? 'يصلك تذكير في الموعد، وتضغط «تم السداد» أو تؤجّلها لتاريخ آخر'
+                    : 'تُسجَّل تلقائياً في موعدها دون سؤال (مناسب للراتب والاستقطاع الآلي)',
+              ),
+              value: _confirm,
+              onChanged: (v) => setState(() => _confirm = v),
             ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(_error!, style: const TextStyle(color: expenseColor)),
+            if (startsPast && _confirm)
+              Text(
+                'التاريخ في الماضي: يُعتبر آخر موعد فائت هو المستحق الآن، دون احتساب ما قبله.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            if (startsPast && !_confirm)
+              Text(
+                'التاريخ في الماضي: ستُسجَّل كل المرات الفائتة حتى اليوم.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            if (widget.existing != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('مفعّلة'),
+                value: _active,
+                onChanged: (v) => setState(() => _active = v),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: const TextStyle(color: expenseColor)),
+              ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: _save,
+              icon: const Icon(Icons.check),
+              label: const Padding(padding: EdgeInsets.all(12), child: Text('حفظ')),
             ),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: _save,
-            icon: const Icon(Icons.check),
-            label: const Padding(padding: EdgeInsets.all(12), child: Text('حفظ')),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

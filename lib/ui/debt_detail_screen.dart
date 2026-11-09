@@ -146,6 +146,44 @@ class DebtDetailScreen extends StatelessWidget {
               ),
             ),
           ],
+          if (s.increasesOf(d).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('سجل الدين', style: theme.textTheme.titleMedium),
+            Card(
+              child: Column(
+                children: [
+                  if (opening != null)
+                    ListTile(
+                      leading: const Icon(Icons.flag_outlined),
+                      title: Text(formatShortDate(opening.date)),
+                      subtitle: Text(opening.note.isEmpty ? 'بداية الدين' : opening.note),
+                      trailing: Text('+${formatMoney(opening.amount)}'),
+                    ),
+                  for (final t in s.increasesOf(d))
+                    ListTile(
+                      leading: const Icon(Icons.add_circle_outline),
+                      title: Text(formatShortDate(t.date)),
+                      subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('+${formatMoney(t.amount)}'),
+                          IconButton(
+                            tooltip: 'حذف هذه الإضافة',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => context.read<AppState>().removeDebtIncrease(d, t),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ListTile(
+                    title: const Text('الإجمالي'),
+                    trailing: Text(formatMoney(d.amount), style: theme.textTheme.titleMedium),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text('الدفعات', style: theme.textTheme.titleMedium),
           if (payments.isEmpty)

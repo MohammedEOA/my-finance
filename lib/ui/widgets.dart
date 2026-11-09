@@ -151,3 +151,19 @@ class MonthBar extends StatelessWidget {
 void cursorToEnd(TextEditingController c) {
   c.selection = TextSelection.collapsed(offset: c.text.length);
 }
+
+enum UnsavedChoice { save, discard }
+
+/// Asked when leaving a form with changes: save, discard, or keep editing (null).
+Future<UnsavedChoice?> askUnsaved(BuildContext context) => showDialog<UnsavedChoice>(
+  context: context,
+  builder: (c) => AlertDialog(
+    title: const Text('لديك تعديلات لم تُحفظ'),
+    content: const Text('هل تريد حفظها قبل الخروج؟'),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c), child: const Text('متابعة التعديل')),
+      TextButton(onPressed: () => Navigator.pop(c, UnsavedChoice.discard), child: const Text('خروج دون حفظ')),
+      FilledButton(onPressed: () => Navigator.pop(c, UnsavedChoice.save), child: const Text('حفظ')),
+    ],
+  ),
+);
