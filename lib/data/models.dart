@@ -316,6 +316,15 @@ class Recurring {
   final bool confirm;
   final DateTime? snoozeDate;
 
+  /// Already paid toward the current occurrence (partial payments).
+  final int partial;
+
+  /// Unpaid remainders of earlier occurrences.
+  final int arrears;
+
+  /// Still owed for the current occurrence.
+  int get remaining => amount - partial;
+
   /// The date the current occurrence is expected (postponed date if any).
   DateTime get dueDate => snoozeDate ?? nextDate;
 
@@ -334,6 +343,8 @@ class Recurring {
     this.active = true,
     this.confirm = false,
     this.snoozeDate,
+    this.partial = 0,
+    this.arrears = 0,
   });
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -351,6 +362,8 @@ class Recurring {
     active: (m['active'] as int) == 1,
     confirm: ((m['confirm'] as int?) ?? 0) == 1,
     snoozeDate: m['snooze_date'] == null ? null : DateTime.parse(m['snooze_date'] as String),
+    partial: (m['partial'] as int?) ?? 0,
+    arrears: (m['arrears'] as int?) ?? 0,
   );
 
   Map<String, Object?> toMap() => {
@@ -367,9 +380,18 @@ class Recurring {
     'active': active ? 1 : 0,
     'confirm': confirm ? 1 : 0,
     'snooze_date': snoozeDate == null ? null : dayString(snoozeDate!),
+    'partial': partial,
+    'arrears': arrears,
   };
 
-  Recurring copyWith({DateTime? nextDate, bool? active, DateTime? snoozeDate, bool clearSnooze = false}) => Recurring(
+  Recurring copyWith({
+    DateTime? nextDate,
+    bool? active,
+    DateTime? snoozeDate,
+    bool clearSnooze = false,
+    int? partial,
+    int? arrears,
+  }) => Recurring(
     spaceId: spaceId,
     id: id,
     kind: kind,
@@ -384,6 +406,8 @@ class Recurring {
     active: active ?? this.active,
     confirm: confirm,
     snoozeDate: clearSnooze ? null : (snoozeDate ?? this.snoozeDate),
+    partial: partial ?? this.partial,
+    arrears: arrears ?? this.arrears,
   );
 
   /// The occurrence after [d], keeping the original day of month where possible.

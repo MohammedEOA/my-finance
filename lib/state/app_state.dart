@@ -325,7 +325,20 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final end = DateTime(today.year, today.month, today.day);
     var created = 0;
     for (final r in await _db.recurring()) {
-      if (!r.active || r.confirm) continue;
+      if (!r.active) continue;
+      if (r.confirm) {
+        // An unpaid occurrence becomes arrears once the next one arrives.
+        var b = r;
+        var guard = 0;
+        while (guard++ < 500) {
+          final following = b.after(b.nextDate);
+          if (following.isAfter(end)) break;
+          if (b.snoozeDate != null && !b.snoozeDate!.isBefore(following)) break;
+          b = b.copyWith(arrears: b.arrears + b.remaining, partial: 0, nextDate: following, clearSnooze: true);
+        }
+        if (!identical(b, r)) await _db.saveRecurring(b, r.spaceId);
+        continue;
+      }
       var next = r.nextDate;
       var guard = 0;
       while (!next.isAfter(end) && guard++ < 500) {
@@ -351,23 +364,31 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return created;
   }
 
-  /// Bills waiting for the owner's confirmation: overdue or due within [days].
+  /// Bills waiting for the owner's confirmation: with arrears, overdue, or due
+  /// within [days]. Most urgent first.
   List<Recurring> billsDue({int days = 3}) {
     final now = DateTime.now();
     final limit = DateTime(now.year, now.month, now.day + days);
-    return recurring.where((r) => r.active && r.confirm && !r.dueDate.isAfter(limit)).toList()
-      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    return recurring.where((r) => r.active && r.confirm && (r.arrears > 0 || !r.dueDate.isAfter(limit))).toList()
+      ..sort(compareBills);
   }
 
-  /// Records the current occurrence of a bill as paid and moves to the next one.
-  /// The next date follows the original schedule, not the day it was paid.
-  Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
+  /// Urgency order: overdue or with arrears first, then by due date.
+  static int compareBills(Recurring a, Recurring b) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    bool late(Recurring r) => r.arrears > 0 || r.dueDate.isBefore(today);
+    if (late(a) != late(b)) return late(a) ? -1 : 1;
+    return a.dueDate.compareTo(b.dueDate);
+  }
+
+  Future<void> _billTxn(Recurring r, String id, int amount, DateTime? paidOn, String? accountId) {
     final when = paidOn ?? DateTime.now();
-    await saveTxn(
+    return saveTxn(
       Txn(
-        id: 'r-${r.id}-${dayString(r.nextDate)}',
+        id: id,
         kind: r.kind,
-        amount: amount ?? r.amount,
+        amount: amount,
         accountId: accountId ?? r.accountId,
         toAccountId: r.kind == TxnKind.transfer ? r.toAccountId : null,
         categoryId: r.kind == TxnKind.transfer ? null : r.categoryId,
@@ -375,7 +396,33 @@ class AppState extends ChangeNotifier with FinanceQueries {
         note: r.note,
       ),
     );
-    await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true), r.spaceId);
+  }
+
+  /// Pays what is left of the current occurrence and moves to the next one.
+  /// The next date follows the original schedule, not the day it was paid.
+  Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
+    final base = 'r-${r.id}-${dayString(r.nextDate)}';
+    await _billTxn(r, r.partial == 0 ? base : '$base-final', amount ?? r.remaining, paidOn, accountId);
+    await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true, partial: 0), r.spaceId);
+    await _afterLocalChange();
+  }
+
+  /// Pays part of the current occurrence. What stays unpaid when the next
+  /// occurrence arrives becomes arrears.
+  Future<void> payBillPartly(Recurring r, int amount, {DateTime? paidOn, String? accountId}) async {
+    if (amount >= r.remaining) return markBillPaid(r, amount: amount, paidOn: paidOn, accountId: accountId);
+    final id = 'r-${r.id}-${dayString(r.nextDate)}-p${DateTime.now().millisecondsSinceEpoch}';
+    await _billTxn(r, id, amount, paidOn, accountId);
+    await _db.saveRecurring(r.copyWith(partial: r.partial + amount), r.spaceId);
+    await _afterLocalChange();
+  }
+
+  /// Pays off (part of) the arrears.
+  Future<void> payBillArrears(Recurring r, int amount, {DateTime? paidOn, String? accountId}) async {
+    final id = 'r-${r.id}-arrears-${DateTime.now().millisecondsSinceEpoch}';
+    await _billTxn(r, id, amount, paidOn, accountId);
+    final left = r.arrears - amount;
+    await _db.saveRecurring(r.copyWith(arrears: left < 0 ? 0 : left), r.spaceId);
     await _afterLocalChange();
   }
 
@@ -387,8 +434,33 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Skips the current occurrence without recording anything.
   Future<void> skipBill(Recurring r) async {
-    await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true), r.spaceId);
+    await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true, partial: 0), r.spaceId);
     await _afterLocalChange();
+  }
+
+  /// What the rest of this month still holds: recurring payments not yet made
+  /// (including arrears), expected recurring income, and the balance after both.
+  ({int dueOut, int dueIn, int balanceAfter}) monthOutlook() {
+    final now = DateTime.now();
+    final monthEnd = DateTime(now.year, now.month + 1, 0);
+    var dueOut = 0, dueIn = 0;
+    for (final r in recurring.where((r) => r.active && r.kind != TxnKind.transfer)) {
+      var owed = r.arrears;
+      var d = r.nextDate;
+      var first = true;
+      var guard = 0;
+      while (!d.isAfter(monthEnd) && guard++ < 60) {
+        owed += first ? r.remaining : r.amount;
+        first = false;
+        d = r.after(d);
+      }
+      if (r.kind == TxnKind.expense) {
+        dueOut += owed;
+      } else {
+        dueIn += owed;
+      }
+    }
+    return (dueOut: dueOut, dueIn: dueIn, balanceAfter: totalBalance - dueOut + dueIn);
   }
 
   // ---------------- goals ----------------
@@ -446,13 +518,94 @@ class AppState extends ChangeNotifier with FinanceQueries {
         ? before - old.amount
         : before;
     await _db.saveTxn(t, currentSpaceId);
+    if (t.kind == TxnKind.transfer || old?.kind == TxnKind.transfer) await _applyTransferFee(t);
     await _afterLocalChange();
     _checkBudget(t, adjusted);
   }
 
   Future<void> deleteTxn(String id) async {
     await _db.deleteTxn(id);
+    if (_allTxns.any((x) => x.id == 'fee-$id')) await _db.deleteTxn('fee-$id');
     await _afterLocalChange();
+  }
+
+  // ---------------- transfer fees ----------------
+
+  /// Bank transfer fee: 0.58 SAR up to 500 SAR, 1.15 SAR above. None when cash is involved.
+  int? transferFeeFor(String? fromId, String? toId, int amount) {
+    final from = account(fromId), to = account(toId);
+    if (from == null || to == null) return null;
+    if (from.type == AccountType.cash || to.type == AccountType.cash) return null;
+    return amount <= 50000 ? 58 : 115;
+  }
+
+  /// Keeps the fee expense of a transfer in step with it (id `fee-<transfer id>`).
+  Future<void> _applyTransferFee(Txn t) async {
+    final feeId = 'fee-${t.id}';
+    final fee = t.kind == TxnKind.transfer ? transferFeeFor(t.accountId, t.toAccountId, t.amount) : null;
+    final exists = _allTxns.any((x) => x.id == feeId);
+    if (fee == null) {
+      if (exists) await _db.deleteTxn(feeId);
+      return;
+    }
+    await _db.saveTxn(
+      Txn(
+        id: feeId,
+        kind: TxnKind.expense,
+        amount: fee,
+        accountId: t.accountId,
+        categoryId: await _feeCategoryId(),
+        date: t.date,
+        note: 'رسوم تحويل',
+      ),
+      currentSpaceId,
+    );
+  }
+
+  Future<String> _feeCategoryId() async {
+    const name = 'رسوم بنكية';
+    final found = categories.where((c) => c.kind == TxnKind.expense && c.name == name).firstOrNull;
+    if (found != null) return found.id;
+    final c = Category(id: newId(), name: name, kind: TxnKind.expense, icon: 'bank', color: 0xFF607D8B);
+    await _db.saveCategory(c, currentSpaceId);
+    categories = [...categories, c];
+    return c.id;
+  }
+
+  // ---------------- income shared with others ----------------
+
+  /// Records income of which only [mine] is the owner's; the rest becomes a
+  /// debt owed to a person named after the category (e.g. "العمل الحر").
+  Future<void> saveSharedIncome(Txn income, int othersPart) async {
+    final mine = income.amount - othersPart;
+    if (mine > 0) {
+      await saveTxn(
+        Txn(
+          id: income.id,
+          kind: income.kind,
+          amount: mine,
+          accountId: income.accountId,
+          categoryId: income.categoryId,
+          date: income.date,
+          note: income.note,
+          receipt: income.receipt,
+        ),
+      );
+    }
+    final who = category(income.categoryId)?.name ?? 'دخل مشترك';
+    await saveDebt(
+      Debt(
+        id: newId(),
+        direction: DebtDirection.iOwe,
+        person: who,
+        amount: othersPart,
+        mode: DebtMode.lump,
+        startDate: income.date,
+        note: income.note.isEmpty ? 'من دخل ${formatShortDate(income.date)}' : income.note,
+      ),
+      const [],
+      accountId: income.accountId,
+    );
   }
 
   Future<void> saveAccount(Account a) async {

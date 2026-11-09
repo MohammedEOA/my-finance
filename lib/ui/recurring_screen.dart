@@ -10,58 +10,119 @@ class RecurringScreen extends StatelessWidget {
   const RecurringScreen({super.key});
 
   @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('العمليات المتكررة')),
+    body: const RecurringList(),
+  );
+}
+
+void openRecurringForm(BuildContext context, Recurring? r) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => RecurringForm(existing: r)));
+
+/// The month outlook, then bills (late first, then nearest), then automatic ones.
+class RecurringList extends StatelessWidget {
+  const RecurringList({super.key});
+
+  @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('العمليات المتكررة')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-recurring',
-        onPressed: () => _open(context, null),
-        icon: const Icon(Icons.add),
-        label: const Text('عملية متكررة'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-        children: [
-          Text(
-            'مثل الإيجار والفواتير والاشتراكات: تُذكَّر بها في موعدها وتضغط «تم السداد»، أو تُسجَّل تلقائياً إن اخترت ذلك.',
-            style: Theme.of(context).textTheme.bodyMedium,
+    final bills = s.recurring.where((r) => r.confirm && r.active).toList()..sort(AppState.compareBills);
+    final others = s.recurring.where((r) => !r.confirm || !r.active).toList()
+      ..sort((a, b) => a.active != b.active ? (a.active ? -1 : 1) : a.nextDate.compareTo(b.nextDate));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+      children: [
+        if (s.recurring.isNotEmpty) const MonthOutlookCard(),
+        const SizedBox(height: 4),
+        OutlinedButton.icon(
+          onPressed: () => openRecurringForm(context, null),
+          icon: const Icon(Icons.add),
+          label: const Text('إضافة فاتورة أو عملية متكررة'),
+        ),
+        const SizedBox(height: 12),
+        if (s.recurring.isEmpty)
+          const EmptyHint(
+            icon: Icons.event_repeat,
+            text: 'مثل الإيجار والفواتير والاشتراكات: تُذكَّر بها في موعدها وتضغط «تم السداد».',
           ),
-          const SizedBox(height: 12),
-          if (s.recurring.isEmpty) const EmptyHint(icon: Icons.event_repeat, text: 'لا توجد عمليات متكررة بعد'),
-          for (final r in s.recurring.where((r) => r.confirm && r.active)) BillTile(r, onEdit: () => _open(context, r)),
-          for (final r in s.recurring.where((r) => !r.confirm || !r.active))
-            Card(
-              child: ListTile(
-                leading: r.kind == TxnKind.transfer
-                    ? const CircleAvatar(child: Icon(Icons.swap_horiz))
-                    : CategoryAvatar(
-                        icon: s.category(r.categoryId)?.icon ?? 'other_out',
-                        color: s.category(r.categoryId)?.color ?? 0xFF9E9E9E,
-                      ),
-                title: Text(
-                  r.note.isNotEmpty
-                      ? r.note
-                      : r.kind == TxnKind.transfer
-                      ? 'تحويل'
-                      : s.category(r.categoryId)?.name ?? '',
-                ),
-                subtitle: Text(
-                  r.active
-                      ? '${frequencyLabels[r.frequency]} · القادم ${formatShortDate(r.nextDate)}'
-                      : '${frequencyLabels[r.frequency]} · موقوف',
-                ),
-                trailing: AmountText(r.amount, kind: r.kind),
-                onTap: () => _open(context, r),
-              ),
-            ),
+        for (final r in bills) BillTile(r, onEdit: () => openRecurringForm(context, r)),
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('تُسجَّل تلقائياً', style: Theme.of(context).textTheme.titleSmall),
         ],
+        for (final r in others)
+          Card(
+            child: ListTile(
+              leading: r.kind == TxnKind.transfer
+                  ? const CircleAvatar(child: Icon(Icons.swap_horiz))
+                  : CategoryAvatar(
+                      icon: s.category(r.categoryId)?.icon ?? 'other_out',
+                      color: s.category(r.categoryId)?.color ?? 0xFF9E9E9E,
+                    ),
+              title: Text(billName(s, r)),
+              subtitle: Text(
+                r.active
+                    ? '${frequencyLabels[r.frequency]} · القادم ${formatShortDate(r.nextDate)}'
+                    : '${frequencyLabels[r.frequency]} · موقوف',
+              ),
+              trailing: AmountText(r.amount, kind: r.kind),
+              onTap: () => openRecurringForm(context, r),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// "After this month's commitments, this is what you'll have left."
+class MonthOutlookCard extends StatelessWidget {
+  const MonthOutlookCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final o = s.monthOutlook();
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('بقية ${formatMonth(DateTime.now())}', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Expanded(child: Text('رصيدك الآن')),
+                AmountText(s.totalBalance),
+              ],
+            ),
+            Row(
+              children: [
+                const Expanded(child: Text('مدفوعات متبقية (مع المتأخرات)')),
+                AmountText(o.dueOut, kind: TxnKind.expense),
+              ],
+            ),
+            if (o.dueIn > 0)
+              Row(
+                children: [
+                  const Expanded(child: Text('دخل متوقع')),
+                  AmountText(o.dueIn, kind: TxnKind.income),
+                ],
+              ),
+            const Divider(),
+            Row(
+              children: [
+                Expanded(child: Text('يتبقى معك بعد سدادها', style: theme.textTheme.titleMedium)),
+                AmountText(o.balanceAfter, style: theme.textTheme.titleMedium),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
-
-  void _open(BuildContext context, Recurring? r) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => RecurringForm(existing: r)));
 }
 
 class RecurringForm extends StatefulWidget {
@@ -119,23 +180,33 @@ class _RecurringFormState extends State<RecurringForm> {
       return;
     }
     final e = widget.existing;
-    await context.read<AppState>().saveRecurring(
-      Recurring(
-        id: e?.id ?? newId(),
-        kind: _kind,
-        amount: amount!,
-        accountId: _accountId!,
-        toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
-        categoryId: _kind == TxnKind.transfer ? null : _categoryId,
-        note: _note.text.trim(),
-        frequency: _frequency,
-        startDate: e?.startDate ?? _start,
-        nextDate: _start,
-        active: _active,
-        confirm: _confirm,
-        snoozeDate: e != null && dayString(e.nextDate) == dayString(_start) ? e.snoozeDate : null,
-      ),
+    var r = Recurring(
+      id: e?.id ?? newId(),
+      kind: _kind,
+      amount: amount!,
+      accountId: _accountId!,
+      toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
+      categoryId: _kind == TxnKind.transfer ? null : _categoryId,
+      note: _note.text.trim(),
+      frequency: _frequency,
+      startDate: e?.startDate ?? _start,
+      nextDate: _start,
+      active: _active,
+      confirm: _confirm,
+      snoozeDate: e != null && dayString(e.nextDate) == dayString(_start) ? e.snoozeDate : null,
+      partial: e?.partial ?? 0,
+      arrears: e?.arrears ?? 0,
     );
+    if (_confirm && (e == null || dayString(e.nextDate) != dayString(_start))) {
+      // A date in the past means "the latest due date": older ones aren't counted as arrears.
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      var guard = 0;
+      while (!r.after(r.nextDate).isAfter(today) && guard++ < 1000) {
+        r = r.copyWith(nextDate: r.after(r.nextDate));
+      }
+    }
+    await context.read<AppState>().saveRecurring(r);
     if (mounted) Navigator.pop(context);
   }
 
@@ -178,6 +249,7 @@ class _RecurringFormState extends State<RecurringForm> {
           const SizedBox(height: 16),
           TextField(
             controller: _amount,
+            onTap: () => cursorToEnd(_amount),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
           ),
@@ -251,6 +323,11 @@ class _RecurringFormState extends State<RecurringForm> {
             value: _confirm,
             onChanged: (v) => setState(() => _confirm = v),
           ),
+          if (startsPast && _confirm)
+            Text(
+              'التاريخ في الماضي: يُعتبر آخر موعد فائت هو المستحق الآن، دون احتساب ما قبله.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (startsPast && !_confirm)
             Text(
               'التاريخ في الماضي: ستُسجَّل كل المرات الفائتة حتى اليوم.',
@@ -305,6 +382,7 @@ class BillTile extends StatelessWidget {
         : isToday
         ? 'اليوم'
         : formatShortDate(r.dueDate);
+    final income = r.kind == TxnKind.income;
     return Card(
       child: Column(
         children: [
@@ -316,11 +394,22 @@ class BillTile extends StatelessWidget {
                     color: s.category(r.categoryId)?.color ?? 0xFF9E9E9E,
                   ),
             title: Text(billName(s, r)),
-            subtitle: Text(
-              '${frequencyLabels[r.frequency]} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}',
-              style: late ? const TextStyle(color: expenseColor) : null,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${frequencyLabels[r.frequency]} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}',
+                  style: late ? const TextStyle(color: expenseColor) : null,
+                ),
+                if (r.partial > 0) Text('دُفع ${formatMoney(r.partial)} · الباقي ${formatMoney(r.remaining)}'),
+                if (r.arrears > 0)
+                  Text(
+                    'متأخرات سابقة: ${formatMoney(r.arrears)}',
+                    style: const TextStyle(color: expenseColor, fontWeight: FontWeight.bold),
+                  ),
+              ],
             ),
-            trailing: AmountText(r.amount, kind: r.kind),
+            trailing: AmountText(r.remaining, kind: r.kind),
             onTap: onEdit,
           ),
           Padding(
@@ -329,9 +418,9 @@ class BillTile extends StatelessWidget {
               children: [
                 Expanded(
                   child: FilledButton.icon(
-                    onPressed: () => _pay(context, r),
+                    onPressed: () => _pay(context, r, _PayMode.full),
                     icon: const Icon(Icons.check),
-                    label: Text(r.kind == TxnKind.income ? 'تم الاستلام' : 'تم السداد'),
+                    label: Text(income ? 'تم الاستلام' : 'تم السداد'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -344,9 +433,20 @@ class BillTile extends StatelessWidget {
                 ),
                 PopupMenuButton<String>(
                   onSelected: (v) async {
-                    if (v == 'skip') await context.read<AppState>().skipBill(r);
+                    switch (v) {
+                      case 'skip':
+                        await context.read<AppState>().skipBill(r);
+                      case 'partial':
+                        await _pay(context, r, _PayMode.partial);
+                      case 'arrears':
+                        await _pay(context, r, _PayMode.arrears);
+                    }
                   },
-                  itemBuilder: (_) => const [PopupMenuItem(value: 'skip', child: Text('تخطّي هذه المرة'))],
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'skip', child: Text('تخطّي هذه المرة')),
+                    PopupMenuItem(value: 'partial', child: Text(income ? 'استلام جزئي' : 'سداد جزئي')),
+                    if (r.arrears > 0) const PopupMenuItem(value: 'arrears', child: Text('سداد المتأخرات')),
+                  ],
                 ),
               ],
             ),
@@ -356,47 +456,66 @@ class BillTile extends StatelessWidget {
     );
   }
 
-  Future<void> _pay(BuildContext context, Recurring r) async {
+  Future<void> _pay(BuildContext context, Recurring r, _PayMode mode) async {
     final s = context.read<AppState>();
-    final amount = TextEditingController(text: formatMoney(r.amount, withCurrency: false));
+    final suggested = switch (mode) {
+      _PayMode.full => r.remaining,
+      _PayMode.partial => 0,
+      _PayMode.arrears => r.arrears,
+    };
+    final title = switch (mode) {
+      _PayMode.full => billName(s, r),
+      _PayMode.partial => 'دفعة جزئية: ${billName(s, r)}',
+      _PayMode.arrears => 'سداد متأخرات: ${billName(s, r)}',
+    };
+    final amount = TextEditingController(text: suggested > 0 ? formatMoney(suggested, withCurrency: false) : '');
     var accountId = s.account(r.accountId) != null ? r.accountId : s.activeAccounts.firstOrNull?.id;
     var date = DateTime.now();
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
-          title: Text(billName(s, r)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: amount,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'المبلغ المدفوع', suffixText: 'ر.س'),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: accountId,
-                decoration: const InputDecoration(labelText: 'من حساب'),
-                items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-                onChanged: (v) => set(() => accountId = v),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.event),
-                title: Text(formatShortDate(date)),
-                subtitle: const Text('تاريخ السداد'),
-                onTap: () async {
-                  final d = await showDatePicker(
-                    context: c,
-                    initialDate: date,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime.now(),
-                  );
-                  if (d != null) set(() => date = d);
-                },
-              ),
-            ],
+          title: Text(title),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (mode == _PayMode.partial)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('المطلوب ${formatMoney(r.remaining)}. ما لم يُدفع حتى الموعد القادم يُحسب متأخرات.'),
+                  ),
+                TextField(
+                  controller: amount,
+                  autofocus: mode == _PayMode.partial,
+                  onTap: () => cursorToEnd(amount),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'المبلغ المدفوع', suffixText: 'ر.س'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: accountId,
+                  decoration: const InputDecoration(labelText: 'الحساب'),
+                  items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                  onChanged: (v) => set(() => accountId = v),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event),
+                  title: Text(formatShortDate(date)),
+                  subtitle: const Text('تاريخ السداد'),
+                  onTap: () async {
+                    final d = await showDatePicker(
+                      context: c,
+                      initialDate: date,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime.now(),
+                    );
+                    if (d != null) set(() => date = d);
+                  },
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
@@ -411,10 +530,25 @@ class BillTile extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب مبلغاً صحيحاً واختر الحساب')));
       return;
     }
-    await s.markBillPaid(r, amount: value, paidOn: date, accountId: accountId);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('تم التسجيل. الموعد القادم ${formatShortDate(r.after(r.nextDate))}')));
+    final messenger = ScaffoldMessenger.of(context);
+    switch (mode) {
+      case _PayMode.full:
+        await s.markBillPaid(r, amount: value, paidOn: date, accountId: accountId);
+        messenger.showSnackBar(
+          SnackBar(content: Text('تم التسجيل. الموعد القادم ${formatShortDate(r.after(r.nextDate))}')),
+        );
+      case _PayMode.partial:
+        await s.payBillPartly(r, value, paidOn: date, accountId: accountId);
+        final left = r.remaining - value;
+        messenger.showSnackBar(
+          SnackBar(content: Text(left > 0 ? 'تم. الباقي ${formatMoney(left)}' : 'تم سداد المبلغ كاملاً')),
+        );
+      case _PayMode.arrears:
+        await s.payBillArrears(r, value, paidOn: date, accountId: accountId);
+        final left = r.arrears - value;
+        messenger.showSnackBar(
+          SnackBar(content: Text(left > 0 ? 'تم. المتأخرات الباقية ${formatMoney(left)}' : 'سُدّدت المتأخرات')),
+        );
     }
   }
 
@@ -434,3 +568,5 @@ class BillTile extends StatelessWidget {
     }
   }
 }
+
+enum _PayMode { full, partial, arrears }

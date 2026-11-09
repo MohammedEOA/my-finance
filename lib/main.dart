@@ -86,6 +86,11 @@ class MyFinanceApp extends StatelessWidget {
         useMaterial3: true,
         inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
       ),
+      // Keeps every screen (and its save buttons) above the phone's navigation bar.
+      builder: (context, child) => ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: SafeArea(top: false, child: child!),
+      ),
       home: const LockGate(child: Shell()),
     );
   }

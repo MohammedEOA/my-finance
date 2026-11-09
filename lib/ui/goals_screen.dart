@@ -131,6 +131,7 @@ class GoalCard extends StatelessWidget {
         title: Text(sign > 0 ? 'إيداع في «${g.name}»' : 'سحب من «${g.name}»'),
         content: TextField(
           controller: c,
+          onTap: () => cursorToEnd(c),
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
@@ -216,6 +217,7 @@ class _GoalFormState extends State<_GoalForm> {
             const SizedBox(height: 12),
             TextField(
               controller: _target,
+              onTap: () => cursorToEnd(_target),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'المبلغ المطلوب', suffixText: 'ر.س'),
             ),

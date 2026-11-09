@@ -14,7 +14,7 @@ import 'goals_screen.dart';
 import 'lock_gate.dart';
 import 'recurring_screen.dart';
 
-const appVersion = '0.4.2';
+const appVersion = '0.5.0';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -78,7 +78,7 @@ class MoreScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.backup_outlined),
             title: const Text('نسخة احتياطية'),
-            subtitle: const Text('نسخة تلقائية يومية في مجلد Download/Mali، ويمكنك حفظ نسخة أو استعادتها'),
+            subtitle: const Text('نسخة تلقائية يومية في مجلد «مالي» داخل Documents، ويمكنك حفظ نسخة أو استعادتها'),
             onTap: () => _backup(context),
           ),
           const Divider(),

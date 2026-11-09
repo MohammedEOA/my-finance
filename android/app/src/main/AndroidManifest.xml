@@ -7,6 +7,8 @@
         android:label="مالي"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Older renderer: avoids the half-blank screen seen on some phones. -->
+        <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -145,6 +145,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _amount,
+            onTap: () => cursorToEnd(_amount),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
             onChanged: (_) => setState(() {}),

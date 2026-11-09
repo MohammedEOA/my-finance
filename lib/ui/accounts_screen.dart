@@ -119,6 +119,7 @@ class _AccountFormState extends State<_AccountForm> {
             const SizedBox(height: 12),
             TextField(
               controller: _opening,
+              onTap: () => cursorToEnd(_opening),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                 labelText: 'الرصيد الافتتاحي',

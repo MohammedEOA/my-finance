@@ -343,6 +343,9 @@ class SyncService extends ChangeNotifier {
             // Server lacks the receipt column: send the rest of the data anyway.
             serverOutdated = true;
             await _c.from(t).upsert([for (final r in payload) r..remove('receipt')]);
+          } else if (e.code == 'PGRST204') {
+            serverOutdated = true; // a newer column is missing on the server
+            break;
           } else {
             rethrow;
           }

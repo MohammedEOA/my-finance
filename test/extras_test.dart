@@ -1,5 +1,6 @@
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/services/export.dart';
@@ -9,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   sqfliteFfiInit();
+  setUpAll(() => initializeDateFormatting('ar'));
 
   late AppState s;
   setUp(() async {
@@ -150,5 +152,112 @@ void main() {
     final r = s.recurring.first;
     expect(r.snoozeDate, isNull);
     expect(r.nextDate, bill.after(due), reason: 'next date follows the schedule, not the payment day');
+  });
+
+  test('partial payments roll into arrears when the next occurrence arrives', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month - 1, now.day); // last month's occurrence, still open
+    final r = Recurring(
+      id: 'rent',
+      kind: TxnKind.expense,
+      amount: 100000,
+      accountId: s.accounts.first.id,
+      categoryId: cat,
+      frequency: Frequency.monthly,
+      startDate: due,
+      nextDate: due,
+      confirm: true,
+      partial: 30000,
+    );
+    await s.saveRecurring(r);
+    final b = s.recurring.single;
+    expect(b.arrears, 70000, reason: 'unpaid rest of last month becomes arrears');
+    expect(b.partial, 0);
+    expect(dayString(b.nextDate), dayString(r.after(due)));
+    expect(s.billsDue().single.id, 'rent');
+
+    await s.payBillPartly(b, 40000);
+    expect(s.recurring.single.partial, 40000);
+    await s.payBillArrears(s.recurring.single, 70000);
+    expect(s.recurring.single.arrears, 0);
+    await s.markBillPaid(s.recurring.single);
+    expect(s.recurring.single.partial, 0);
+    expect(s.txns.fold<int>(0, (a, t) => a + t.amount), 40000 + 70000 + 60000);
+  });
+
+  test('month outlook subtracts what is still due this month', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final cash = s.accounts.first;
+    await s.saveAccount(
+      Account(id: cash.id, name: cash.name, type: cash.type, openingBalance: 500000, color: cash.color),
+    );
+    final monthEnd = DateTime(now.year, now.month + 1, 0);
+    await s.saveRecurring(
+      Recurring(
+        id: 'b1',
+        kind: TxnKind.expense,
+        amount: 20000,
+        accountId: cash.id,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: monthEnd,
+        nextDate: monthEnd,
+        confirm: true,
+      ),
+    );
+    final o = s.monthOutlook();
+    expect(o.dueOut, 20000);
+    expect(o.balanceAfter, 500000 - 20000);
+  });
+
+  test('bank transfers carry a fee, cash transfers do not', () async {
+    final a = Account(id: 'b1', name: 'الراجحي', type: AccountType.bank, openingBalance: 100000, color: 0);
+    final b = Account(id: 'b2', name: 'الأهلي', type: AccountType.bank, openingBalance: 0, color: 0);
+    await s.saveAccount(a);
+    await s.saveAccount(b);
+    final t = Txn(
+      id: 't1',
+      kind: TxnKind.transfer,
+      amount: 50000,
+      accountId: 'b1',
+      toAccountId: 'b2',
+      date: DateTime.now(),
+    );
+    await s.saveTxn(t);
+    expect(s.balanceOf('b1'), 100000 - 50000 - 58);
+    await s.saveTxn(
+      Txn(id: 't1', kind: TxnKind.transfer, amount: 50001, accountId: 'b1', toAccountId: 'b2', date: DateTime.now()),
+    );
+    expect(s.balanceOf('b1'), 100000 - 50001 - 115);
+    await s.saveTxn(
+      Txn(
+        id: 't1',
+        kind: TxnKind.transfer,
+        amount: 50001,
+        accountId: 'b1',
+        toAccountId: s.accounts.firstWhere((x) => x.type == AccountType.cash).id,
+        date: DateTime.now(),
+      ),
+    );
+    expect(s.balanceOf('b1'), 100000 - 50001, reason: 'fee removed when cash is involved');
+    await s.deleteTxn('t1');
+    expect(s.txns, isEmpty);
+  });
+
+  test('shared income splits into my income and a debt named after the category', () async {
+    final cat = s.categoriesOf(TxnKind.income).first;
+    final cash = s.accounts.first.id;
+    await s.saveSharedIncome(
+      Txn(id: 'i1', kind: TxnKind.income, amount: 100000, accountId: cash, categoryId: cat.id, date: DateTime.now()),
+      40000,
+    );
+    expect(s.sumOf(s.txns, TxnKind.income), 60000);
+    expect(s.balanceOf(cash), 100000);
+    final d = s.debts.single;
+    expect(d.person, cat.name);
+    expect(d.direction, DebtDirection.iOwe);
+    expect(s.remainingOf(d), 40000);
   });
 }

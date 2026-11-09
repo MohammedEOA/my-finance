@@ -145,3 +145,9 @@ class MonthBar extends StatelessWidget {
     );
   }
 }
+
+/// Tapping anywhere in an amount field puts the cursor after the last digit,
+/// so the delete key always works (even when tapping the empty part).
+void cursorToEnd(TextEditingController c) {
+  c.selection = TextSelection.collapsed(offset: c.text.length);
+}

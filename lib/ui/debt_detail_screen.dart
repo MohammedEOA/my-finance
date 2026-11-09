@@ -248,6 +248,7 @@ class _PaymentFormState extends State<_PaymentForm> {
             const SizedBox(height: 16),
             TextField(
               controller: _amount,
+              onTap: () => cursorToEnd(_amount),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
             ),

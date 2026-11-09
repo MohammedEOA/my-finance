@@ -7,11 +7,11 @@ import '../data/db.dart';
 import '../data/models.dart';
 import '../util/format.dart';
 
-/// A daily copy of all data in the phone's public Download/Mali folder.
+/// A daily copy of all data in the phone's public Documents/مالي folder.
 /// Unlike the app's own storage, that folder survives uninstalling the app,
 /// so the data can always be restored from "نسخة احتياطية ← استعادة من ملف".
 class AutoBackup {
-  static const folder = '/storage/emulated/0/Download/Mali';
+  static const folder = '/storage/emulated/0/Documents/مالي';
   static const keep = 7;
 
   /// Writes today's backup once per day. Returns the file path, or null.

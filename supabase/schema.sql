@@ -223,6 +223,8 @@ create table if not exists public.goals (
 alter table public.transactions add column if not exists receipt text;
 alter table public.recurring add column if not exists confirm int not null default 0;
 alter table public.recurring add column if not exists snooze_date text;
+alter table public.recurring add column if not exists partial bigint not null default 0;
+alter table public.recurring add column if not exists arrears bigint not null default 0;
 
 do $$
 declare t text;

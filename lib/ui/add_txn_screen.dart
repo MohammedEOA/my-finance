@@ -27,6 +27,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   String? _error;
   late final String _id = widget.existing?.id ?? newId();
   late String? _receipt = widget.existing?.receipt;
+  bool _shared = false; // part of this income belongs to someone else
+  final _othersPart = TextEditingController();
 
   @override
   void initState() {
@@ -48,6 +50,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   void dispose() {
     _amount.dispose();
     _note.dispose();
+    _othersPart.dispose();
     super.dispose();
   }
 
@@ -64,23 +67,30 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     } else if (_kind != TxnKind.transfer && _categoryId == null) {
       error = 'اختر التصنيف';
     }
+    final others = _sharing ? parseMoney(_othersPart.text) : null;
+    if (error == null && _sharing && (others == null || others > amount!)) {
+      error = 'اكتب المبلغ الذي لغيرك (لا يزيد عن المبلغ كله)';
+    }
     if (error != null) {
       setState(() => _error = error);
       return;
     }
-    await s.saveTxn(
-      Txn(
-        id: _id,
-        kind: _kind,
-        amount: amount!,
-        accountId: _accountId!,
-        toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
-        categoryId: _kind == TxnKind.transfer ? null : _categoryId,
-        date: _date,
-        note: _note.text.trim(),
-        receipt: _receipt,
-      ),
+    final txn = Txn(
+      id: _id,
+      kind: _kind,
+      amount: amount!,
+      accountId: _accountId!,
+      toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
+      categoryId: _kind == TxnKind.transfer ? null : _categoryId,
+      date: _date,
+      note: _note.text.trim(),
+      receipt: _receipt,
     );
+    if (others != null) {
+      await s.saveSharedIncome(txn, others);
+    } else {
+      await s.saveTxn(txn);
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -100,9 +110,17 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Only for new income: editing keeps the two records separate.
+  bool get _sharing => _shared && _kind == TxnKind.income && widget.existing == null;
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final amountNow = parseMoney(_amount.text);
+    final fee = _kind == TxnKind.transfer && amountNow != null
+        ? s.transferFeeFor(_accountId, _toAccountId, amountNow)
+        : null;
+    final catName = s.category(_categoryId)?.name ?? 'التصنيف';
     final accounts = s.accounts.where((a) => !a.archived || a.id == _accountId || a.id == _toAccountId).toList();
     final cats = _kind == TxnKind.transfer ? <Category>[] : s.categoriesOf(_kind);
 
@@ -133,10 +151,12 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _amount,
+            onTap: () => cursorToEnd(_amount),
             autofocus: widget.existing == null,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             style: Theme.of(context).textTheme.headlineMedium,
             decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
@@ -153,6 +173,14 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
               items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
               onChanged: (v) => setState(() => _toAccountId = v),
             ),
+            if (fee != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'تُخصم رسوم تحويل ${formatMoney(fee)} من الحساب المرسل تلقائياً.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
           ],
           if (cats.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -171,6 +199,30 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   ),
               ],
             ),
+          ],
+          if (_kind == TxnKind.income && widget.existing == null) ...[
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('جزء من المبلغ ليس لي'),
+              subtitle: Text('الجزء الذي لغيرك يُسجَّل ديناً عليك باسم «$catName»'),
+              value: _shared,
+              onChanged: (v) => setState(() => _shared = v),
+            ),
+            if (_shared) ...[
+              TextField(
+                controller: _othersPart,
+                onTap: () => cursorToEnd(_othersPart),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'المبلغ الذي لغيري', suffixText: 'ر.س'),
+                onChanged: (_) => setState(() {}),
+              ),
+              if (amountNow != null && parseMoney(_othersPart.text) != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('حصتي: ${formatMoney(amountNow - parseMoney(_othersPart.text)!)}'),
+                ),
+            ],
           ],
           const SizedBox(height: 16),
           ListTile(
