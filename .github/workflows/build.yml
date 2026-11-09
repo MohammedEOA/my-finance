@@ -25,9 +25,19 @@ jobs:
           channel: stable
           cache: true
 
-      - run: flutter pub get
+      # Gradle and its downloads are kept between builds (faster, fewer downloads).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      # Downloads from GitHub/pub.dev occasionally fail for a moment; each step retries up to 3 times.
+      - run: for i in 1 2 3; do flutter pub get && exit 0; sleep 30; done; exit 1
       - run: flutter analyze
-      - run: flutter test
+      - run: for i in 1 2 3; do flutter test && exit 0; rm -rf .dart_tool/hooks_runner; sleep 30; done; exit 1
 
       - name: Load signing key
         env:
@@ -41,7 +51,12 @@ jobs:
           echo "ANDROID_KEY_ALIAS=myfinance" >> "$GITHUB_ENV"
 
       - name: Build release APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: |
+          for i in 1 2 3; do
+            flutter build apk --release --build-number=${{ github.run_number }} && exit 0
+            echo "build attempt $i failed, retrying"; sleep 60
+          done
+          exit 1
 
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk my-finance.apk
