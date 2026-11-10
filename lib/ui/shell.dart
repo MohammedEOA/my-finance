@@ -15,6 +15,7 @@ import 'add_txn_screen.dart';
 import 'debts_screen.dart';
 import 'home_screen.dart';
 import 'more_screen.dart';
+import 'purchases_screen.dart';
 import 'reports_screen.dart';
 import 'txns_screen.dart';
 
@@ -67,14 +68,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
-  static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), ReportsScreen(), MoreScreen()];
+  static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), PurchasesScreen(), ReportsScreen(), MoreScreen()];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),
-      // The transactions and debts tabs have their own add buttons.
-      floatingActionButton: _index == 1 || _index == 2
+      // The transactions, debts and purchases tabs have their own add buttons.
+      floatingActionButton: _index == 1 || _index == 2 || _index == 3
           ? null
           : FloatingActionButton(
               heroTag: 'add-txn',
@@ -96,6 +97,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             icon: Icon(Icons.handshake_outlined),
             selectedIcon: Icon(Icons.handshake),
             label: 'الديون',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.shopping_basket_outlined),
+            selectedIcon: Icon(Icons.shopping_basket),
+            label: 'المشتريات',
           ),
           NavigationDestination(
             icon: Icon(Icons.pie_chart_outline),

@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../util/format.dart';
 import 'models.dart';
+import 'purchases.dart';
 
 /// Every table carries space_id / updated_at / deleted so the cloud sync
 /// (personal + family spaces) can be added later without migrating data.
@@ -17,6 +18,11 @@ const syncedTables = [
   'budgets',
   'recurring',
   'goals',
+  'shop_items',
+  'shop_brands',
+  'wishlist',
+  'car_parts',
+  'car_logs',
 ];
 
 const _sync =
@@ -36,7 +42,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -45,6 +51,7 @@ class AppDatabase {
           await _createV4Schema(db);
           await _createV5Schema(db);
           await _createV6Schema(db);
+          await _createV7Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -55,6 +62,7 @@ class AppDatabase {
           if (from < 4) await _createV4Schema(db);
           if (from < 5) await _createV5Schema(db);
           if (from < 6) await _createV6Schema(db);
+          if (from < 7) await _createV7Schema(db);
         },
       ),
     );
@@ -178,6 +186,68 @@ class AppDatabase {
   static Future<void> _createV6Schema(Database db) async {
     await db.execute('ALTER TABLE recurring ADD COLUMN partial INTEGER NOT NULL DEFAULT 0');
     await db.execute('ALTER TABLE recurring ADD COLUMN arrears INTEGER NOT NULL DEFAULT 0');
+  }
+
+  /// Purchases: shopping list, brands, wishlist and car maintenance.
+  static Future<void> _createV7Schema(Database db) async {
+    const tail = '$_sync,\n        dirty INTEGER NOT NULL DEFAULT 1';
+    await db.execute('''
+      CREATE TABLE shop_items (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        section TEXT NOT NULL DEFAULT '',
+        subsection TEXT NOT NULL DEFAULT '',
+        needed INTEGER NOT NULL DEFAULT 0,
+        in_cart INTEGER NOT NULL DEFAULT 0,
+        qty TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        $tail)''');
+    await db.execute('''
+      CREATE TABLE shop_brands (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        brand TEXT NOT NULL DEFAULT '',
+        size TEXT NOT NULL DEFAULT '',
+        store TEXT NOT NULL DEFAULT '',
+        price INTEGER,
+        prev_price INTEGER,
+        price_date TEXT,
+        rating INTEGER NOT NULL DEFAULT 0,
+        comment TEXT NOT NULL DEFAULT '',
+        barcode TEXT NOT NULL DEFAULT '',
+        preferred INTEGER NOT NULL DEFAULT 0,
+        $tail)''');
+    await db.execute('''
+      CREATE TABLE wishlist (
+        id TEXT PRIMARY KEY,
+        category TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        price INTEGER,
+        bought INTEGER NOT NULL DEFAULT 0,
+        bought_date TEXT,
+        $tail)''');
+    await db.execute('''
+      CREATE TABLE car_parts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        interval_km INTEGER,
+        interval_months INTEGER,
+        price INTEGER,
+        note TEXT NOT NULL DEFAULT '',
+        $tail)''');
+    await db.execute('''
+      CREATE TABLE car_logs (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        part_id TEXT,
+        title TEXT NOT NULL DEFAULT '',
+        km INTEGER,
+        date TEXT NOT NULL,
+        cost INTEGER,
+        note TEXT NOT NULL DEFAULT '',
+        txn_id TEXT,
+        $tail)''');
   }
 
   /// Default cash account and categories for a new space.
@@ -440,6 +510,30 @@ class AppDatabase {
       (await db.query('goals', where: 'deleted = 0', orderBy: 'created_at')).map(Goal.fromMap).toList();
   Future<void> saveGoal(Goal g, String spaceId) => _upsert('goals', g.toMap(), spaceId);
   Future<void> deleteGoal(String id) => _softDelete('goals', id);
+
+  // ---------- purchases ----------
+  Future<List<Map<String, Object?>>> _live(String table, String order) =>
+      db.query(table, where: 'deleted = 0', orderBy: order);
+  Future<List<ShopItem>> shopItems() async =>
+      (await _live('shop_items', 'section, subsection, name')).map(ShopItem.fromMap).toList();
+  Future<List<ShopBrand>> shopBrands() async =>
+      (await _live('shop_brands', 'created_at')).map(ShopBrand.fromMap).toList();
+  Future<List<WishItem>> wishlist() async => (await _live('wishlist', 'created_at')).map(WishItem.fromMap).toList();
+  Future<List<CarPart>> carParts() async => (await _live('car_parts', 'created_at')).map(CarPart.fromMap).toList();
+  Future<List<CarLog>> carLogs() async =>
+      (await _live('car_logs', 'date DESC, created_at DESC')).map(CarLog.fromMap).toList();
+
+  /// Saves any purchases row (table name + its map).
+  Future<void> saveRow(String table, Map<String, Object?> row, String spaceId) => _upsert(table, row, spaceId);
+  Future<void> deleteRow(String table, String id) => _softDelete(table, id);
+
+  /// Inserts many new rows in one transaction (used by the list import).
+  Future<void> insertRows(String table, List<Map<String, Object?>> rows, String spaceId) => db.transaction((tx) async {
+    final now = nowIso();
+    for (final r in rows) {
+      await tx.insert(table, {...r, 'space_id': spaceId, 'created_at': now, 'updated_at': now, 'dirty': 1});
+    }
+  });
 
   /// Inserts a generated transaction unless it already exists (ids are
   /// deterministic, so two family phones never create the same one twice).

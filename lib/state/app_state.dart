@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../data/db.dart';
 import '../data/models.dart';
+import '../data/purchases.dart';
 import '../util/format.dart';
 
 /// All read-only calculations over one space's data. Balances are always
@@ -187,6 +188,17 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<Recurring> recurring = [];
   List<Goal> goals = [];
 
+  List<ShopItem> _allShop = [];
+  List<ShopBrand> _allBrands = [];
+  List<WishItem> _allWish = [];
+  List<CarPart> _allParts = [];
+  List<CarLog> _allCarLogs = [];
+  List<ShopItem> shopItems = [];
+  List<ShopBrand> shopBrands = [];
+  List<WishItem> wishlist = [];
+  List<CarPart> carParts = [];
+  List<CarLog> carLogs = [];
+
   bool lockEnabled = false;
 
   Future<void> setLock(bool v) async {
@@ -220,6 +232,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allBudgets = await _db.budgets();
     _allRecurring = await _db.recurring();
     _allGoals = await _db.goals();
+    _allShop = await _db.shopItems();
+    _allBrands = await _db.shopBrands();
+    _allWish = await _db.wishlist();
+    _allParts = await _db.carParts();
+    _allCarLogs = await _db.carLogs();
     spaces = await _db.spaces();
     lockEnabled = await _db.getMeta('lock_enabled') == '1';
     final saved = await _db.getMeta('current_space');
@@ -242,6 +259,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     budgets = _allBudgets.where((x) => x.spaceId == currentSpaceId).toList();
     recurring = _allRecurring.where((x) => x.spaceId == currentSpaceId).toList();
     goals = _allGoals.where((x) => x.spaceId == currentSpaceId).toList();
+    shopItems = _allShop.where((x) => x.spaceId == currentSpaceId).toList();
+    shopBrands = _allBrands.where((x) => x.spaceId == currentSpaceId).toList();
+    wishlist = _allWish.where((x) => x.spaceId == currentSpaceId).toList();
+    carParts = _allParts.where((x) => x.spaceId == currentSpaceId).toList();
+    carLogs = _allCarLogs.where((x) => x.spaceId == currentSpaceId).toList();
   }
 
   SpaceView viewOf(String spaceId) => SpaceView(
@@ -480,6 +502,390 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   Future<void> deleteGoal(String id) async {
     await _db.deleteGoal(id);
+    await _afterLocalChange();
+  }
+
+  // ---------------- purchases: shopping ----------------
+
+  /// Brands of a product, the preferred one first, then the best rated.
+  List<ShopBrand> brandsOf(String itemId) => shopBrands.where((b) => b.itemId == itemId).toList()
+    ..sort((a, b) {
+      if (a.preferred != b.preferred) return a.preferred ? -1 : 1;
+      return b.rating.compareTo(a.rating);
+    });
+
+  ShopBrand? mainBrand(String itemId) => brandsOf(itemId).firstOrNull;
+
+  List<ShopItem> get shoppingList => shopItems.where((i) => i.needed).toList();
+
+  /// Expected cost using each product's main brand price (unknown prices count as 0).
+  int estimateOf(Iterable<ShopItem> items) => items.fold(0, (s, i) => s + (mainBrand(i.id)?.price ?? 0));
+
+  Future<void> saveShopItem(ShopItem i) async {
+    await _db.saveRow('shop_items', i.toMap(), currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> setNeeded(ShopItem i, bool v) => saveShopItem(i.copyWith(needed: v, inCart: v && i.inCart));
+
+  Future<void> setInCart(ShopItem i, bool v) => saveShopItem(i.copyWith(inCart: v));
+
+  Future<void> deleteShopItem(String id) async {
+    for (final b in shopBrands.where((b) => b.itemId == id)) {
+      await _db.deleteRow('shop_brands', b.id);
+    }
+    await _db.deleteRow('shop_items', id);
+    await _afterLocalChange();
+  }
+
+  /// Saves a brand; a changed price keeps the old one so a rise can be shown.
+  Future<void> saveBrand(ShopBrand b) async {
+    final old = shopBrands.where((x) => x.id == b.id).firstOrNull;
+    var row = b.toMap();
+    if (b.price != null && old?.price != b.price) {
+      row = {...row, 'prev_price': old?.price, 'price_date': dayString(DateTime.now())};
+    }
+    if (b.preferred) {
+      for (final o in shopBrands.where((x) => x.itemId == b.itemId && x.id != b.id && x.preferred)) {
+        await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), currentSpaceId);
+      }
+    }
+    await _db.saveRow('shop_brands', row, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteBrand(String id) async {
+    await _db.deleteRow('shop_brands', id);
+    await _afterLocalChange();
+  }
+
+  ShopBrand? brandByBarcode(String code) => shopBrands.where((b) => b.barcode == code).firstOrNull;
+
+  ShopItem? shopItem(String id) => shopItems.where((i) => i.id == id).firstOrNull;
+
+  /// Ends a shopping trip: one expense for the whole bill, and the picked
+  /// products leave the list. Returns how many products were bought.
+  Future<int> finishShopping({
+    required int amount,
+    required String accountId,
+    required String? categoryId,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final bought = shopItems.where((i) => i.needed && i.inCart).toList();
+    for (final i in bought) {
+      await _db.saveRow('shop_items', i.copyWith(needed: false, inCart: false).toMap(), currentSpaceId);
+    }
+    if (amount > 0) {
+      await saveTxn(
+        Txn(
+          id: newId(),
+          kind: TxnKind.expense,
+          amount: amount,
+          accountId: accountId,
+          categoryId: categoryId,
+          date: date,
+          note: note.isEmpty ? 'مشتريات (${bought.length} صنف)' : note,
+        ),
+      );
+    } else {
+      await _afterLocalChange();
+    }
+    return bought.length;
+  }
+
+  /// The shopping list as plain text, grouped by section (for sharing).
+  String shoppingListText() {
+    final buf = StringBuffer('قائمة التسوق\n');
+    final bySection = <String, List<ShopItem>>{};
+    for (final i in shoppingList) {
+      bySection.putIfAbsent(i.section.isEmpty ? 'أخرى' : i.section, () => []).add(i);
+    }
+    bySection.forEach((sec, items) {
+      buf.writeln('\n$sec:');
+      for (final i in items) {
+        final b = mainBrand(i.id);
+        final extra = [if (i.qty.isNotEmpty) i.qty, if (b != null && b.brand.isNotEmpty) b.brand].join(' - ');
+        buf.writeln('- ${i.name}${extra.isEmpty ? '' : ' ($extra)'}');
+      }
+    });
+    return buf.toString().trim();
+  }
+
+  String? categoryIdNamed(List<String> names) {
+    for (final n in names) {
+      final c = categories.where((c) => c.kind == TxnKind.expense && c.name == n).firstOrNull;
+      if (c != null) return c.id;
+    }
+    return null;
+  }
+
+  String? get groceryCategoryId => categoryIdNamed(const ['بقالة', 'مشتريات']);
+
+  /// The car expense category, created on first use.
+  Future<String> carCategoryId() async {
+    final found = categoryIdNamed(const ['صيانة السيارة', 'السيارة', 'سيارة']);
+    if (found != null) return found;
+    final c = Category(id: newId(), name: 'صيانة السيارة', kind: TxnKind.expense, icon: 'car', color: 0xFF455A64);
+    await _db.saveCategory(c, currentSpaceId);
+    categories = [...categories, c];
+    return c.id;
+  }
+
+  /// Imports the owner's starter lists; rows already present (same name) are skipped.
+  /// Returns the number of rows added.
+  Future<int> importPurchases(Map<String, dynamic> seed) async {
+    int? sar(Object? v) => v == null ? null : ((v as num) * 100).round();
+    final shopNames = {for (final i in shopItems) i.name};
+    final wishNames = {for (final w in wishlist) w.name};
+    final partNames = {for (final p in carParts) p.name};
+    final shop = [
+      for (final m in ((seed['shop'] as List?) ?? const []).cast<Map<String, dynamic>>())
+        if (shopNames.add(m['name'] as String))
+          ShopItem(
+            id: newId(),
+            name: m['name'] as String,
+            section: (m['section'] as String?) ?? '',
+            subsection: (m['subsection'] as String?) ?? '',
+            needed: m['needed'] == true,
+          ).toMap(),
+    ];
+    final wish = [
+      for (final m in ((seed['wish'] as List?) ?? const []).cast<Map<String, dynamic>>())
+        if (wishNames.add(m['name'] as String))
+          WishItem(
+            id: newId(),
+            category: (m['category'] as String?) ?? '',
+            name: m['name'] as String,
+            detail: (m['detail'] as String?) ?? '',
+            price: sar(m['price']),
+            bought: m['bought'] == true,
+          ).toMap(),
+    ];
+    final parts = [
+      for (final m in ((seed['car'] as List?) ?? const []).cast<Map<String, dynamic>>())
+        if (partNames.add(m['name'] as String))
+          CarPart(
+            id: newId(),
+            name: m['name'] as String,
+            intervalKm: m['interval_km'] as int?,
+            price: sar(m['price']),
+          ).toMap(),
+    ];
+    await _db.insertRows('shop_items', shop, currentSpaceId);
+    await _db.insertRows('wishlist', wish, currentSpaceId);
+    await _db.insertRows('car_parts', parts, currentSpaceId);
+    await _afterLocalChange();
+    return shop.length + wish.length + parts.length;
+  }
+
+  // ---------------- purchases: wishlist ----------------
+
+  Future<void> saveWish(WishItem w) async {
+    await _db.saveRow('wishlist', w.toMap(), currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteWish(String id) async {
+    await _db.deleteRow('wishlist', id);
+    if (txns.any((t) => t.id == 'wish-$id')) await _db.deleteTxn('wish-$id');
+    await _afterLocalChange();
+  }
+
+  /// Marks a wish as bought; with [amount] the purchase is also recorded as an expense.
+  Future<void> markWishBought(WishItem w, {int? amount, String? accountId, String? categoryId, DateTime? date}) async {
+    final day = date ?? DateTime.now();
+    await _db.saveRow('wishlist', w.copyWith(bought: true, boughtDate: day).toMap(), currentSpaceId);
+    if (amount != null && amount > 0 && accountId != null) {
+      await saveTxn(
+        Txn(
+          id: 'wish-${w.id}',
+          kind: TxnKind.expense,
+          amount: amount,
+          accountId: accountId,
+          categoryId: categoryId,
+          date: day,
+          note: w.name,
+        ),
+      );
+    } else {
+      await _afterLocalChange();
+    }
+  }
+
+  Future<void> unmarkWishBought(WishItem w) async {
+    await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), currentSpaceId);
+    if (txns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
+    await _afterLocalChange();
+  }
+
+  int get wishRemaining => wishlist.where((w) => !w.bought).fold(0, (s, w) => s + (w.price ?? 0));
+
+  // ---------------- purchases: car ----------------
+
+  /// The highest odometer reading recorded so far.
+  int? get currentKm {
+    int? best;
+    for (final l in carLogs) {
+      if (l.km != null && (best == null || l.km! > best)) best = l.km;
+    }
+    return best;
+  }
+
+  CarPart? carPart(String? id) => carParts.where((p) => p.id == id).firstOrNull;
+
+  PartStatus statusOf(CarPart p) {
+    final logs = carLogs.where((l) => l.kind == CarLogKind.service && l.partId == p.id).toList()
+      ..sort((a, b) {
+        final byKm = (b.km ?? 0).compareTo(a.km ?? 0);
+        return byKm != 0 ? byKm : b.date.compareTo(a.date);
+      });
+    final last = logs.firstOrNull;
+    if (last == null) return PartStatus(p, null, null, null, null, PartState.unknown);
+    final nextKm = p.intervalKm != null && last.km != null ? last.km! + p.intervalKm! : null;
+    final now = currentKm;
+    final kmLeft = nextKm != null && now != null ? nextKm - now : null;
+    final nextDate = p.intervalMonths != null
+        ? DateTime(last.date.year, last.date.month + p.intervalMonths!, last.date.day)
+        : null;
+    final today = DateTime.now();
+    final day = DateTime(today.year, today.month, today.day);
+    var state = PartState.ok;
+    final nearKm = p.intervalKm == null ? 0 : (p.intervalKm! ~/ 10).clamp(500, 2000);
+    if ((kmLeft != null && kmLeft <= 0) || (nextDate != null && !nextDate.isAfter(day))) {
+      state = PartState.due;
+    } else if ((kmLeft != null && kmLeft <= nearKm) || (nextDate != null && nextDate.difference(day).inDays <= 30)) {
+      state = PartState.near;
+    }
+    return PartStatus(p, last, nextKm, kmLeft, nextDate, state);
+  }
+
+  /// Parts ordered by urgency: overdue, soon, never recorded, then fine.
+  List<PartStatus> get partsByUrgency {
+    const order = {PartState.due: 0, PartState.near: 1, PartState.unknown: 2, PartState.ok: 3};
+    return [for (final p in carParts) statusOf(p)]..sort((a, b) {
+      final o = order[a.state]!.compareTo(order[b.state]!);
+      if (o != 0) return o;
+      return (a.kmLeft ?? 1 << 30).compareTo(b.kmLeft ?? 1 << 30);
+    });
+  }
+
+  List<PartStatus> get carAlerts =>
+      partsByUrgency.where((s) => s.state == PartState.due || s.state == PartState.near).toList();
+
+  Future<void> saveCarPart(CarPart p) async {
+    await _db.saveRow('car_parts', p.toMap(), currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteCarPart(String id) async {
+    await _db.deleteRow('car_parts', id);
+    await _afterLocalChange();
+  }
+
+  Future<void> addKmReading(int km, DateTime date) async {
+    await _db.saveRow(
+      'car_logs',
+      CarLog(id: newId(), kind: CarLogKind.km, km: km, date: date, title: 'قراءة العداد').toMap(),
+      currentSpaceId,
+    );
+    await _afterLocalChange();
+  }
+
+  /// Records a maintenance visit for one or more parts; [cost] becomes one expense.
+  Future<void> recordService({
+    required List<CarPart> parts,
+    required int? km,
+    required DateTime date,
+    int? cost,
+    String? accountId,
+    String note = '',
+  }) async {
+    String? txnId;
+    if (cost != null && cost > 0 && accountId != null) {
+      txnId = 'car-${newId()}';
+      await _db.saveTxn(
+        Txn(
+          id: txnId,
+          kind: TxnKind.expense,
+          amount: cost,
+          accountId: accountId,
+          categoryId: await carCategoryId(),
+          date: date,
+          note: 'صيانة: ${parts.map((p) => p.name).join('، ')}',
+        ),
+        currentSpaceId,
+      );
+    }
+    var first = true;
+    for (final p in parts) {
+      await _db.saveRow(
+        'car_logs',
+        CarLog(
+          id: newId(),
+          kind: CarLogKind.service,
+          partId: p.id,
+          title: p.name,
+          km: km,
+          date: date,
+          cost: first ? cost : null,
+          note: note,
+          txnId: txnId,
+        ).toMap(),
+        currentSpaceId,
+      );
+      first = false;
+    }
+    await _afterLocalChange();
+  }
+
+  Future<void> recordRepair({
+    required String title,
+    int? km,
+    required DateTime date,
+    int? cost,
+    String? accountId,
+    String note = '',
+  }) async {
+    String? txnId;
+    if (cost != null && cost > 0 && accountId != null) {
+      txnId = 'car-${newId()}';
+      await _db.saveTxn(
+        Txn(
+          id: txnId,
+          kind: TxnKind.expense,
+          amount: cost,
+          accountId: accountId,
+          categoryId: await carCategoryId(),
+          date: date,
+          note: 'إصلاح: $title',
+        ),
+        currentSpaceId,
+      );
+    }
+    await _db.saveRow(
+      'car_logs',
+      CarLog(
+        id: newId(),
+        kind: CarLogKind.repair,
+        title: title,
+        km: km,
+        date: date,
+        cost: cost,
+        note: note,
+        txnId: txnId,
+      ).toMap(),
+      currentSpaceId,
+    );
+    await _afterLocalChange();
+  }
+
+  /// Deletes a log entry, and its expense once no other entry shares it.
+  Future<void> deleteCarLog(CarLog l) async {
+    await _db.deleteRow('car_logs', l.id);
+    if (l.txnId != null && !carLogs.any((x) => x.id != l.id && x.txnId == l.txnId)) {
+      await _db.deleteTxn(l.txnId!);
+    }
     await _afterLocalChange();
   }
 

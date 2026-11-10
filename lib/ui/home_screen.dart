@@ -8,6 +8,8 @@ import '../services/sync.dart';
 import 'account_screen.dart';
 import 'accounts_screen.dart';
 import 'budgets_screen.dart';
+import 'car_tab.dart';
+import 'purchases_screen.dart';
 import 'goals_screen.dart';
 import 'recurring_screen.dart';
 import 'debt_detail_screen.dart';
@@ -121,6 +123,28 @@ class HomeScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RecurringScreen())),
               ),
               for (final r in s.billsDue()) BillTile(r),
+            ],
+            if (s.carAlerts.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _SectionHeader(
+                title: 'صيانة السيارة',
+                action: 'الكل',
+                onTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PurchasesScreen(initialTab: 2))),
+              ),
+              Card(
+                child: Column(
+                  children: [
+                    for (final st in s.carAlerts)
+                      ListTile(
+                        leading: const Icon(Icons.build_outlined),
+                        title: Text(st.part.name),
+                        subtitle: Text(partStatusText(st)),
+                        onTap: () => openPart(context, st.part),
+                      ),
+                  ],
+                ),
+              ),
             ],
             if (s.budgetsNearLimit().isNotEmpty) ...[
               const SizedBox(height: 16),

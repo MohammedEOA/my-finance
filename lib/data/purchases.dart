@@ -1,0 +1,316 @@
+import 'models.dart' show dayString;
+
+/// Purchases: the recurring shopping list, its brands, the wishlist and the car.
+/// Prices are in halalas like every other amount.
+
+bool _b(Object? v) => v == 1 || v == true;
+DateTime? _d(Object? v) => v == null ? null : DateTime.parse(v as String);
+
+/// A product bought again and again (from the inventory sheet).
+class ShopItem {
+  final String spaceId;
+  final String id;
+  final String name;
+  final String section; // e.g. طعام
+  final String subsection; // e.g. الألبان ومشتقاتها
+  final bool needed; // on the shopping list
+  final bool inCart; // picked up during the current trip
+  final String qty;
+  final String note;
+
+  const ShopItem({
+    this.spaceId = '',
+    required this.id,
+    required this.name,
+    this.section = '',
+    this.subsection = '',
+    this.needed = false,
+    this.inCart = false,
+    this.qty = '',
+    this.note = '',
+  });
+
+  factory ShopItem.fromMap(Map<String, Object?> m) => ShopItem(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    name: m['name'] as String,
+    section: (m['section'] as String?) ?? '',
+    subsection: (m['subsection'] as String?) ?? '',
+    needed: _b(m['needed']),
+    inCart: _b(m['in_cart']),
+    qty: (m['qty'] as String?) ?? '',
+    note: (m['note'] as String?) ?? '',
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'section': section,
+    'subsection': subsection,
+    'needed': needed ? 1 : 0,
+    'in_cart': inCart ? 1 : 0,
+    'qty': qty,
+    'note': note,
+  };
+
+  ShopItem copyWith({
+    String? name,
+    String? section,
+    String? subsection,
+    bool? needed,
+    bool? inCart,
+    String? qty,
+    String? note,
+  }) => ShopItem(
+    spaceId: spaceId,
+    id: id,
+    name: name ?? this.name,
+    section: section ?? this.section,
+    subsection: subsection ?? this.subsection,
+    needed: needed ?? this.needed,
+    inCart: inCart ?? this.inCart,
+    qty: qty ?? this.qty,
+    note: note ?? this.note,
+  );
+}
+
+/// One brand/variant of a product with its price, store and rating.
+class ShopBrand {
+  final String spaceId;
+  final String id;
+  final String itemId;
+  final String brand;
+  final String size; // pack size, e.g. 1 لتر
+  final String store;
+  final int? price;
+  final int? prevPrice; // the price before the last change
+  final DateTime? priceDate;
+  final int rating; // 0..5
+  final String comment;
+  final String barcode;
+  final bool preferred;
+
+  const ShopBrand({
+    this.spaceId = '',
+    required this.id,
+    required this.itemId,
+    required this.brand,
+    this.size = '',
+    this.store = '',
+    this.price,
+    this.prevPrice,
+    this.priceDate,
+    this.rating = 0,
+    this.comment = '',
+    this.barcode = '',
+    this.preferred = false,
+  });
+
+  factory ShopBrand.fromMap(Map<String, Object?> m) => ShopBrand(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    itemId: m['item_id'] as String,
+    brand: (m['brand'] as String?) ?? '',
+    size: (m['size'] as String?) ?? '',
+    store: (m['store'] as String?) ?? '',
+    price: m['price'] as int?,
+    prevPrice: m['prev_price'] as int?,
+    priceDate: _d(m['price_date']),
+    rating: (m['rating'] as int?) ?? 0,
+    comment: (m['comment'] as String?) ?? '',
+    barcode: (m['barcode'] as String?) ?? '',
+    preferred: _b(m['preferred']),
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'item_id': itemId,
+    'brand': brand,
+    'size': size,
+    'store': store,
+    'price': price,
+    'prev_price': prevPrice,
+    'price_date': priceDate == null ? null : dayString(priceDate!),
+    'rating': rating,
+    'comment': comment,
+    'barcode': barcode,
+    'preferred': preferred ? 1 : 0,
+  };
+
+  ShopBrand copyWith({bool? preferred}) => ShopBrand(
+    spaceId: spaceId,
+    id: id,
+    itemId: itemId,
+    brand: brand,
+    size: size,
+    store: store,
+    price: price,
+    prevPrice: prevPrice,
+    priceDate: priceDate,
+    rating: rating,
+    comment: comment,
+    barcode: barcode,
+    preferred: preferred ?? this.preferred,
+  );
+}
+
+/// Something to buy once (furniture, gifts…), kept to remember it.
+class WishItem {
+  final String spaceId;
+  final String id;
+  final String category;
+  final String name;
+  final String detail; // notes or a link
+  final int? price; // approximate
+  final bool bought;
+  final DateTime? boughtDate;
+
+  const WishItem({
+    this.spaceId = '',
+    required this.id,
+    required this.category,
+    required this.name,
+    this.detail = '',
+    this.price,
+    this.bought = false,
+    this.boughtDate,
+  });
+
+  factory WishItem.fromMap(Map<String, Object?> m) => WishItem(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    category: (m['category'] as String?) ?? '',
+    name: m['name'] as String,
+    detail: (m['detail'] as String?) ?? '',
+    price: m['price'] as int?,
+    bought: _b(m['bought']),
+    boughtDate: _d(m['bought_date']),
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'category': category,
+    'name': name,
+    'detail': detail,
+    'price': price,
+    'bought': bought ? 1 : 0,
+    'bought_date': boughtDate == null ? null : dayString(boughtDate!),
+  };
+
+  WishItem copyWith({bool? bought, DateTime? boughtDate, bool clearDate = false}) => WishItem(
+    spaceId: spaceId,
+    id: id,
+    category: category,
+    name: name,
+    detail: detail,
+    price: price,
+    bought: bought ?? this.bought,
+    boughtDate: clearDate ? null : (boughtDate ?? this.boughtDate),
+  );
+}
+
+/// A part of the car serviced every [intervalKm] kilometres and/or [intervalMonths] months.
+class CarPart {
+  final String spaceId;
+  final String id;
+  final String name;
+  final int? intervalKm;
+  final int? intervalMonths;
+  final int? price; // usual cost
+  final String note;
+
+  const CarPart({
+    this.spaceId = '',
+    required this.id,
+    required this.name,
+    this.intervalKm,
+    this.intervalMonths,
+    this.price,
+    this.note = '',
+  });
+
+  factory CarPart.fromMap(Map<String, Object?> m) => CarPart(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    name: m['name'] as String,
+    intervalKm: m['interval_km'] as int?,
+    intervalMonths: m['interval_months'] as int?,
+    price: m['price'] as int?,
+    note: (m['note'] as String?) ?? '',
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'interval_km': intervalKm,
+    'interval_months': intervalMonths,
+    'price': price,
+    'note': note,
+  };
+}
+
+/// km: an odometer reading. service: a part was serviced. repair: an emergency repair.
+enum CarLogKind { km, service, repair }
+
+class CarLog {
+  final String spaceId;
+  final String id;
+  final CarLogKind kind;
+  final String? partId;
+  final String title;
+  final int? km;
+  final DateTime date;
+  final int? cost;
+  final String note;
+  final String? txnId; // the expense recorded for it
+
+  const CarLog({
+    this.spaceId = '',
+    required this.id,
+    required this.kind,
+    this.partId,
+    this.title = '',
+    this.km,
+    required this.date,
+    this.cost,
+    this.note = '',
+    this.txnId,
+  });
+
+  factory CarLog.fromMap(Map<String, Object?> m) => CarLog(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    kind: CarLogKind.values.byName(m['kind'] as String),
+    partId: m['part_id'] as String?,
+    title: (m['title'] as String?) ?? '',
+    km: m['km'] as int?,
+    date: DateTime.parse(m['date'] as String),
+    cost: m['cost'] as int?,
+    note: (m['note'] as String?) ?? '',
+    txnId: m['txn_id'] as String?,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'kind': kind.name,
+    'part_id': partId,
+    'title': title,
+    'km': km,
+    'date': dayString(date),
+    'cost': cost,
+    'note': note,
+    'txn_id': txnId,
+  };
+}
+
+enum PartState { unknown, ok, near, due }
+
+class PartStatus {
+  final CarPart part;
+  final CarLog? last;
+  final int? nextKm;
+  final int? kmLeft; // negative when overdue
+  final DateTime? nextDate;
+  final PartState state;
+  const PartStatus(this.part, this.last, this.nextKm, this.kmLeft, this.nextDate, this.state);
+}

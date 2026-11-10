@@ -1,0 +1,126 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/models.dart';
+import 'package:my_finance/data/purchases.dart';
+import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/util/format.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+  setUpAll(() => initializeDateFormatting('ar'));
+
+  late AppState s;
+  late AppDatabase db;
+  setUp(() async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    s = AppState(db);
+    await s.load();
+  });
+
+  Map<String, dynamic> seed() => jsonDecode(File('assets/seed/purchases.json').readAsStringSync());
+
+  test('import loads the three lists once', () async {
+    expect(await s.importPurchases(seed()), 140 + 26 + 13);
+    expect(s.shopItems, hasLength(140));
+    expect(s.shoppingList, hasLength(4));
+    expect(s.wishlist, hasLength(26));
+    expect(s.carParts, hasLength(13));
+    expect(s.wishRemaining, greaterThan(0));
+    expect(await s.importPurchases(seed()), 0);
+    expect(await db.dirtyCount(), greaterThan(179));
+  });
+
+  test('shopping trip records one expense and empties the cart', () async {
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'حليب', section: 'طعام', needed: true));
+    await s.saveShopItem(const ShopItem(id: 'b', name: 'خبز', section: 'طعام', needed: true));
+    await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'المراعي', price: 1150, preferred: true));
+    expect(s.estimateOf(s.shoppingList), 1150);
+    await s.setInCart(s.shopItem('a')!, true);
+    final before = s.txns.length;
+    final n = await s.finishShopping(
+      amount: 4300,
+      accountId: s.accounts.first.id,
+      categoryId: s.groceryCategoryId,
+      date: DateTime.now(),
+    );
+    expect(n, 1);
+    expect(s.txns.length, before + 1);
+    expect(s.txns.first.amount, 4300);
+    expect(s.shoppingList.map((i) => i.id), ['b']);
+    expect(s.shopItem('a')!.inCart, isFalse);
+  });
+
+  test('price change keeps the previous price; one preferred brand per item', () async {
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'رز'));
+    await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'أبو كاس', price: 5000, preferred: true));
+    await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'أبو كاس', price: 5500, preferred: true));
+    final b = s.brandsOf('a').first;
+    expect(b.price, 5500);
+    expect(b.prevPrice, 5000);
+    await s.saveBrand(const ShopBrand(id: 'y', itemId: 'a', brand: 'الشعلان', price: 4000, preferred: true));
+    expect(s.brandsOf('a').where((b) => b.preferred).map((b) => b.id), ['y']);
+    await s.deleteShopItem('a');
+    expect(s.shopBrands, isEmpty);
+  });
+
+  test('wish bought with and without an expense', () async {
+    const w = WishItem(id: 'w', category: 'البيت', name: 'ستائر', price: 30000);
+    await s.saveWish(w);
+    await s.markWishBought(s.wishlist.first, amount: 28000, accountId: s.accounts.first.id);
+    expect(s.wishlist.first.bought, isTrue);
+    expect(s.txns.any((t) => t.id == 'wish-w' && t.amount == 28000), isTrue);
+    expect(s.wishRemaining, 0);
+    await s.unmarkWishBought(s.wishlist.first);
+    expect(s.txns.any((t) => t.id == 'wish-w'), isFalse);
+    expect(s.wishRemaining, 30000);
+  });
+
+  test('car maintenance status follows the odometer', () async {
+    await s.saveCarPart(const CarPart(id: 'oil', name: 'زيت مكينة', intervalKm: 10000, price: 20000));
+    await s.saveCarPart(const CarPart(id: 'air', name: 'فلتر هواء', intervalKm: 20000));
+    expect(s.statusOf(s.carPart('oil')!).state, PartState.unknown);
+    await s.recordService(
+      parts: [s.carPart('oil')!, s.carPart('air')!],
+      km: 50000,
+      date: DateTime.now(),
+      cost: 25000,
+      accountId: s.accounts.first.id,
+    );
+    expect(s.txns.where((t) => t.id.startsWith('car-')), hasLength(1));
+    expect(s.categories.any((c) => c.name == 'صيانة السيارة'), isTrue);
+    expect(s.statusOf(s.carPart('oil')!).state, PartState.ok);
+    await s.addKmReading(59200, DateTime.now());
+    expect(s.currentKm, 59200);
+    final oil = s.statusOf(s.carPart('oil')!);
+    expect(oil.state, PartState.near);
+    expect(oil.kmLeft, 800);
+    await s.addKmReading(60500, DateTime.now());
+    expect(s.statusOf(s.carPart('oil')!).state, PartState.due);
+    expect(s.carAlerts.first.part.id, 'oil');
+    expect(s.statusOf(s.carPart('air')!).state, PartState.ok);
+    // Deleting one of the two service lines keeps the shared expense; deleting both removes it.
+    final logs = s.carLogs.where((l) => l.kind == CarLogKind.service).toList();
+    await s.deleteCarLog(logs[0]);
+    expect(s.txns.where((t) => t.id.startsWith('car-')), hasLength(1));
+    await s.deleteCarLog(s.carLogs.firstWhere((l) => l.kind == CarLogKind.service));
+    expect(s.txns.where((t) => t.id.startsWith('car-')), isEmpty);
+  });
+
+  test('purchases rows survive a backup round trip', () async {
+    await s.importPurchases(seed());
+    final dump = jsonDecode(jsonEncode(await db.dumpAll())) as Map<String, dynamic>;
+    await db.resetAll();
+    await s.load();
+    expect(s.shopItems, isEmpty);
+    await db.restoreDump(dump);
+    await s.load();
+    expect(s.shopItems, hasLength(140));
+    expect(s.carParts, hasLength(13));
+  });
+}
