@@ -11,14 +11,16 @@ class SpaceSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    if (s.spaces.length < 2) return const SizedBox.shrink();
+    // Family spaces used only for the shared shopping lists are not offered here.
+    final spaces = s.spaces.where((sp) => !sp.isFamily || s.hasMoneyData(sp.id)).toList();
+    if (spaces.length < 2) return const SizedBox.shrink();
     final current = s.currentSpace;
     return PopupMenuButton<String>(
       tooltip: 'تبديل المساحة',
       initialValue: current.id,
       onSelected: (id) => context.read<AppState>().switchSpace(id),
       itemBuilder: (_) => [
-        for (final sp in s.spaces)
+        for (final sp in spaces)
           PopupMenuItem(
             value: sp.id,
             child: Row(

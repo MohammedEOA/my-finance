@@ -126,6 +126,29 @@ class HomeScreen extends StatelessWidget {
               ),
               for (final r in s.billsDue()) BillTile(r),
             ],
+            if (s.requestsFromOthers.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _SectionHeader(
+                title: 'طلبات مشتريات من العائلة',
+                action: 'القائمة',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PurchasesScreen())),
+              ),
+              Card(
+                child: Column(
+                  children: [
+                    for (final i in s.requestsFromOthers.take(8))
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.shopping_cart_outlined),
+                        title: Text(i.name),
+                        subtitle: Text('طلبه ${i.requestedBy}'),
+                      ),
+                    if (s.requestsFromOthers.length > 8)
+                      ListTile(dense: true, title: Text('و${s.requestsFromOthers.length - 8} أصناف أخرى')),
+                  ],
+                ),
+              ),
+            ],
             if (s.carAlerts.isNotEmpty) ...[
               const SizedBox(height: 16),
               _SectionHeader(

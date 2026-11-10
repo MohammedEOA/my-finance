@@ -68,7 +68,43 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
               onPressed: () => _tabs.index == 1 ? editWish(context, null) : carAddMenu(context),
               child: const Icon(Icons.add),
             ),
-      body: TabBarView(controller: _tabs, children: const [ShopTab(), WishTab(), CarTab()]),
+      body: Column(
+        children: [
+          if (s.listsToMove > 0 && _tabs.index < 2) const _MoveCard(),
+          Expanded(
+            child: TabBarView(controller: _tabs, children: const [ShopTab(), WishTab(), CarTab()]),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Offers to move lists made before the family space existed into it.
+class _MoveCard extends StatelessWidget {
+  const _MoveCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final family = s.spaces.where((x) => x.isFamily).first.name;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      color: Theme.of(context).colorScheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'عندك ${s.listsToMove} صنف في مساحتك الشخصية. انقلها إلى «$family» لتظهر للعائلة '
+              'ويستطيعوا الطلب منها. حساباتك ومصروفاتك لا تنتقل.',
+            ),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: () => s.moveListsToShared(), child: const Text('نقل القوائم')),
+          ],
+        ),
+      ),
     );
   }
 }

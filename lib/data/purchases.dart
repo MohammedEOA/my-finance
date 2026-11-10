@@ -19,6 +19,7 @@ class ShopItem {
   final String note;
   final int pos; // order inside its section
   final int sectionPos; // order of its section (same for every item of a section)
+  final String requestedBy; // username of who put it on the list
 
   const ShopItem({
     this.spaceId = '',
@@ -32,6 +33,7 @@ class ShopItem {
     this.note = '',
     this.pos = 0,
     this.sectionPos = 0,
+    this.requestedBy = '',
   });
 
   factory ShopItem.fromMap(Map<String, Object?> m) => ShopItem(
@@ -46,6 +48,7 @@ class ShopItem {
     note: (m['note'] as String?) ?? '',
     pos: (m['pos'] as int?) ?? 0,
     sectionPos: (m['section_pos'] as int?) ?? 0,
+    requestedBy: (m['requested_by'] as String?) ?? '',
   );
 
   Map<String, Object?> toMap() => {
@@ -54,6 +57,7 @@ class ShopItem {
     'section': section,
     'pos': pos,
     'section_pos': sectionPos,
+    'requested_by': requestedBy,
     'subsection': subsection,
     'needed': needed ? 1 : 0,
     'in_cart': inCart ? 1 : 0,
@@ -71,6 +75,7 @@ class ShopItem {
     String? note,
     int? pos,
     int? sectionPos,
+    String? requestedBy,
   }) => ShopItem(
     spaceId: spaceId,
     id: id,
@@ -83,6 +88,7 @@ class ShopItem {
     note: note ?? this.note,
     pos: pos ?? this.pos,
     sectionPos: sectionPos ?? this.sectionPos,
+    requestedBy: requestedBy ?? this.requestedBy,
   );
 }
 
@@ -176,6 +182,7 @@ class WishItem {
   final int? price; // approximate
   final bool bought;
   final DateTime? boughtDate;
+  final String requestedBy;
 
   const WishItem({
     this.spaceId = '',
@@ -186,6 +193,7 @@ class WishItem {
     this.price,
     this.bought = false,
     this.boughtDate,
+    this.requestedBy = '',
   });
 
   factory WishItem.fromMap(Map<String, Object?> m) => WishItem(
@@ -197,6 +205,7 @@ class WishItem {
     price: m['price'] as int?,
     bought: _b(m['bought']),
     boughtDate: _d(m['bought_date']),
+    requestedBy: (m['requested_by'] as String?) ?? '',
   );
 
   Map<String, Object?> toMap() => {
@@ -207,6 +216,7 @@ class WishItem {
     'price': price,
     'bought': bought ? 1 : 0,
     'bought_date': boughtDate == null ? null : dayString(boughtDate!),
+    'requested_by': requestedBy,
   };
 
   WishItem copyWith({bool? bought, DateTime? boughtDate, bool clearDate = false}) => WishItem(
@@ -218,6 +228,7 @@ class WishItem {
     price: price,
     bought: bought ?? this.bought,
     boughtDate: clearDate ? null : (boughtDate ?? this.boughtDate),
+    requestedBy: requestedBy,
   );
 }
 

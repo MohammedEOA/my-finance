@@ -42,7 +42,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 8,
+        version: 9,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -53,6 +53,7 @@ class AppDatabase {
           await _createV6Schema(db);
           await _createV7Schema(db);
           await _createV8Schema(db);
+          await _createV9Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -65,6 +66,7 @@ class AppDatabase {
           if (from < 6) await _createV6Schema(db);
           if (from < 7) await _createV7Schema(db);
           if (from < 8) await _createV8Schema(db);
+          if (from < 9) await _createV9Schema(db);
         },
       ),
     );
@@ -256,6 +258,12 @@ class AppDatabase {
   static Future<void> _createV8Schema(Database db) async {
     await db.execute('ALTER TABLE shop_items ADD COLUMN pos INTEGER NOT NULL DEFAULT 0');
     await db.execute('ALTER TABLE shop_items ADD COLUMN section_pos INTEGER NOT NULL DEFAULT 0');
+  }
+
+  /// Who asked for a shopping item or a wish (shared family lists).
+  static Future<void> _createV9Schema(Database db) async {
+    await db.execute("ALTER TABLE shop_items ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''");
+    await db.execute("ALTER TABLE wishlist ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''");
   }
 
   /// Default cash account and categories for a new space.
@@ -534,6 +542,14 @@ class AppDatabase {
   /// Saves any purchases row (table name + its map).
   Future<void> saveRow(String table, Map<String, Object?> row, String spaceId) => _upsert(table, row, spaceId);
   Future<void> deleteRow(String table, String id) => _softDelete(table, id);
+
+  /// Moves the shopping lists and wishlist of one space into another.
+  Future<void> moveLists(String from, String to) => db.transaction((tx) async {
+    final now = nowIso();
+    for (final t in ['shop_items', 'shop_brands', 'wishlist']) {
+      await tx.update(t, {'space_id': to, 'updated_at': now, 'dirty': 1}, where: 'space_id = ?', whereArgs: [from]);
+    }
+  });
 
   /// Updates many existing rows in one transaction (used when reordering).
   Future<void> updateRows(String table, List<Map<String, Object?>> rows) => db.transaction((tx) async {

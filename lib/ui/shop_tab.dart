@@ -251,6 +251,7 @@ class _ItemTile extends StatelessWidget {
     final s = context.read<AppState>();
     final b = s.mainBrand(item.id);
     final parts = [
+      if (item.requestedBy.isNotEmpty && item.requestedBy != s.me && item.needed) 'طلبه ${item.requestedBy}',
       if (item.qty.isNotEmpty) item.qty,
       if (b != null && b.brand.isNotEmpty) b.brand,
       if (b?.size.isNotEmpty ?? false) b!.size,

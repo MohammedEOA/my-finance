@@ -243,9 +243,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
     currentSpaceId = spaces.any((s) => s.id == saved)
         ? saved!
         : spaces.firstWhere((s) => s.kind == 'personal', orElse: () => spaces.first).id;
+    if (currentSpace.isFamily && !hasMoneyData(currentSpaceId)) {
+      currentSpaceId = spaces.firstWhere((s) => s.kind == 'personal', orElse: () => spaces.first).id;
+    }
     _filter();
     loaded = true;
     notifyListeners();
+    await _notifyRequests();
     await onChanged?.call(this);
   }
 
@@ -259,11 +263,68 @@ class AppState extends ChangeNotifier with FinanceQueries {
     budgets = _allBudgets.where((x) => x.spaceId == currentSpaceId).toList();
     recurring = _allRecurring.where((x) => x.spaceId == currentSpaceId).toList();
     goals = _allGoals.where((x) => x.spaceId == currentSpaceId).toList();
-    shopItems = _allShop.where((x) => x.spaceId == currentSpaceId).toList();
-    shopBrands = _allBrands.where((x) => x.spaceId == currentSpaceId).toList();
-    wishlist = _allWish.where((x) => x.spaceId == currentSpaceId).toList();
+    // Shopping and wishlist live in the shared family space (when there is one).
+    shopItems = _allShop.where((x) => x.spaceId == listSpaceId).toList();
+    shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
+    wishlist = _allWish.where((x) => x.spaceId == listSpaceId).toList();
     carParts = _allParts.where((x) => x.spaceId == currentSpaceId).toList();
     carLogs = _allCarLogs.where((x) => x.spaceId == currentSpaceId).toList();
+  }
+
+  /// Where the shopping list and wishlist are kept: the first family space,
+  /// so family members share them, otherwise the personal space.
+  String get listSpaceId =>
+      spaces.where((s) => s.isFamily).firstOrNull?.id ??
+      spaces.where((s) => s.kind == 'personal').firstOrNull?.id ??
+      currentSpaceId;
+
+  /// Name of the signed-in user (set in main), stored on requests.
+  String? Function()? whoAmI;
+  String get me => whoAmI?.call() ?? '';
+
+  /// A family space with money in it is still offered in the space switcher;
+  /// one used only for the shared lists is not.
+  bool hasMoneyData(String spaceId) =>
+      _allTxns.any((t) => t.spaceId == spaceId) || _allDebts.any((d) => d.spaceId == spaceId);
+
+  /// Lists still kept in the personal space while a shared family space exists.
+  int get listsToMove {
+    final personal = spaces.where((s) => s.kind == 'personal').firstOrNull?.id;
+    if (personal == null || personal == listSpaceId) return 0;
+    return _allShop.where((x) => x.spaceId == personal).length + _allWish.where((x) => x.spaceId == personal).length;
+  }
+
+  Future<void> moveListsToShared() async {
+    final personal = spaces.firstWhere((s) => s.kind == 'personal').id;
+    await _db.moveLists(personal, listSpaceId);
+    await _afterLocalChange();
+  }
+
+  /// Items on the shopping list that someone else asked for.
+  List<ShopItem> get requestsFromOthers =>
+      shoppingList.where((i) => i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
+
+  /// Notifies once about each new request from a family member.
+  Future<void> _notifyRequests() async {
+    final ids = {for (final i in requestsFromOthers) i.id};
+    final raw = await _db.getMeta('seen_requests');
+    final seen = raw?.split(",").toSet();
+    if (seen != null) {
+      final fresh = requestsFromOthers.where((i) => !seen.contains(i.id)).toList();
+      final wishes = wishlist
+          .where((w) => !w.bought && w.requestedBy.isNotEmpty && w.requestedBy != me && !seen.contains(w.id))
+          .toList();
+      if (fresh.isNotEmpty || wishes.isNotEmpty) {
+        final who = {...fresh.map((i) => i.requestedBy), ...wishes.map((w) => w.requestedBy)}.join('، ');
+        final names = [...fresh.map((i) => i.name), ...wishes.map((w) => w.name)];
+        onAlert?.call(
+          'طلب $who مشتريات',
+          names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
+        );
+      }
+    }
+    ids.addAll(wishlist.where((w) => !w.bought && w.requestedBy.isNotEmpty).map((w) => w.id));
+    await _db.setMeta('seen_requests', ids.join(','));
   }
 
   SpaceView viewOf(String spaceId) => SpaceView(
@@ -523,6 +584,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   Future<void> saveShopItem(ShopItem i) async {
     final old = shopItem(i.id);
+    if (i.needed && (old == null || !old.needed) && i.requestedBy.isEmpty) i = i.copyWith(requestedBy: me);
     if (old == null || old.section != i.section) {
       // New in this section: goes last, and takes the section's place in the order.
       final mates = shopItems.where((x) => x.section == i.section && x.id != i.id).toList();
@@ -532,7 +594,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       final pos = mates.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
       i = i.copyWith(pos: pos, sectionPos: sectionPos);
     }
-    await _db.saveRow('shop_items', i.toMap(), currentSpaceId);
+    await _db.saveRow('shop_items', i.toMap(), listSpaceId);
     await _afterLocalChange();
   }
 
@@ -589,7 +651,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
-  Future<void> setNeeded(ShopItem i, bool v) => saveShopItem(i.copyWith(needed: v, inCart: v && i.inCart));
+  Future<void> setNeeded(ShopItem i, bool v) =>
+      saveShopItem(i.copyWith(needed: v, inCart: v && i.inCart, requestedBy: v && !i.needed ? me : null));
 
   Future<void> setInCart(ShopItem i, bool v) => saveShopItem(i.copyWith(inCart: v));
 
@@ -610,10 +673,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
     }
     if (b.preferred) {
       for (final o in shopBrands.where((x) => x.itemId == b.itemId && x.id != b.id && x.preferred)) {
-        await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), currentSpaceId);
+        await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), listSpaceId);
       }
     }
-    await _db.saveRow('shop_brands', row, currentSpaceId);
+    await _db.saveRow('shop_brands', row, listSpaceId);
     await _afterLocalChange();
   }
 
@@ -637,7 +700,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }) async {
     final bought = shopItems.where((i) => i.needed && i.inCart).toList();
     for (final i in bought) {
-      await _db.saveRow('shop_items', i.copyWith(needed: false, inCart: false).toMap(), currentSpaceId);
+      await _db.saveRow('shop_items', i.copyWith(needed: false, inCart: false).toMap(), listSpaceId);
     }
     if (amount > 0) {
       await saveTxn(
@@ -735,8 +798,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
             price: sar(m['price']),
           ).toMap(),
     ];
-    await _db.insertRows('shop_items', shop, currentSpaceId);
-    await _db.insertRows('wishlist', wish, currentSpaceId);
+    await _db.insertRows('shop_items', shop, listSpaceId);
+    await _db.insertRows('wishlist', wish, listSpaceId);
     await _db.insertRows('car_parts', parts, currentSpaceId);
     await _afterLocalChange();
     return shop.length + wish.length + parts.length;
@@ -745,7 +808,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
   // ---------------- purchases: wishlist ----------------
 
   Future<void> saveWish(WishItem w) async {
-    await _db.saveRow('wishlist', w.toMap(), currentSpaceId);
+    final isNew = !wishlist.any((x) => x.id == w.id);
+    await _db.saveRow('wishlist', {...w.toMap(), if (isNew && w.requestedBy.isEmpty) 'requested_by': me}, listSpaceId);
     await _afterLocalChange();
   }
 
@@ -758,7 +822,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Marks a wish as bought; with [amount] the purchase is also recorded as an expense.
   Future<void> markWishBought(WishItem w, {int? amount, String? accountId, String? categoryId, DateTime? date}) async {
     final day = date ?? DateTime.now();
-    await _db.saveRow('wishlist', w.copyWith(bought: true, boughtDate: day).toMap(), currentSpaceId);
+    await _db.saveRow('wishlist', w.copyWith(bought: true, boughtDate: day).toMap(), listSpaceId);
     if (amount != null && amount > 0 && accountId != null) {
       await saveTxn(
         Txn(
@@ -777,7 +841,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> unmarkWishBought(WishItem w) async {
-    await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), currentSpaceId);
+    await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), listSpaceId);
     if (txns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
     await _afterLocalChange();
   }

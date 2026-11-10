@@ -45,6 +45,7 @@ Future<void> main() async {
   unawaited(AutoBackup.runDaily(db));
 
   final sync = SyncService(state);
+  state.whoAmI = () => sync.username;
   if (cloudConfigured) {
     await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
     await sync.init();

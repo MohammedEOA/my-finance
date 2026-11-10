@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/models.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -142,5 +143,42 @@ void main() {
     final count = s.shopItems.where((i) => i.section == 'قسم جديد').length;
     await s.deleteSection('قسم جديد');
     expect(s.shopItems.length, n - count);
+  });
+
+  test('lists are shared in the family space; requests from others notify once', () async {
+    await s.saveShopItem(const ShopItem(id: 'old', name: 'قديم', section: 'طعام'));
+    await db.addSpace(const Space(id: 'f-1', name: 'العائلة', kind: 'family'));
+    await db.seedNewSpace('f-1');
+    await s.load();
+    expect(s.listSpaceId, 'f-1');
+    expect(s.currentSpace.kind, 'personal');
+    expect(s.listsToMove, 1);
+    expect(s.shopItems, isEmpty);
+    await s.moveListsToShared();
+    expect(s.listsToMove, 0);
+    expect(s.shopItems.single.spaceId, 'f-1');
+
+    final alerts = <String>[];
+    s.onAlert = (t, b) => alerts.add('$t|$b');
+    s.whoAmI = () => 'mohamed';
+    // A family member's request arriving from the cloud.
+    await db.saveRow(
+      'shop_items',
+      const ShopItem(id: 'w1', name: 'حليب', needed: true, requestedBy: 'wife').toMap(),
+      'f-1',
+    );
+    await s.load();
+    expect(alerts.single, contains('wife'));
+    expect(alerts.single, contains('حليب'));
+    expect(s.requestsFromOthers.single.id, 'w1');
+    await s.load();
+    expect(alerts, hasLength(1));
+    // My own requests are not "from others"; the expense stays in my personal space.
+    await s.setNeeded(s.shopItem('old')!, true);
+    expect(s.shopItem('old')!.requestedBy, 'mohamed');
+    expect(s.requestsFromOthers, hasLength(1));
+    await s.setInCart(s.shopItem('w1')!, true);
+    await s.finishShopping(amount: 1000, accountId: s.accounts.first.id, categoryId: null, date: DateTime.now());
+    expect(s.txns.first.spaceId, startsWith('personal'));
   });
 }

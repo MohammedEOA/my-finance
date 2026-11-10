@@ -105,7 +105,9 @@ class _WishTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final me = context.read<AppState>().me;
     final sub = [
+      if (w.requestedBy.isNotEmpty && w.requestedBy != me && !w.bought) 'طلبه ${w.requestedBy}',
       if (w.detail.isNotEmpty) w.detail,
       if (w.bought && w.boughtDate != null) 'اشتُري ${formatShortDate(w.boughtDate!)}',
     ].join('\n');

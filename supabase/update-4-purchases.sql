@@ -58,3 +58,7 @@ grant select, insert, update on public.shop_items, public.shop_brands, public.wi
 -- Custom order of shopping sections and products (v0.6.1).
 alter table public.shop_items add column if not exists pos int not null default 0;
 alter table public.shop_items add column if not exists section_pos int not null default 0;
+
+-- Who asked for an item (shared family lists, v0.7.0).
+alter table public.shop_items add column if not exists requested_by text not null default '';
+alter table public.wishlist add column if not exists requested_by text not null default '';
