@@ -12,7 +12,6 @@ import 'categories_screen.dart';
 import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
-import 'recurring_screen.dart';
 
 const appVersion = '0.7.0';
 
@@ -45,12 +44,6 @@ class MoreScreen extends StatelessWidget {
             title: const Text('الميزانيات'),
             subtitle: const Text('حد شهري لكل تصنيف مع تنبيه عند الاقتراب'),
             onTap: () => open(const BudgetsScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.repeat),
-            title: const Text('الفواتير والعمليات المتكررة'),
-            subtitle: const Text('تذكير في الموعد وزر «تم السداد» أو تسجيل تلقائي'),
-            onTap: () => open(const RecurringScreen()),
           ),
           ListTile(
             leading: const Icon(Icons.savings_outlined),
