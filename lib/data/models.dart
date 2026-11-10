@@ -334,6 +334,33 @@ class Recurring {
   /// Unpaid remainders of earlier occurrences.
   final int arrears;
 
+  /// Date of the last occurrence when it repeats a set number of times (null = no end).
+  final DateTime? endDate;
+
+  /// Occurrences still to come, counting the current one (null = no end).
+  int? get timesLeft {
+    if (endDate == null) return null;
+    var n = 0;
+    var d = nextDate;
+    while (!d.isAfter(endDate!) && n < 1000) {
+      n++;
+      d = after(d);
+    }
+    return n;
+  }
+
+  /// Stops once the last occurrence is behind it.
+  Recurring settled() => endDate != null && nextDate.isAfter(endDate!) && active ? copyWith(active: false) : this;
+
+  /// The date of the [times]-th occurrence counted from [from] (1 = [from] itself).
+  DateTime lastOf(DateTime from, int times) {
+    var d = from;
+    for (var k = 1; k < times; k++) {
+      d = after(d);
+    }
+    return d;
+  }
+
   /// Still owed for the current occurrence.
   int get remaining => amount - partial;
 
@@ -357,6 +384,7 @@ class Recurring {
     this.snoozeDate,
     this.partial = 0,
     this.arrears = 0,
+    this.endDate,
   });
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -376,6 +404,7 @@ class Recurring {
     snoozeDate: m['snooze_date'] == null ? null : DateTime.parse(m['snooze_date'] as String),
     partial: (m['partial'] as int?) ?? 0,
     arrears: (m['arrears'] as int?) ?? 0,
+    endDate: m['end_date'] == null ? null : DateTime.parse(m['end_date'] as String),
   );
 
   Map<String, Object?> toMap() => {
@@ -394,6 +423,7 @@ class Recurring {
     'snooze_date': snoozeDate == null ? null : dayString(snoozeDate!),
     'partial': partial,
     'arrears': arrears,
+    'end_date': endDate == null ? null : dayString(endDate!),
   };
 
   Recurring copyWith({
@@ -403,6 +433,8 @@ class Recurring {
     bool clearSnooze = false,
     int? partial,
     int? arrears,
+    DateTime? endDate,
+    bool clearEnd = false,
   }) => Recurring(
     spaceId: spaceId,
     id: id,
@@ -420,6 +452,7 @@ class Recurring {
     snoozeDate: clearSnooze ? null : (snoozeDate ?? this.snoozeDate),
     partial: partial ?? this.partial,
     arrears: arrears ?? this.arrears,
+    endDate: clearEnd ? null : (endDate ?? this.endDate),
   );
 
   /// The occurrence after [d], keeping the original day of month where possible.

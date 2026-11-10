@@ -63,7 +63,8 @@ class RecurringList extends StatelessWidget {
               subtitle: Text(
                 r.active
                     ? '${frequencyLabels[r.frequency]} · القادم ${formatShortDate(r.nextDate)}'
-                    : '${frequencyLabels[r.frequency]} · موقوف',
+                          '${r.timesLeft != null ? ' · متبقي ${r.timesLeft} من المرات' : ''}'
+                    : '${frequencyLabels[r.frequency]} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
               ),
               trailing: AmountText(r.amount, kind: r.kind),
               onTap: () => openRecurringForm(context, r),
@@ -137,6 +138,7 @@ class _RecurringFormState extends State<RecurringForm> {
   late TxnKind _kind;
   final _amount = TextEditingController();
   final _note = TextEditingController();
+  final _times = TextEditingController();
   String? _categoryId, _accountId, _toAccountId;
   late Frequency _frequency;
   late DateTime _start;
@@ -159,13 +161,14 @@ class _RecurringFormState extends State<RecurringForm> {
     if (e != null) {
       _amount.text = formatMoney(e.amount, withCurrency: false);
       _note.text = e.note;
+      _times.text = e.timesLeft?.toString() ?? '';
     }
     _initial = _snapshot;
   }
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm|${_times.text}';
   bool get _dirty => _snapshot != _initial;
 
   Future<void> _save() async {
@@ -211,8 +214,25 @@ class _RecurringFormState extends State<RecurringForm> {
         r = r.copyWith(nextDate: r.after(r.nextDate));
       }
     }
+    final times = int.tryParse(_times.text.trim());
+    r = times != null && times > 0 ? r.copyWith(endDate: r.lastOf(r.nextDate, times)) : r.copyWith(clearEnd: true);
     await context.read<AppState>().saveRecurring(r);
     if (mounted) Navigator.pop(context);
+  }
+
+  String _timesHint() {
+    final n = int.tryParse(_times.text.trim());
+    if (n == null || n <= 0) return 'اتركه فارغاً ليتكرر بلا نهاية';
+    final probe = Recurring(
+      id: '',
+      kind: _kind,
+      amount: 1,
+      accountId: '',
+      frequency: _frequency,
+      startDate: widget.existing?.startDate ?? _start,
+      nextDate: _start,
+    );
+    return 'آخر مرة تقريباً: ${formatShortDate(probe.lastOf(_start, n))}';
   }
 
   @override
@@ -331,6 +351,17 @@ class _RecurringFormState extends State<RecurringForm> {
                 if (d != null) setState(() => _start = d);
               },
             ),
+            TextField(
+              controller: _times,
+              onTap: () => cursorToEnd(_times),
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: widget.existing == null ? 'عدد المرات (اختياري)' : 'المرات المتبقية مع القادمة (اختياري)',
+                helperText: _timesHint(),
+                suffixText: 'مرة',
+              ),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('تذكيري وأؤكد السداد بنفسي'),
@@ -418,7 +449,12 @@ class BillTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${frequencyLabels[r.frequency]} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}',
+                  '${frequencyLabels[r.frequency]} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}'
+                  '${r.timesLeft == 1
+                      ? ' · الأخيرة'
+                      : r.timesLeft != null
+                      ? ' · متبقي ${r.timesLeft}'
+                      : ''}',
                   style: late ? const TextStyle(color: expenseColor) : null,
                 ),
                 if (r.partial > 0) Text('دُفع ${formatMoney(r.partial)} · الباقي ${formatMoney(r.remaining)}'),

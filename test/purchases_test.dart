@@ -181,4 +181,49 @@ void main() {
     await s.finishShopping(amount: 1000, accountId: s.accounts.first.id, categoryId: null, date: DateTime.now());
     expect(s.txns.first.spaceId, startsWith('personal'));
   });
+
+  test('recurring with a set number of times stops after the last one', () async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month - 5, 1);
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    var r = Recurring(
+      id: 'auto',
+      kind: TxnKind.expense,
+      amount: 1000,
+      accountId: acc,
+      categoryId: cat,
+      frequency: Frequency.monthly,
+      startDate: start,
+      nextDate: start,
+    );
+    r = r.copyWith(endDate: r.lastOf(start, 3));
+    expect(r.timesLeft, 3);
+    await s.saveRecurring(r);
+    expect(s.txns.where((t) => t.id.startsWith('r-auto-')), hasLength(3));
+    expect(s.recurring.single.active, isFalse);
+
+    final today = DateTime(now.year, now.month, now.day);
+    var b = Recurring(
+      id: 'bill',
+      kind: TxnKind.expense,
+      amount: 500,
+      accountId: acc,
+      categoryId: cat,
+      frequency: Frequency.monthly,
+      startDate: today,
+      nextDate: today,
+      confirm: true,
+    );
+    b = b.copyWith(endDate: b.lastOf(today, 2));
+    await s.saveRecurring(b);
+    Recurring bill() => s.recurring.firstWhere((x) => x.id == 'bill');
+    expect(bill().timesLeft, 2);
+    await s.markBillPaid(bill());
+    expect(bill().timesLeft, 1);
+    expect(bill().active, isTrue);
+    await s.markBillPaid(bill());
+    expect(bill().active, isFalse);
+    expect(s.billsDue(days: 400), isEmpty);
+  });
 }

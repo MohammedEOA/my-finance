@@ -42,7 +42,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 9,
+        version: 10,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -54,6 +54,7 @@ class AppDatabase {
           await _createV7Schema(db);
           await _createV8Schema(db);
           await _createV9Schema(db);
+          await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -67,6 +68,7 @@ class AppDatabase {
           if (from < 7) await _createV7Schema(db);
           if (from < 8) await _createV8Schema(db);
           if (from < 9) await _createV9Schema(db);
+          if (from < 10) await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
         },
       ),
     );
@@ -519,7 +521,7 @@ class AppDatabase {
 
   Future<List<Recurring>> recurring() async =>
       (await db.query('recurring', where: 'deleted = 0', orderBy: 'created_at')).map(Recurring.fromMap).toList();
-  Future<void> saveRecurring(Recurring r, String spaceId) => _upsert('recurring', r.toMap(), spaceId);
+  Future<void> saveRecurring(Recurring r, String spaceId) => _upsert('recurring', r.settled().toMap(), spaceId);
   Future<void> deleteRecurring(String id) => _softDelete('recurring', id);
 
   Future<List<Goal>> goals() async =>

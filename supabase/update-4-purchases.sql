@@ -62,3 +62,6 @@ alter table public.shop_items add column if not exists section_pos int not null 
 -- Who asked for an item (shared family lists, v0.7.0).
 alter table public.shop_items add column if not exists requested_by text not null default '';
 alter table public.wishlist add column if not exists requested_by text not null default '';
+
+-- Recurring with a set number of times (date of the last one, v0.7.0).
+alter table public.recurring add column if not exists end_date text;

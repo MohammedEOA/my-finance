@@ -422,6 +422,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         while (guard++ < 500) {
           final following = b.after(b.nextDate);
           if (following.isAfter(end)) break;
+          if (b.endDate != null && following.isAfter(b.endDate!)) break; // the last one waits to be paid
           if (b.snoozeDate != null && !b.snoozeDate!.isBefore(following)) break;
           b = b.copyWith(arrears: b.arrears + b.remaining, partial: 0, nextDate: following, clearSnooze: true);
         }
@@ -430,7 +431,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       }
       var next = r.nextDate;
       var guard = 0;
-      while (!next.isAfter(end) && guard++ < 500) {
+      while (!next.isAfter(end) && (r.endDate == null || !next.isAfter(r.endDate!)) && guard++ < 500) {
         if (await _db.insertTxnIfMissing(
           Txn(
             id: 'r-${r.id}-${dayString(next)}',
@@ -458,7 +459,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<Recurring> billsDue({int days = 3}) {
     final now = DateTime.now();
     final limit = DateTime(now.year, now.month, now.day + days);
-    return recurring.where((r) => r.active && r.confirm && (r.arrears > 0 || !r.dueDate.isAfter(limit))).toList()
+    return recurring.where((r) => r.confirm && ((r.active && !r.dueDate.isAfter(limit)) || r.arrears > 0)).toList()
       ..sort(compareBills);
   }
 
@@ -538,7 +539,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       var d = r.nextDate;
       var first = true;
       var guard = 0;
-      while (!d.isAfter(monthEnd) && guard++ < 60) {
+      while (!d.isAfter(monthEnd) && (r.endDate == null || !d.isAfter(r.endDate!)) && guard++ < 60) {
         owed += first ? r.remaining : r.amount;
         first = false;
         d = r.after(d);
