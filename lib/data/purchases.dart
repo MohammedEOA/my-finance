@@ -17,6 +17,8 @@ class ShopItem {
   final bool inCart; // picked up during the current trip
   final String qty;
   final String note;
+  final int pos; // order inside its section
+  final int sectionPos; // order of its section (same for every item of a section)
 
   const ShopItem({
     this.spaceId = '',
@@ -28,6 +30,8 @@ class ShopItem {
     this.inCart = false,
     this.qty = '',
     this.note = '',
+    this.pos = 0,
+    this.sectionPos = 0,
   });
 
   factory ShopItem.fromMap(Map<String, Object?> m) => ShopItem(
@@ -40,12 +44,16 @@ class ShopItem {
     inCart: _b(m['in_cart']),
     qty: (m['qty'] as String?) ?? '',
     note: (m['note'] as String?) ?? '',
+    pos: (m['pos'] as int?) ?? 0,
+    sectionPos: (m['section_pos'] as int?) ?? 0,
   );
 
   Map<String, Object?> toMap() => {
     'id': id,
     'name': name,
     'section': section,
+    'pos': pos,
+    'section_pos': sectionPos,
     'subsection': subsection,
     'needed': needed ? 1 : 0,
     'in_cart': inCart ? 1 : 0,
@@ -61,6 +69,8 @@ class ShopItem {
     bool? inCart,
     String? qty,
     String? note,
+    int? pos,
+    int? sectionPos,
   }) => ShopItem(
     spaceId: spaceId,
     id: id,
@@ -71,6 +81,8 @@ class ShopItem {
     inCart: inCart ?? this.inCart,
     qty: qty ?? this.qty,
     note: note ?? this.note,
+    pos: pos ?? this.pos,
+    sectionPos: sectionPos ?? this.sectionPos,
   );
 }
 

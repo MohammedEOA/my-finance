@@ -53,7 +53,6 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
       _linkAccount = opening != null;
       _accountId = opening?.accountId;
     }
-    _accountId ??= s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null;
   }
 
   int? get _countValue {

@@ -78,7 +78,6 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
   void initState() {
     super.initState();
     final s = context.read<AppState>();
-    _accountId = s.activeAccounts.firstOrNull?.id;
     final cats = s.categoriesOf(TxnKind.expense);
     _categoryId = cats.any((c) => c.id == widget.categoryId) ? widget.categoryId : cats.firstOrNull?.id;
   }

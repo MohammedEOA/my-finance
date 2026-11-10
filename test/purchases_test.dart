@@ -121,4 +121,26 @@ void main() {
     expect(s.shopItems, hasLength(140));
     expect(s.carParts, hasLength(13));
   });
+
+  test('sections and products keep a custom order; rename and delete a section', () async {
+    await s.importPurchases(seed());
+    final secs = s.shopSections;
+    expect(secs.length, greaterThan(3));
+    final reordered = [secs.last, ...secs.take(secs.length - 1)];
+    await s.reorderSections(reordered);
+    expect(s.shopSections, reordered);
+    final first = s.shopSections.first;
+    final ids = [for (final i in s.shopItems.where((i) => i.section == first)) i.id].reversed.toList();
+    await s.reorderItems(ids);
+    expect([for (final i in s.shopItems.where((i) => i.section == first)) i.id], ids);
+    await s.saveShopItem(ShopItem(id: 'n', name: 'جديد', section: first));
+    expect(s.shopItems.where((i) => i.section == first).last.id, 'n');
+    expect(s.shopSections, reordered);
+    await s.renameSection(first, 'قسم جديد');
+    expect(s.shopSections.first, 'قسم جديد');
+    final n = s.shopItems.length;
+    final count = s.shopItems.where((i) => i.section == 'قسم جديد').length;
+    await s.deleteSection('قسم جديد');
+    expect(s.shopItems.length, n - count);
+  });
 }

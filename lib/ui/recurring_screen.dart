@@ -147,7 +147,6 @@ class _RecurringFormState extends State<RecurringForm> {
   @override
   void initState() {
     super.initState();
-    final s = context.read<AppState>();
     final e = widget.existing;
     _kind = e?.kind ?? TxnKind.expense;
     _frequency = e?.frequency ?? Frequency.monthly;
@@ -155,7 +154,7 @@ class _RecurringFormState extends State<RecurringForm> {
     _active = e?.active ?? true;
     _confirm = e?.confirm ?? true;
     _categoryId = e?.categoryId;
-    _accountId = e?.accountId ?? (s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null);
+    _accountId = e?.accountId;
     _toAccountId = e?.toAccountId;
     if (e != null) {
       _amount.text = formatMoney(e.amount, withCurrency: false);

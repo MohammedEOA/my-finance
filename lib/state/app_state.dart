@@ -522,7 +522,70 @@ class AppState extends ChangeNotifier with FinanceQueries {
   int estimateOf(Iterable<ShopItem> items) => items.fold(0, (s, i) => s + (mainBrand(i.id)?.price ?? 0));
 
   Future<void> saveShopItem(ShopItem i) async {
+    final old = shopItem(i.id);
+    if (old == null || old.section != i.section) {
+      // New in this section: goes last, and takes the section's place in the order.
+      final mates = shopItems.where((x) => x.section == i.section && x.id != i.id).toList();
+      final sectionPos = mates.isNotEmpty
+          ? mates.first.sectionPos
+          : shopItems.fold(0, (m, x) => x.sectionPos > m ? x.sectionPos : m) + 1;
+      final pos = mates.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
+      i = i.copyWith(pos: pos, sectionPos: sectionPos);
+    }
     await _db.saveRow('shop_items', i.toMap(), currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  /// Section names in display order (empty name = «أخرى»).
+  List<String> get shopSections {
+    final out = <String>[];
+    for (final i in shopItems) {
+      if (!out.contains(i.section)) out.add(i.section);
+    }
+    return out;
+  }
+
+  Future<void> reorderSections(List<String> ordered) async {
+    await _db.updateRows('shop_items', [
+      for (final i in shopItems) {'id': i.id, 'section_pos': ordered.indexOf(i.section)},
+    ]);
+    await _afterLocalChange();
+  }
+
+  Future<void> reorderItems(List<String> ids) async {
+    await _db.updateRows('shop_items', [
+      for (var k = 0; k < ids.length; k++) {'id': ids[k], 'pos': k},
+    ]);
+    await _afterLocalChange();
+  }
+
+  /// Renames a section (merging it into another one if that name exists).
+  Future<void> renameSection(String from, String to) async {
+    final target = shopItems.where((x) => x.section == to).firstOrNull;
+    await _db.updateRows('shop_items', [
+      for (final i in shopItems.where((x) => x.section == from))
+        {'id': i.id, 'section': to, if (target != null) 'section_pos': target.sectionPos},
+    ]);
+    await _afterLocalChange();
+  }
+
+  /// Deletes a section with all its products and their brands.
+  Future<void> deleteSection(String name) async {
+    final ids = {for (final i in shopItems.where((x) => x.section == name)) i.id};
+    for (final b in shopBrands.where((b) => ids.contains(b.itemId))) {
+      await _db.deleteRow('shop_brands', b.id);
+    }
+    for (final id in ids) {
+      await _db.deleteRow('shop_items', id);
+    }
+    await _afterLocalChange();
+  }
+
+  /// Renames a wishlist category.
+  Future<void> renameWishCategory(String from, String to) async {
+    await _db.updateRows('wishlist', [
+      for (final w in wishlist.where((x) => x.category == from)) {'id': w.id, 'category': to},
+    ]);
     await _afterLocalChange();
   }
 

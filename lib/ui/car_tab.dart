@@ -5,7 +5,6 @@ import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
-import 'shop_tab.dart' show ImportCard;
 import 'widgets.dart';
 
 const _stateColors = {
@@ -35,8 +34,7 @@ String partStatusText(PartStatus st) {
 
 /// Car: odometer, maintenance schedule by kilometres, and the repair log.
 class CarTab extends StatelessWidget {
-  final VoidCallback onImport;
-  const CarTab({super.key, required this.onImport});
+  const CarTab({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +57,6 @@ class CarTab extends StatelessWidget {
             trailing: FilledButton.tonal(onPressed: () => askKm(context), child: const Text('تحديث')),
           ),
         ),
-        if (s.carParts.isEmpty && s.shopItems.isEmpty) ImportCard(onImport: onImport),
         Padding(
           padding: const EdgeInsets.only(top: 12, bottom: 4),
           child: Row(
@@ -419,7 +416,7 @@ class _ServiceFormState extends State<_ServiceForm> {
   late final _km = TextEditingController(text: context.read<AppState>().currentKm?.toString() ?? '');
   late final _cost = TextEditingController();
   late final _note = TextEditingController();
-  late String? _accountId = context.read<AppState>().activeAccounts.firstOrNull?.id;
+  String? _accountId;
   DateTime _date = DateTime.now();
   String? _error;
 
@@ -441,6 +438,10 @@ class _ServiceFormState extends State<_ServiceForm> {
     final cost = ct.isEmpty ? null : parseMoney(ct);
     if (ct.isNotEmpty && cost == null) {
       setState(() => _error = 'المبلغ غير صحيح');
+      return;
+    }
+    if (cost != null && cost > 0 && _accountId == null) {
+      setState(() => _error = 'اختر الحساب الذي دفعت منه');
       return;
     }
     if (_repair) {

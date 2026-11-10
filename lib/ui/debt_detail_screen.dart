@@ -164,6 +164,7 @@ class DebtDetailScreen extends StatelessWidget {
                       leading: const Icon(Icons.add_circle_outline),
                       title: Text(formatShortDate(t.date)),
                       subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
+                      onTap: () => showPaymentSheet(context, d, payment: t),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -218,15 +219,17 @@ class DebtDetailScreen extends StatelessWidget {
   }
 }
 
-Future<void> showPaymentSheet(BuildContext context, Debt d) => showModalBottomSheet(
+/// Adds a payment, or edits [payment] when given.
+Future<void> showPaymentSheet(BuildContext context, Debt d, {Txn? payment}) => showModalBottomSheet(
   context: context,
   isScrollControlled: true,
-  builder: (_) => _PaymentForm(debt: d),
+  builder: (_) => _PaymentForm(debt: d, payment: payment),
 );
 
 class _PaymentForm extends StatefulWidget {
   final Debt debt;
-  const _PaymentForm({required this.debt});
+  final Txn? payment;
+  const _PaymentForm({required this.debt, this.payment});
 
   @override
   State<_PaymentForm> createState() => _PaymentFormState();
@@ -243,16 +246,22 @@ class _PaymentFormState extends State<_PaymentForm> {
   void initState() {
     super.initState();
     final s = context.read<AppState>();
+    final p = widget.payment;
+    if (p != null) {
+      _amount.text = formatMoney(p.amount, withCurrency: false);
+      _accountId = p.accountId;
+      _date = p.date;
+      _note.text = p.note;
+      return;
+    }
     final suggested = s.nextDue(widget.debt)?.$2 ?? s.remainingOf(widget.debt);
     _amount.text = formatMoney(suggested, withCurrency: false);
-    _accountId =
-        s.openingTxnOf(widget.debt)?.accountId ?? (s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null);
   }
 
   Future<void> _save() async {
     final s = context.read<AppState>();
     final amount = parseMoney(_amount.text);
-    final remaining = s.remainingOf(widget.debt);
+    final remaining = s.remainingOf(widget.debt) + (widget.payment?.amount ?? 0);
     if (amount == null) {
       setState(() => _error = 'اكتب مبلغاً صحيحاً');
       return;
@@ -265,7 +274,23 @@ class _PaymentFormState extends State<_PaymentForm> {
       setState(() => _error = 'اختر الحساب');
       return;
     }
-    await s.addPayment(widget.debt, amount, _accountId!, _date, _note.text.trim());
+    final p = widget.payment;
+    if (p == null) {
+      await s.addPayment(widget.debt, amount, _accountId!, _date, _note.text.trim());
+    } else {
+      await s.saveTxn(
+        Txn(
+          id: p.id,
+          kind: p.kind,
+          amount: amount,
+          accountId: _accountId!,
+          date: _date,
+          note: _note.text.trim(),
+          debtId: p.debtId,
+          receipt: p.receipt,
+        ),
+      );
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -280,7 +305,7 @@ class _PaymentFormState extends State<_PaymentForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              owed ? 'تحصيل من ${widget.debt.person}' : 'سداد لـ ${widget.debt.person}',
+              '${widget.payment != null ? 'تعديل ' : ''}${owed ? 'تحصيل من' : 'سداد لـ'} ${widget.debt.person}',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),
@@ -294,7 +319,10 @@ class _PaymentFormState extends State<_PaymentForm> {
             DropdownButtonFormField<String>(
               initialValue: _accountId,
               decoration: InputDecoration(labelText: owed ? 'استلمته في حساب' : 'دفعته من حساب'),
-              items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+              items: [
+                for (final a in s.accounts.where((a) => !a.archived || a.id == _accountId))
+                  DropdownMenuItem(value: a.id, child: Text(a.name)),
+              ],
               onChanged: (v) => setState(() => _accountId = v),
             ),
             ListTile(

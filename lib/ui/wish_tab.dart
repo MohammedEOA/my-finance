@@ -6,13 +6,11 @@ import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
-import 'shop_tab.dart' show ImportCard;
 import 'widgets.dart';
 
 /// One-off purchases to remember (not recorded as spent until bought).
 class WishTab extends StatelessWidget {
-  final VoidCallback onImport;
-  const WishTab({super.key, required this.onImport});
+  const WishTab({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +20,6 @@ class WishTab extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           const EmptyHint(icon: Icons.checklist, text: 'لا توجد مقتنيات بعد.\nسجّل ما تنوي شراءه حتى لا تنساه.'),
-          if (s.shopItems.isEmpty) ImportCard(onImport: onImport),
         ],
       );
     }
@@ -62,6 +59,11 @@ class WishTab extends StatelessWidget {
               initiallyExpanded: true,
               shape: const Border(),
               title: Text(e.key, style: const TextStyle(fontWeight: FontWeight.bold)),
+              leading: IconButton(
+                tooltip: 'تعديل اسم التصنيف',
+                icon: const Icon(Icons.edit_outlined, size: 20),
+                onPressed: () => _renameCategory(context, e.value.first.category),
+              ),
               subtitle: Text(
                 '${e.value.length} غرض · ${formatMoney(e.value.fold(0, (sum, w) => sum + (w.price ?? 0)))}',
               ),
@@ -79,6 +81,22 @@ class WishTab extends StatelessWidget {
       ],
     );
   }
+}
+
+Future<void> _renameCategory(BuildContext context, String from) async {
+  final c = TextEditingController(text: from);
+  final to = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('اسم التصنيف'),
+      content: TextField(controller: c, autofocus: true),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
+      ],
+    ),
+  );
+  if (to != null && to != from && context.mounted) await context.read<AppState>().renameWishCategory(from, to);
 }
 
 class _WishTile extends StatelessWidget {

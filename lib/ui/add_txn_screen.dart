@@ -33,12 +33,11 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   @override
   void initState() {
     super.initState();
-    final s = context.read<AppState>();
     final e = widget.existing;
     _kind = e?.kind ?? widget.initialKind;
     _date = e?.date ?? DateTime.now();
     _categoryId = e?.categoryId;
-    _accountId = e?.accountId ?? (s.activeAccounts.isNotEmpty ? s.activeAccounts.first.id : null);
+    _accountId = e?.accountId; // no default: the source must be chosen every time
     _toAccountId = e?.toAccountId;
     if (e != null) {
       _amount.text = formatMoney(e.amount, withCurrency: false);

@@ -66,6 +66,8 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            const MonthOutlookCard(),
             const SizedBox(height: 16),
             _SectionHeader(
               title: 'الحسابات',

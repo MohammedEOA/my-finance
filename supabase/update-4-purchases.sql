@@ -54,3 +54,7 @@ end $$;
 
 grant select, insert, update on public.shop_items, public.shop_brands, public.wishlist,
   public.car_parts, public.car_logs to authenticated;
+
+-- Custom order of shopping sections and products (v0.6.1).
+alter table public.shop_items add column if not exists pos int not null default 0;
+alter table public.shop_items add column if not exists section_pos int not null default 0;

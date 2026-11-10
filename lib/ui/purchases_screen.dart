@@ -1,7 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
@@ -29,25 +26,6 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
     super.dispose();
   }
 
-  Future<void> _import() async {
-    final s = context.read<AppState>();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('استيراد قوائمي'),
-        content: Text('ستُضاف القوائم إلى مساحة «${s.currentSpace.name}». الأصناف الموجودة بنفس الاسم لا تتكرر.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('استيراد')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final seed = jsonDecode(await rootBundle.loadString('assets/seed/purchases.json')) as Map<String, dynamic>;
-    final n = await s.importPurchases(seed);
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('أُضيف $n عنصر')));
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -56,10 +34,12 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
       appBar: AppBar(
         title: const Text('المشتريات'),
         actions: [
-          PopupMenuButton<int>(
-            onSelected: (_) => _import(),
-            itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('استيراد قوائمي من الإكسل'))],
-          ),
+          if (_tabs.index == 0)
+            IconButton(
+              tooltip: 'ترتيب الأقسام والأصناف',
+              icon: const Icon(Icons.swap_vert),
+              onPressed: () => openShopOrganizer(context),
+            ),
           const SpaceSwitcher(),
         ],
         bottom: TabBar(
@@ -88,14 +68,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
               onPressed: () => _tabs.index == 1 ? editWish(context, null) : carAddMenu(context),
               child: const Icon(Icons.add),
             ),
-      body: TabBarView(
-        controller: _tabs,
-        children: [
-          ShopTab(onImport: _import),
-          WishTab(onImport: _import),
-          CarTab(onImport: _import),
-        ],
-      ),
+      body: TabBarView(controller: _tabs, children: const [ShopTab(), WishTab(), CarTab()]),
     );
   }
 }
