@@ -378,3 +378,55 @@ class PartStatus {
   final PartState state;
   const PartStatus(this.part, this.last, this.nextKm, this.kmLeft, this.nextDate, this.state);
 }
+
+/// One product bought on a finished shopping trip (the purchase history).
+class ShopPurchase {
+  final String spaceId;
+  final String id;
+  final String itemId;
+  final String name;
+  final String brand;
+  final int qty;
+  final String unit;
+  final int? price; // unit price of the brand at the time
+  final DateTime date;
+  final String boughtBy;
+
+  const ShopPurchase({
+    this.spaceId = '',
+    required this.id,
+    required this.itemId,
+    required this.name,
+    this.brand = '',
+    this.qty = 1,
+    this.unit = '',
+    this.price,
+    required this.date,
+    this.boughtBy = '',
+  });
+
+  factory ShopPurchase.fromMap(Map<String, Object?> m) => ShopPurchase(
+    spaceId: (m['space_id'] as String?) ?? '',
+    id: m['id'] as String,
+    itemId: (m['item_id'] as String?) ?? '',
+    name: (m['name'] as String?) ?? '',
+    brand: (m['brand'] as String?) ?? '',
+    qty: (m['qty'] as int?) ?? 1,
+    unit: (m['unit'] as String?) ?? '',
+    price: m['price'] as int?,
+    date: DateTime.parse(m['date'] as String),
+    boughtBy: (m['bought_by'] as String?) ?? '',
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'item_id': itemId,
+    'name': name,
+    'brand': brand,
+    'qty': qty,
+    'unit': unit,
+    'price': price,
+    'date': dayString(date),
+    'bought_by': boughtBy,
+  };
+}

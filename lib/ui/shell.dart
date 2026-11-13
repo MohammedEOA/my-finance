@@ -8,10 +8,12 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 
 import '../services/auto_backup.dart';
+import '../services/reminders.dart';
 import '../services/sync.dart';
 import '../state/app_state.dart';
 
 import 'add_txn_screen.dart';
+import 'budgets_screen.dart';
 import 'debts_screen.dart';
 import 'home_screen.dart';
 import 'more_screen.dart';
@@ -38,6 +40,27 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     HomeWidget.initiallyLaunchedFromHomeWidget().then(_fromWidget);
     _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
+    Reminders.tapped.addListener(_fromNotification);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fromNotification());
+  }
+
+  /// A tapped notification opens the tab it is about.
+  void _fromNotification() {
+    final p = Reminders.tapped.value;
+    if (p == null || !mounted) return;
+    Reminders.tapped.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    switch (p) {
+      case 'shop':
+        purchasesTab.value = 0;
+        setState(() => _index = 3);
+      case 'debt':
+        setState(() => _index = 2);
+      case 'bill':
+        setState(() => _index = 1);
+      case 'budget':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BudgetsScreen()));
+    }
   }
 
   StreamSubscription<Uri?>? _widgetClicks;
@@ -52,6 +75,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _widgetClicks?.cancel();
+    Reminders.tapped.removeListener(_fromNotification);
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -72,6 +96,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final mode = context.select<AppState, (bool, bool, bool)>((s) => (s.loaded, s.modeChosen, s.simpleMode));
+    if (mode.$1 && !mode.$2) return const WelcomeChoice();
+    if (mode.$3) return PurchasesScreen.simple();
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),
       // The transactions, debts and purchases tabs have their own add buttons.

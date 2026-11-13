@@ -80,3 +80,51 @@ alter table public.shop_items add column if not exists std_qty int not null defa
 alter table public.shop_items add column if not exists need_qty int not null default 0;
 alter table public.shop_items add column if not exists brand_id text;
 alter table public.categories add column if not exists pos int not null default 0;
+
+-- v0.7.3: purchase history, monthly debt plans, display names.
+create table if not exists public.shop_history (
+  id text primary key,
+  space_id text not null references public.spaces on delete cascade,
+  item_id text not null default '',
+  name text not null default '',
+  brand text not null default '',
+  qty int not null default 1,
+  unit text not null default '',
+  price bigint,
+  date text not null,
+  bought_by text not null default '',
+  created_at text not null,
+  updated_at text not null,
+  deleted int not null default 0,
+  created_by uuid default auth.uid(),
+  rev bigint not null default 0
+);
+drop trigger if exists bump_rev on public.shop_history;
+create trigger bump_rev before insert or update on public.shop_history for each row execute function public.bump_rev();
+create index if not exists shop_history_rev_idx on public.shop_history (rev);
+alter table public.shop_history enable row level security;
+drop policy if exists members_only on public.shop_history;
+create policy members_only on public.shop_history for all to authenticated
+  using (public.is_member(space_id)) with check (public.is_member(space_id));
+grant select, insert, update on public.shop_history to authenticated;
+
+alter table public.debts add column if not exists plan text;
+
+-- The name family members see; the username used to sign in does not change.
+alter table public.profiles add column if not exists display_name text not null default '';
+
+create or replace function public.set_display_name(p_name text) returns void
+language sql security definer set search_path = public as $$
+  update profiles set display_name = left(trim(p_name), 40) where id = auth.uid();
+$$;
+
+-- Me and everyone who shares a space with me, with their display names.
+create or replace function public.my_people() returns table (username text, display_name text)
+language sql security definer stable set search_path = public as $$
+  select distinct p.username, p.display_name from profiles p
+  where p.id = auth.uid() or exists (
+    select 1 from space_members a join space_members b on a.space_id = b.space_id
+    where a.user_id = auth.uid() and b.user_id = p.id);
+$$;
+revoke all on function public.set_display_name(text), public.my_people() from public, anon;
+grant execute on function public.set_display_name(text), public.my_people() to authenticated;

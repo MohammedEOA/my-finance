@@ -1,16 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/sync.dart';
 import '../state/app_state.dart';
+import 'account_screen.dart';
 import 'car_tab.dart';
+import 'family_screen.dart';
+import 'purchases_organizer.dart';
 import 'shop_tab.dart';
 import 'space_switcher.dart';
 import 'wish_tab.dart';
+
+/// Lets other screens (a tapped notification) switch the purchases tab.
+final purchasesTab = ValueNotifier<int?>(null);
 
 /// Purchases: shopping list, wishlist and the car.
 class PurchasesScreen extends StatefulWidget {
   final int initialTab;
   const PurchasesScreen({super.key, this.initialTab = 0});
+
+  /// Shopping mode («وضع التسوق»): only the shopping list, for family members.
+  static Widget simple() => const _SimpleShop();
 
   @override
   State<PurchasesScreen> createState() => _PurchasesScreenState();
@@ -21,7 +31,21 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
     ..addListener(() => setState(() {}));
 
   @override
+  void initState() {
+    super.initState();
+    purchasesTab.addListener(_jump);
+  }
+
+  void _jump() {
+    final t = purchasesTab.value;
+    if (t == null || !mounted) return;
+    _tabs.animateTo(t);
+    purchasesTab.value = null;
+  }
+
+  @override
   void dispose() {
+    purchasesTab.removeListener(_jump);
     _tabs.dispose();
     super.dispose();
   }
@@ -33,7 +57,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
     return Scaffold(
       appBar: AppBar(
         title: const Text('المشتريات'),
-        actions: [const SpaceSwitcher()],
+        actions: const [ListSpaceSwitcher(), SpaceSwitcher()],
         bottom: TabBar(
           controller: _tabs,
           tabs: [
@@ -99,6 +123,167 @@ class _MoveCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             FilledButton(onPressed: () => s.moveListsToShared(), child: const Text('نقل القوائم')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Picks which family space's shopping list is shown (each has its own list).
+class ListSpaceSwitcher extends StatelessWidget {
+  const ListSpaceSwitcher({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final lists = s.listSpaces;
+    if (lists.length < 2) return const SizedBox.shrink();
+    final current = lists.where((x) => x.id == s.listSpaceId).firstOrNull ?? lists.first;
+    return PopupMenuButton<String>(
+      tooltip: 'قائمة أي مساحة',
+      onSelected: s.selectListSpace,
+      itemBuilder: (_) => [
+        for (final l in lists) CheckedPopupMenuItem(value: l.id, checked: l.id == current.id, child: Text(l.name)),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.groups_outlined, size: 20),
+            const SizedBox(width: 4),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 110),
+              child: Text(current.name, overflow: TextOverflow.ellipsis),
+            ),
+            const Icon(Icons.arrow_drop_down),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The whole app in shopping mode: just the family shopping list.
+class _SimpleShop extends StatelessWidget {
+  const _SimpleShop();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final sync = context.watch<SyncService>();
+    void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    final hasFamily = s.listSpaces.isNotEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('التسوق'),
+        actions: [
+          const ListSpaceSwitcher(),
+          PopupMenuButton<int>(
+            onSelected: (v) async {
+              if (v == 0) open(const AccountScreen());
+              if (v == 1) open(const FamilyScreen());
+              if (v == 2) {
+                open(
+                  Scaffold(
+                    appBar: AppBar(title: const Text('ترتيب التسوق')),
+                    body: const ShopOrganizerBody(),
+                  ),
+                );
+              }
+              if (v == 3) await s.setSimpleMode(false);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 0, child: Text('حسابي واسمي')),
+              PopupMenuItem(value: 1, child: Text('المساحة العائلية')),
+              PopupMenuItem(value: 2, child: Text('ترتيب الأقسام والأصناف')),
+              PopupMenuItem(value: 3, child: Text('فتح كل خصائص التطبيق')),
+            ],
+          ),
+        ],
+      ),
+      body: hasFamily
+          ? const ShopTab()
+          : ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                const Icon(Icons.shopping_basket_outlined, size: 64),
+                const SizedBox(height: 12),
+                const Text(
+                  'لتظهر لك قائمة تسوق العائلة:\n'
+                  '١. أنشئ حساباً (أو سجّل دخولك).\n'
+                  '٢. أدخل رمز الدعوة الذي وصلك.',
+                  style: TextStyle(fontSize: 16, height: 1.8),
+                ),
+                const SizedBox(height: 16),
+                if (!sync.signedIn)
+                  FilledButton(onPressed: () => open(const AccountScreen()), child: const Text('إنشاء حساب أو الدخول'))
+                else
+                  FilledButton(onPressed: () => open(const FamilyScreen()), child: const Text('الانضمام برمز الدعوة')),
+                const SizedBox(height: 8),
+                TextButton(onPressed: () => s.setSimpleMode(false), child: const Text('أو استخدم كل خصائص التطبيق')),
+              ],
+            ),
+    );
+  }
+}
+
+/// First start on a new phone: the full app, or shopping mode for a family member.
+class WelcomeChoice extends StatelessWidget {
+  const WelcomeChoice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final theme = Theme.of(context);
+    Widget option(IconData icon, String title, String body, bool simple) => Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => s.setSimpleMode(simple),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: [
+              Icon(icon, size: 40, color: theme.colorScheme.primary),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(body),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const SizedBox(height: 24),
+            Text('أهلاً بك في مالي', style: theme.textTheme.headlineMedium),
+            const SizedBox(height: 8),
+            const Text('كيف ستستخدم التطبيق؟ يمكنك التغيير لاحقاً في أي وقت.'),
+            const SizedBox(height: 24),
+            option(
+              Icons.shopping_basket_outlined,
+              'وضع التسوق',
+              'قائمة تسوق العائلة فقط: علّم ما ينقص البيت واشترِ من القائمة.',
+              true,
+            ),
+            option(
+              Icons.account_balance_wallet_outlined,
+              'التطبيق الكامل',
+              'حساباتك ومصروفاتك وديونك وتقاريرك، مع المشتريات.',
+              false,
+            ),
           ],
         ),
       ),

@@ -6,6 +6,7 @@ import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
+import 'shop_scan.dart';
 import 'widgets.dart';
 
 /// Shopping: the list to buy and the inventory (جرد) of every product.
@@ -89,12 +90,19 @@ class _ShopTabState extends State<ShopTab> {
                 icon: const Icon(Icons.qr_code_scanner),
                 onPressed: () => _scan(context),
               ),
-              if (_page == 0 && list.isNotEmpty)
-                IconButton(
-                  tooltip: 'مشاركة القائمة',
-                  icon: const Icon(Icons.share_outlined),
-                  onPressed: () => SharePlus.instance.share(ShareParams(text: s.shoppingListText())),
-                ),
+              PopupMenuButton<int>(
+                tooltip: 'المزيد',
+                onSelected: (v) {
+                  if (v == 0) SharePlus.instance.share(ShareParams(text: s.shoppingListText()));
+                  if (v == 1) {
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
+                  const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
+                ],
+              ),
             ],
           ),
         ),
@@ -150,6 +158,14 @@ class _ShopTabState extends State<ShopTab> {
 
   Future<void> _finish(BuildContext context, List<ShopItem> inCart) async {
     final s = context.read<AppState>();
+    if (s.simpleMode) {
+      // Shopping mode keeps no money records: just save what was bought.
+      final n = await s.finishShopping(amount: 0, accountId: '', categoryId: null, date: DateTime.now());
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('حُفظ $n صنف في سجل المشتريات')));
+      }
+      return;
+    }
     final r = await askExpense(
       context,
       title: 'تم الشراء (${inCart.length} صنف)',
@@ -174,15 +190,10 @@ class _ShopTabState extends State<ShopTab> {
   }
 
   Future<void> _scan(BuildContext context) async {
-    final code = await scanBarcode(context);
+    final code = await Navigator.of(context)
+        .push<String>(MaterialPageRoute(builder: (_) => ShopScanScreen(inventory: _page == 1)));
     if (code == null || !context.mounted) return;
     final s = context.read<AppState>();
-    final b = s.brandByBarcode(code);
-    final item = b == null ? null : s.shopItem(b.itemId);
-    if (item != null) {
-      openShopItem(context, item);
-      return;
-    }
     // Unknown barcode: attach it to a product.
     final picked = await showModalBottomSheet<Object>(
       context: context,
@@ -255,8 +266,9 @@ class ShopItemTile extends StatelessWidget {
     final b = s.brandFor(item);
     final unit = item.qty.isEmpty ? '' : ' ${item.qty}';
     final parts = [
-      if (item.requestedBy.isNotEmpty && item.requestedBy != s.me && item.needed) 'طلبه ${item.requestedBy}',
-      if (item.needed) 'الكمية ${item.wantQty}$unit',
+      if (item.requestedBy.isNotEmpty && item.requestedBy != s.me && item.needed) 'طلبه ${s.nameOf(item.requestedBy)}',
+      if (item.needed && !inventory) 'الكمية ${item.wantQty}$unit',
+      if (item.needed && inventory && item.qty.isNotEmpty) item.qty,
       if (b != null && b.brand.isNotEmpty) b.brand,
       if (b?.size.isNotEmpty ?? false) b!.size,
     ];
@@ -304,6 +316,9 @@ class ShopItemTile extends StatelessWidget {
                     ],
                   ),
                 ),
+              if (inventory && item.needed)
+                QtyStepper(value: item.wantQty, compact: true, onChanged: (v) => s.setWantQty(item, v)),
+              const SizedBox(width: 4),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(72, 40),
@@ -314,25 +329,19 @@ class ShopItemTile extends StatelessWidget {
               ),
             ],
           ),
-          if (inventory && item.needed)
+          if (inventory && item.needed && s.brandsOf(item.id).length > 1)
             Padding(
               padding: const EdgeInsets.only(right: 48),
               child: Row(
                 children: [
-                  QtyStepper(value: item.wantQty, onChanged: (v) => s.setWantQty(item, v)),
-                  const SizedBox(width: 8),
-                  if (s.brandsOf(item.id).length > 1)
-                    Expanded(
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(alignment: AlignmentDirectional.centerStart),
-                        onPressed: () => pickBrandSheet(context, item),
-                        icon: const Icon(Icons.swap_horiz, size: 18),
-                        label: Text(
-                          b == null ? 'اختر الماركة' : 'الماركة: ${b.brand}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                  Expanded(
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(alignment: AlignmentDirectional.centerStart),
+                      onPressed: () => pickBrandSheet(context, item),
+                      icon: const Icon(Icons.swap_horiz, size: 18),
+                      label: Text(b == null ? 'اختر الماركة' : 'الماركة: ${b.brand}', overflow: TextOverflow.ellipsis),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -346,7 +355,19 @@ class ShopItemTile extends StatelessWidget {
 class QtyStepper extends StatelessWidget {
   final int value;
   final ValueChanged<int> onChanged;
-  const QtyStepper({super.key, required this.value, required this.onChanged});
+  final bool compact; // small, to fit on a product row
+  const QtyStepper({super.key, required this.value, required this.onChanged, this.compact = false});
+
+  Widget _btn(IconData icon, String tip, VoidCallback? onTap) => compact
+      ? InkResponse(
+          onTap: onTap,
+          radius: 18,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Icon(icon, size: 18, color: onTap == null ? Colors.grey : null),
+          ),
+        )
+      : IconButton(visualDensity: VisualDensity.compact, icon: Icon(icon), tooltip: tip, onPressed: onTap);
 
   @override
   Widget build(BuildContext context) => Container(
@@ -357,19 +378,12 @@ class QtyStepper extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.add),
-          tooltip: 'زيادة',
-          onPressed: () => onChanged(value + 1),
+        _btn(Icons.add, 'زيادة', () => onChanged(value + 1)),
+        Text(
+          '$value',
+          style: compact ? Theme.of(context).textTheme.titleSmall : Theme.of(context).textTheme.titleMedium,
         ),
-        Text('$value', style: Theme.of(context).textTheme.titleMedium),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.remove),
-          tooltip: 'إنقاص',
-          onPressed: value > 1 ? () => onChanged(value - 1) : null,
-        ),
+        _btn(Icons.remove, 'إنقاص', value > 1 ? () => onChanged(value - 1) : null),
       ],
     ),
   );

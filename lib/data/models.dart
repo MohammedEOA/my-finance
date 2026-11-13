@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// debtIn / debtOut move money because of a debt (lending, borrowing, repaying).
 /// They change account balances but are not counted as income or expense.
 enum TxnKind { income, expense, transfer, debtIn, debtOut }
@@ -172,6 +174,10 @@ class Debt {
   /// for a running debt whose amount changes, e.g. income kept for others.
   final int? payWeekday;
 
+  /// Planned payments by month ('2026-12' → halalas), for debts without a schedule.
+  /// Saved separately (see AppState.setDebtPlan), so it is not in [toMap].
+  final Map<String, int> plan;
+
   const Debt({
     this.spaceId = '',
     required this.id,
@@ -183,6 +189,7 @@ class Debt {
     this.dueDate,
     this.note = '',
     this.payWeekday,
+    this.plan = const {},
   });
 
   Debt copyWith({int? amount}) => Debt(
@@ -196,6 +203,7 @@ class Debt {
     dueDate: dueDate,
     note: note,
     payWeekday: payWeekday,
+    plan: plan,
   );
 
   /// Kind of the transaction that repays this debt.
@@ -215,7 +223,17 @@ class Debt {
     dueDate: m['due_date'] == null ? null : DateTime.parse(m['due_date'] as String),
     note: (m['note'] as String?) ?? '',
     payWeekday: m['pay_weekday'] as int?,
+    plan: _planFrom(m['plan'] as String?),
   );
+
+  static Map<String, int> _planFrom(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      return (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, (v as num).toInt()));
+    } catch (_) {
+      return const {};
+    }
+  }
 
   Map<String, Object?> toMap() => {
     'id': id,

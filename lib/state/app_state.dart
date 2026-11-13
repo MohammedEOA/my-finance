@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
@@ -147,8 +148,44 @@ mixin FinanceQueries {
       final cov = installmentCoverage(d);
       return scheduleOf(d).where((i) => !i.dueDate.isAfter(until)).fold(0, (s, i) => s + (i.amount - (cov[i.id] ?? 0)));
     }
+    if (d.plan.isNotEmpty) {
+      // Follows the payment plan: what is planned for the months up to [until].
+      final now = DateTime.now();
+      var due = 0;
+      for (var m = DateTime(now.year, now.month); !m.isAfter(until); m = DateTime(m.year, m.month + 1)) {
+        due += plannedLeft(d, m);
+      }
+      return due.clamp(0, remainingOf(d));
+    }
     final next = nextDue(d);
     return next != null && !next.$1.isAfter(until) ? next.$2 : 0;
+  }
+
+  static String monthKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}';
+
+  int paidInMonth(Debt d, DateTime month) =>
+      paymentsOf(d)
+          .where((t) => t.date.year == month.year && t.date.month == month.month)
+          .fold(0, (s, t) => s + t.amount);
+
+  /// What the plan still expects in [month] (this month: less what was already paid in it).
+  int plannedLeft(Debt d, DateTime month) {
+    final p = d.plan[monthKey(month)] ?? 0;
+    final now = DateTime.now();
+    if (month.year == now.year && month.month == now.month) return (p - paidInMonth(d, month)).clamp(0, p);
+    return p;
+  }
+
+  /// What stays unpaid after every planned month from this one on.
+  int leftAfterPlan(Debt d) {
+    final now = DateTime.now();
+    final cur = monthKey(now);
+    var planned = 0;
+    for (final e in d.plan.entries) {
+      if (e.key.compareTo(cur) < 0) continue;
+      planned += e.key == cur ? plannedLeft(d, DateTime(now.year, now.month)) : e.value;
+    }
+    return remainingOf(d) - planned;
   }
 
   List<Debt> openDebts(DebtDirection dir) => debts.where((d) => d.direction == dir && !isClosed(d)).toList();
@@ -210,6 +247,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<WishItem> _allWish = [];
   List<CarPart> _allParts = [];
   List<CarLog> _allCarLogs = [];
+  List<ShopPurchase> _allHistory = [];
+  List<ShopPurchase> shopHistory = [];
   List<ShopItem> shopItems = [];
   List<ShopBrand> shopBrands = [];
   List<WishItem> wishlist = [];
@@ -217,6 +256,48 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<CarLog> carLogs = [];
 
   bool lockEnabled = false;
+
+  /// Shopping-only mode: the app shows just the shopping list (for family members).
+  bool simpleMode = false;
+
+  /// Whether this phone already chose between the full app and shopping only.
+  bool modeChosen = true;
+
+  Future<void> setSimpleMode(bool v) async {
+    simpleMode = v;
+    modeChosen = true;
+    await _db.setMeta('simple_mode', v ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// Display names of the people I share spaces with (username → name), from the server.
+  Map<String, String> people = {};
+
+  /// The name shown for a username (its display name when set).
+  String nameOf(String username) {
+    final n = people[username];
+    return n == null || n.trim().isEmpty ? username : n;
+  }
+
+  String get myName => nameOf(me);
+
+  Future<void> setPeople(Map<String, String> v) async {
+    people = v;
+    await _db.setMeta('people', jsonEncode(v));
+    notifyListeners();
+  }
+
+  /// The family space whose shopping list is shown (each family space has its own lists).
+  String? _listChoice;
+
+  List<Space> get listSpaces => spaces.where((s) => s.isFamily).toList();
+
+  Future<void> selectListSpace(String id) async {
+    _listChoice = id;
+    await _db.setMeta('list_space', id);
+    _filter();
+    notifyListeners();
+  }
 
   Future<void> setLock(bool v) async {
     lockEnabled = v;
@@ -254,8 +335,20 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allWish = await _db.wishlist();
     _allParts = await _db.carParts();
     _allCarLogs = await _db.carLogs();
+    _allHistory = await _db.shopHistory();
     spaces = await _db.spaces();
     lockEnabled = await _db.getMeta('lock_enabled') == '1';
+    final mode = await _db.getMeta('simple_mode');
+    simpleMode = mode == '1';
+    // A phone that already has money data is the owner's: never ask it.
+    modeChosen = mode != null || _allTxns.isNotEmpty || _allDebts.isNotEmpty;
+    _listChoice = await _db.getMeta('list_space');
+    try {
+      final raw = await _db.getMeta('people');
+      people = raw == null ? {} : (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, '$v'));
+    } catch (_) {
+      people = {};
+    }
     final saved = await _db.getMeta('current_space');
     currentSpaceId = spaces.any((s) => s.id == saved)
         ? saved!
@@ -284,13 +377,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
     shopItems = _allShop.where((x) => x.spaceId == listSpaceId).toList();
     shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
     wishlist = _allWish.where((x) => x.spaceId == listSpaceId).toList();
+    shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId).toList();
     carParts = _allParts.where((x) => x.spaceId == currentSpaceId).toList();
     carLogs = _allCarLogs.where((x) => x.spaceId == currentSpaceId).toList();
   }
 
-  /// Where the shopping list and wishlist are kept: the first family space,
-  /// so family members share them, otherwise the personal space.
+  /// Where the shopping list and wishlist are kept: the family space picked
+  /// (the first one by default), so family members share them, otherwise the personal space.
   String get listSpaceId =>
+      (listSpaces.any((s) => s.id == _listChoice) ? _listChoice : null) ??
       spaces.where((s) => s.isFamily).firstOrNull?.id ??
       spaces.where((s) => s.kind == 'personal').firstOrNull?.id ??
       currentSpaceId;
@@ -332,11 +427,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
           .where((w) => !w.bought && w.requestedBy.isNotEmpty && w.requestedBy != me && !seen.contains(w.id))
           .toList();
       if (fresh.isNotEmpty || wishes.isNotEmpty) {
-        final who = {...fresh.map((i) => i.requestedBy), ...wishes.map((w) => w.requestedBy)}.join('، ');
+        final who = {
+          ...fresh.map((i) => nameOf(i.requestedBy)),
+          ...wishes.map((w) => nameOf(w.requestedBy)),
+        }.join('، ');
         final names = [...fresh.map((i) => i.name), ...wishes.map((w) => w.name)];
         onAlert?.call(
           'طلب $who مشتريات',
           names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
+          'shop',
         );
       }
     }
@@ -360,7 +459,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   /// Shows a notification (set in main); used for budget warnings.
-  void Function(String title, String body)? onAlert;
+  void Function(String title, String body, [String? payload])? onAlert;
 
   // ---------------- budgets ----------------
 
@@ -395,9 +494,17 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final after = spentIn(t.categoryId!, now);
     final name = category(t.categoryId)?.name ?? '';
     if (before < b.amount && after >= b.amount) {
-      onAlert?.call('تجاوزت ميزانية $name', 'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر');
+      onAlert?.call(
+        'تجاوزت ميزانية $name',
+        'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر',
+        'budget',
+      );
     } else if (before < b.amount * 0.8 && after >= b.amount * 0.8) {
-      onAlert?.call('اقتربت من حد ميزانية $name', 'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر');
+      onAlert?.call(
+        'اقتربت من حد ميزانية $name',
+        'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر',
+        'budget',
+      );
     }
   }
 
@@ -815,6 +922,20 @@ class AppState extends ChangeNotifier with FinanceQueries {
     String note = '',
   }) async {
     final bought = shopItems.where((i) => i.needed && i.inCart).toList();
+    await _db.insertRows('shop_history', [
+      for (final i in bought)
+        ShopPurchase(
+          id: newId(),
+          itemId: i.id,
+          name: i.name,
+          brand: [brandFor(i)?.brand ?? '', brandFor(i)?.size ?? ''].where((x) => x.isNotEmpty).join(' · '),
+          qty: i.wantQty,
+          unit: i.qty,
+          price: brandFor(i)?.price,
+          date: date,
+          boughtBy: me,
+        ).toMap(),
+    ], listSpaceId);
     for (final i in bought) {
       await _db.saveRow(
         'shop_items',
@@ -1398,6 +1519,99 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _db.deleteTxn(t.id);
     await _db.saveDebtRow(d.copyWith(amount: d.amount - t.amount), currentSpaceId);
     await _afterLocalChange();
+  }
+
+  /// Sets the planned payment of a debt for one month (0 removes it).
+  Future<void> setDebtPlan(Debt d, String month, int amount) async {
+    final plan = {...debt(d.id)?.plan ?? d.plan};
+    if (amount > 0) {
+      plan[month] = amount;
+    } else {
+      plan.remove(month);
+    }
+    await replaceDebtPlan(d, plan);
+  }
+
+  Future<void> replaceDebtPlan(Debt d, Map<String, int> plan) async {
+    final clean = {
+      for (final e in plan.entries)
+        if (e.value > 0) e.key: e.value,
+    };
+    await _db.updateRows('debts', [
+      {'id': d.id, 'plan': clean.isEmpty ? null : jsonEncode(clean)},
+    ]);
+    await _afterLocalChange();
+  }
+
+  /// Repeats [amount] every month after [from] until the debt is covered by the plan.
+  Future<void> fillDebtPlan(Debt d, DateTime from, int amount) async {
+    if (amount <= 0) return;
+    final cur = debt(d.id) ?? d;
+    final now = DateTime.now();
+    final plan = <String, int>{
+      for (final e in cur.plan.entries)
+        if (e.key.compareTo(FinanceQueries.monthKey(from)) <= 0) e.key: e.value,
+    };
+    var left = remainingOf(cur);
+    for (var m = DateTime(now.year, now.month); !m.isAfter(from); m = DateTime(m.year, m.month + 1)) {
+      left -= m.year == now.year && m.month == now.month
+          ? plannedLeft(
+              Debt(
+                id: cur.id,
+                direction: cur.direction,
+                person: cur.person,
+                amount: cur.amount,
+                mode: cur.mode,
+                startDate: cur.startDate,
+                plan: plan,
+              ),
+              m,
+            )
+          : (plan[FinanceQueries.monthKey(m)] ?? 0);
+    }
+    for (var k = 1; left > 0 && k <= 60; k++) {
+      final m = DateTime(from.year, from.month + k);
+      final a = amount < left ? amount : left;
+      plan[FinanceQueries.monthKey(m)] = a;
+      left -= a;
+    }
+    await replaceDebtPlan(cur, plan);
+  }
+
+  /// Whether any transaction already touched this account.
+  bool accountUsed(String accountId) => txns.any((t) => t.accountId == accountId || t.toAccountId == accountId);
+
+  /// Brings an account to its real balance with a visible adjustment transaction
+  /// (deleting it undoes the adjustment). Returns false when nothing changed.
+  Future<bool> adjustBalance(String accountId, int actual, DateTime date) async {
+    final diff = actual - balanceOf(accountId);
+    if (diff == 0) return false;
+    final kind = diff > 0 ? TxnKind.income : TxnKind.expense;
+    const name = 'تسوية رصيد';
+    var cat = categories.where((c) => c.kind == kind && c.name == name).firstOrNull;
+    if (cat == null) {
+      cat = Category(
+        id: newId(),
+        name: name,
+        kind: kind,
+        icon: kind == TxnKind.income ? 'other_in' : 'other_out',
+        color: 0xFF78909C,
+      );
+      await _db.saveCategory(cat, currentSpaceId);
+      categories = [...categories, cat];
+    }
+    await saveTxn(
+      Txn(
+        id: newId(),
+        kind: kind,
+        amount: diff.abs(),
+        accountId: accountId,
+        categoryId: cat.id,
+        date: date,
+        note: 'تسوية الرصيد إلى ${formatMoney(actual)}',
+      ),
+    );
+    return true;
   }
 
   Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId}) async {

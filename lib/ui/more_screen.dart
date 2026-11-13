@@ -13,7 +13,7 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 
-const appVersion = '0.7.2';
+const appVersion = '0.7.3';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -38,6 +38,27 @@ class MoreScreen extends StatelessWidget {
             title: const Text('التصنيفات'),
             subtitle: const Text('ترتيب التصنيفات والتسوق والمقتنيات والسيارة'),
             onTap: () => open(const CategoriesScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.shopping_basket_outlined),
+            title: const Text('وضع التسوق'),
+            subtitle: const Text('إخفاء كل شيء ما عدا قائمة التسوق (مناسب لأفراد العائلة)'),
+            onTap: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (d) => AlertDialog(
+                  title: const Text('التحويل إلى وضع التسوق؟'),
+                  content: const Text(
+                    'تظهر قائمة التسوق فقط. بياناتك لا تُحذف، وترجع لكل الخصائص من القائمة ⋮ أعلى الشاشة.',
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                    FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('تحويل')),
+                  ],
+                ),
+              );
+              if (ok == true) await s.setSimpleMode(true);
+            },
           ),
           ListTile(
             leading: const Icon(Icons.pie_chart_outline),

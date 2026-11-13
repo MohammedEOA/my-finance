@@ -163,7 +163,7 @@ void main() {
     expect(s.shopItems.single.spaceId, 'f-1');
 
     final alerts = <String>[];
-    s.onAlert = (t, b) => alerts.add('$t|$b');
+    s.onAlert = (t, b, [_]) => alerts.add('$t|$b');
     s.whoAmI = () => 'mohamed';
     // A family member's request arriving from the cloud.
     await db.saveRow(
@@ -343,5 +343,103 @@ void main() {
     final ids = [for (final c in s.categoriesOf(TxnKind.expense)) c.id].reversed.toList();
     await s.reorderCategories(ids);
     expect([for (final c in s.categoriesOf(TxnKind.expense)) c.id], ids);
+  });
+
+  test('each family space has its own shopping list; finished trips go to the history', () async {
+    await db.addSpace(const Space(id: 'f-1', name: 'العائلة', kind: 'family'));
+    await db.addSpace(const Space(id: 'f-2', name: 'أحمد', kind: 'family'));
+    await s.load();
+    expect(s.listSpaceId, 'f-1');
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'حليب', needed: true, stdQty: 2, qty: 'علبة'));
+    await s.saveBrand(const ShopBrand(id: 'b', itemId: 'a', brand: 'المراعي', price: 700, preferred: true));
+    await s.selectListSpace('f-2');
+    expect(s.shopItems, isEmpty);
+    await s.saveShopItem(const ShopItem(id: 'x', name: 'خبز'));
+    await s.selectListSpace('f-1');
+    expect(s.shopItems.map((i) => i.id), ['a']);
+    await s.load();
+    expect(s.listSpaceId, 'f-1');
+    await s.setInCart(s.shopItem('a')!, true);
+    await s.finishShopping(amount: 0, accountId: '', categoryId: null, date: DateTime(2026, 11, 13));
+    final h = s.shopHistory.single;
+    expect(h.name, 'حليب');
+    expect(h.brand, 'المراعي');
+    expect(h.qty, 2);
+    expect(h.unit, 'علبة');
+    expect(h.price, 700);
+    expect(h.spaceId, 'f-1');
+  });
+
+  test('shopping mode is remembered; a new phone is asked once', () async {
+    expect(s.modeChosen, isFalse); // a fresh install with no money data
+    await s.setSimpleMode(true);
+    await s.load();
+    expect(s.simpleMode, isTrue);
+    expect(s.modeChosen, isTrue);
+    await s.setPeople({'ahmad': 'أحمد', 'sara': ''});
+    expect(s.nameOf('ahmad'), 'أحمد');
+    expect(s.nameOf('sara'), 'sara');
+    await s.load();
+    expect(s.nameOf('ahmad'), 'أحمد');
+  });
+
+  test('balance adjustment is a visible transaction; opening balance stays', () async {
+    final acc = s.accounts.first;
+    expect(s.accountUsed(acc.id), isFalse);
+    await s.saveTxn(Txn(id: 't', kind: TxnKind.expense, amount: 5000, accountId: acc.id, date: DateTime.now()));
+    expect(s.accountUsed(acc.id), isTrue);
+    final before = s.balanceOf(acc.id);
+    expect(await s.adjustBalance(acc.id, before + 2500, DateTime.now()), isTrue);
+    expect(s.balanceOf(acc.id), before + 2500);
+    final adj = s.txns.firstWhere((t) => t.note.startsWith('تسوية'));
+    expect(adj.kind, TxnKind.income);
+    expect(s.account(acc.id)!.openingBalance, acc.openingBalance);
+    expect(await s.adjustBalance(acc.id, before + 2500, DateTime.now()), isFalse);
+    await s.adjustBalance(acc.id, -1000, DateTime.now());
+    expect(s.balanceOf(acc.id), -1000);
+  });
+
+  test('monthly plan for debts without a schedule feeds the month outlook', () async {
+    final now = DateTime.now();
+    final acc = s.accounts.first.id;
+    await s.saveDebt(
+      Debt(
+        id: 'p1',
+        direction: DebtDirection.iOwe,
+        person: 'سعد',
+        amount: 100000,
+        mode: DebtMode.lump,
+        startDate: DateTime(now.year, now.month, 1),
+      ),
+      const [],
+    );
+    expect(s.monthOutlook().debtsOut, 0);
+    final thisMonth = FinanceQueries.monthKey(now);
+    await s.setDebtPlan(s.debt('p1')!, thisMonth, 30000);
+    expect(s.debt('p1')!.plan[thisMonth], 30000);
+    expect(s.monthOutlook().debtsOut, 30000);
+    await s.addPayment(s.debt('p1')!, 10000, acc, now, '');
+    expect(s.monthOutlook().debtsOut, 20000);
+    await s.fillDebtPlan(s.debt('p1')!, DateTime(now.year, now.month), 30000);
+    final d = s.debt('p1')!;
+    // 90,000 left: 20,000 still planned this month, then 30,000 + 30,000 + 10,000.
+    expect(d.plan[FinanceQueries.monthKey(DateTime(now.year, now.month + 1))], 30000);
+    expect(d.plan[FinanceQueries.monthKey(DateTime(now.year, now.month + 3))], 10000);
+    expect(d.plan.containsKey(FinanceQueries.monthKey(DateTime(now.year, now.month + 4))), isFalse);
+    expect(s.leftAfterPlan(d), 0);
+    // Editing the debt keeps its plan.
+    await s.saveDebt(
+      Debt(
+        id: 'p1',
+        direction: DebtDirection.iOwe,
+        person: 'سعد',
+        amount: 100000,
+        mode: DebtMode.lump,
+        startDate: DateTime(now.year, now.month, 1),
+        note: 'معدّل',
+      ),
+      const [],
+    );
+    expect(s.debt('p1')!.plan, d.plan);
   });
 }

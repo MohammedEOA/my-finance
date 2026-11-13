@@ -3,6 +3,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
 import '../services/sync.dart';
+import '../state/app_state.dart';
 import 'widgets.dart';
 
 class AccountScreen extends StatelessWidget {
@@ -45,8 +46,10 @@ class _SignedIn extends StatelessWidget {
         Card(
           child: ListTile(
             leading: const CircleAvatar(child: Icon(Icons.person)),
-            title: Text(sync.username ?? ''),
-            subtitle: const Text('مسجّل الدخول'),
+            title: Text(context.watch<AppState>().nameOf(sync.username ?? '')),
+            subtitle: Text('اسم الدخول: ${sync.username ?? ''}\nالاسم أعلاه هو ما تراه العائلة'),
+            isThreeLine: true,
+            trailing: TextButton(onPressed: () => editDisplayName(context), child: const Text('تغيير الاسم')),
           ),
         ),
         const SizedBox(height: 8),
@@ -502,4 +505,31 @@ Future<void> _editEmail(BuildContext context) async {
   if (confirmed != true) return;
   final err2 = await sync.confirmEmailChange(newEmail, code.text);
   messenger.showSnackBar(SnackBar(content: Text(err2 ?? 'تم حفظ بريد الاسترجاع')));
+}
+
+/// Changes the name family members see (the sign-in username does not change).
+Future<void> editDisplayName(BuildContext context) async {
+  final sync = context.read<SyncService>();
+  final s = context.read<AppState>();
+  final c = TextEditingController(text: s.people[sync.username ?? ''] ?? '');
+  final name = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('اسمك الظاهر للعائلة'),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: 'مثلاً: محمد'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
+      ],
+    ),
+  );
+  if (name == null || !context.mounted) return;
+  final err = await sync.setDisplayName(name);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? 'تم تغيير الاسم')));
+  }
 }

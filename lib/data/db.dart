@@ -23,6 +23,7 @@ const syncedTables = [
   'wishlist',
   'car_parts',
   'car_logs',
+  'shop_history',
 ];
 
 const _sync =
@@ -42,7 +43,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 13,
+        version: 14,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -58,6 +59,7 @@ class AppDatabase {
           await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
           await _createV12Schema(db);
           await _createV13Schema(db);
+          await _createV14Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -75,6 +77,7 @@ class AppDatabase {
           if (from < 11) await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
           if (from < 12) await _createV12Schema(db);
           if (from < 13) await _createV13Schema(db);
+          if (from < 14) await _createV14Schema(db);
         },
       ),
     );
@@ -290,6 +293,24 @@ class AppDatabase {
     await db.execute('ALTER TABLE categories ADD COLUMN pos INTEGER NOT NULL DEFAULT 0');
   }
 
+  /// Purchase history and monthly debt plans.
+  static Future<void> _createV14Schema(Database db) async {
+    const tail = '$_sync,\n        dirty INTEGER NOT NULL DEFAULT 1';
+    await db.execute('''
+      CREATE TABLE shop_history (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        brand TEXT NOT NULL DEFAULT '',
+        qty INTEGER NOT NULL DEFAULT 1,
+        unit TEXT NOT NULL DEFAULT '',
+        price INTEGER,
+        date TEXT NOT NULL,
+        bought_by TEXT NOT NULL DEFAULT '',
+        $tail)''');
+    await db.execute('ALTER TABLE debts ADD COLUMN plan TEXT');
+  }
+
   /// Default cash account and categories for a new space.
   static Future<void> seedSpace(DatabaseExecutor db, String spaceId) async {
     final now = nowIso();
@@ -392,7 +413,7 @@ class AppDatabase {
       : db.insert('meta', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
 
   Future<List<Space>> spaces() async =>
-      (await db.query('spaces', orderBy: 'kind DESC, name')).map(Space.fromMap).toList();
+      (await db.query('spaces', orderBy: 'kind DESC, rowid')).map(Space.fromMap).toList(); // server order: oldest first
 
   Future<void> replaceSpaces(List<Space> list) => db.transaction((tx) async {
     await tx.delete('spaces');
@@ -563,6 +584,8 @@ class AppDatabase {
   Future<List<WishItem>> wishlist() async =>
       (await _live('wishlist', 'cat_pos, category, pos, created_at')).map(WishItem.fromMap).toList();
   Future<List<CarPart>> carParts() async => (await _live('car_parts', 'pos, created_at')).map(CarPart.fromMap).toList();
+  Future<List<ShopPurchase>> shopHistory() async =>
+      (await _live('shop_history', 'date DESC, created_at DESC')).map(ShopPurchase.fromMap).toList();
   Future<List<CarLog>> carLogs() async =>
       (await _live('car_logs', 'date DESC, created_at DESC')).map(CarLog.fromMap).toList();
 

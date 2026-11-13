@@ -38,8 +38,8 @@ Future<void> main() async {
       await widget.update(s);
     } catch (_) {}
   };
-  state.onAlert = (title, body) {
-    reminders.showNow(title, body).catchError((_) {});
+  state.onAlert = (title, body, [payload]) {
+    reminders.showNow(title, body, payload: payload).catchError((_) {});
   };
   await state.runRecurring();
   await state.load();

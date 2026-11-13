@@ -32,7 +32,7 @@ void main() {
   test('budget alerts fire once at 80% and once at 100%', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final alerts = <String>[];
-    s.onAlert = (t, _) => alerts.add(t);
+    s.onAlert = (t, _, [_]) => alerts.add(t);
     await s.saveBudget(Budget(id: newId(), categoryId: cat, amount: 100000));
     await s.saveTxn(expense(50000, cat));
     expect(alerts, isEmpty);

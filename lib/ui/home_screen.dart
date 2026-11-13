@@ -141,7 +141,7 @@ class HomeScreen extends StatelessWidget {
                         dense: true,
                         leading: const Icon(Icons.shopping_cart_outlined),
                         title: Text(i.name),
-                        subtitle: Text('طلبه ${i.requestedBy}'),
+                        subtitle: Text('طلبه ${s.nameOf(i.requestedBy)}'),
                       ),
                     if (s.requestsFromOthers.length > 8)
                       ListTile(dense: true, title: Text('و${s.requestsFromOthers.length - 8} أصناف أخرى')),

@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../util/format.dart';
 import 'debt_detail_screen.dart';
 import 'debt_form_screen.dart';
+import 'debt_plan_screen.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
 
@@ -30,6 +31,19 @@ class _DebtsScreenState extends State<DebtsScreen> {
               title: const Text('الديون'),
               actions: [
                 const SpaceSwitcher(),
+                IconButton(
+                  tooltip: 'خطة السداد الشهرية',
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => DebtPlanScreen(
+                        direction: DefaultTabController.of(context).index == 0
+                            ? DebtDirection.owedToMe
+                            : DebtDirection.iOwe,
+                      ),
+                    ),
+                  ),
+                ),
                 IconButton(
                   tooltip: _showClosed ? 'إخفاء المسددة' : 'إظهار المسددة',
                   icon: Icon(_showClosed ? Icons.visibility_off_outlined : Icons.history),

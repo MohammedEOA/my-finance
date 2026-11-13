@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
@@ -5,7 +7,8 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 
 /// Covers the app with a lock screen when the fingerprint/PIN lock is on.
-/// It locks at start and again after the app spent a minute in the background.
+/// It locks at start and again after [idleLimit] without the owner touching the app
+/// (in the foreground or away in another app). Leaving for a moment does not lock.
 /// It wraps the whole navigator, so open pages and sheets stay hidden under it
 /// (and stay open after unlocking). While the app is in the background its
 /// content is covered too, so it never shows in the recent-apps view.
@@ -22,38 +25,53 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   bool _locked = true;
   bool _busy = false;
   bool _covered = false;
-  DateTime? _pausedAt;
+  static const idleLimit = Duration(minutes: 5);
+  DateTime _lastActive = DateTime.now();
+  DateTime? _authEndedAt;
+  Timer? _idle;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
+    _idle = Timer.periodic(const Duration(seconds: 20), (_) => _checkIdle(prompt: false));
   }
 
   @override
   void dispose() {
+    _idle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  bool get _idleTooLong => DateTime.now().difference(_lastActive) > idleLimit;
+
+  /// Locks once the owner has not used the app for [idleLimit].
+  void _checkIdle({required bool prompt}) {
+    if (!mounted || _locked || _busy || !context.read<AppState>().lockEnabled || !_idleTooLong) return;
+    setState(() {
+      _locked = true;
+      _covered = false;
+    });
+    if (prompt) _unlock();
+  }
+
+  /// The fingerprint dialog itself sends the app to the background and back;
+  /// those events must not lock it again (that was the double prompt).
+  bool get _authJustEnded =>
+      _busy || (_authEndedAt != null && DateTime.now().difference(_authEndedAt!) < const Duration(seconds: 2));
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_authJustEnded) return;
     final enabled = context.read<AppState>().lockEnabled;
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-      _pausedAt ??= DateTime.now();
-      if (enabled && !_covered && !_busy) setState(() => _covered = true);
-    } else if (state == AppLifecycleState.resumed && _pausedAt != null) {
-      if (enabled && DateTime.now().difference(_pausedAt!) > const Duration(minutes: 1) && !_busy) {
-        setState(() {
-          _locked = true;
-          _covered = false;
-        });
-        _unlock();
-      } else if (_covered) {
-        setState(() => _covered = false);
-      }
-      _pausedAt = null;
+      // Hide the content from the recent-apps view; it is shown again on return.
+      if (enabled && !_covered) setState(() => _covered = true);
+    } else if (state == AppLifecycleState.resumed) {
+      _checkIdle(prompt: true);
+      if (_covered) setState(() => _covered = false);
     }
   }
 
@@ -70,12 +88,19 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
         biometricOnly: false, // falls back to the phone's PIN or pattern
         persistAcrossBackgrounding: true,
       );
-      if (ok && mounted) setState(() => _locked = false);
+      if (ok && mounted) {
+        _lastActive = DateTime.now();
+        setState(() {
+          _locked = false;
+          _covered = false;
+        });
+      }
     } catch (_) {
       // No biometrics or screen lock set up on the phone: do not lock the owner out.
       if (mounted && !await _auth.isDeviceSupported()) setState(() => _locked = false);
     } finally {
       _busy = false;
+      _authEndedAt = DateTime.now();
     }
   }
 
@@ -88,9 +113,13 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
       fit: StackFit.expand,
       children: [
         // Kept alive underneath, but never painted or touchable while locked.
-        Offstage(
-          offstage: show,
-          child: TickerMode(enabled: !show, child: widget.child),
+        Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _lastActive = DateTime.now(),
+          child: Offstage(
+            offstage: show,
+            child: TickerMode(enabled: !show, child: widget.child),
+          ),
         ),
         if (show) _lockScreen(theme),
       ],

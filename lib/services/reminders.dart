@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -14,6 +15,10 @@ class Reminders {
   bool _ready = false;
   String _lastSignature = '';
 
+  /// What a tapped notification is about ('shop', 'debt', 'bill', 'budget'),
+  /// so the app opens the matching tab.
+  static final tapped = ValueNotifier<String?>(null);
+
   static const _details = NotificationDetails(
     android: AndroidNotificationDetails(
       'debt_reminders',
@@ -29,7 +34,12 @@ class Reminders {
     tz.setLocalLocation(tz.getLocation('Asia/Riyadh'));
     await _plugin.initialize(
       settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+      onDidReceiveNotificationResponse: (r) => tapped.value = r.payload,
     );
+    try {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) tapped.value = launch!.notificationResponse?.payload;
+    } catch (_) {}
     await _plugin
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
         ?.requestNotificationsPermission();
@@ -71,9 +81,9 @@ class Reminders {
   int _alertId = 1000;
 
   /// Immediate notification (budget warnings).
-  Future<void> showNow(String title, String body) async {
+  Future<void> showNow(String title, String body, {String? payload}) async {
     if (!_ready) return;
-    await _plugin.show(id: _alertId++, title: title, body: body, notificationDetails: _alertDetails);
+    await _plugin.show(id: _alertId++, title: title, body: body, notificationDetails: _alertDetails, payload: payload);
   }
 
   static const _alertDetails = NotificationDetails(
@@ -137,9 +147,12 @@ class Reminders {
     for (var n = 0; n < 50; n++) {
       await _plugin.cancel(id: n);
     }
+    final billIds = {for (final r in s.allRecurring) r.id};
     for (var n = 0; n < chosen.length; n++) {
       final i = chosen[n];
+      final isBill = billIds.any((id) => i.key.startsWith('$id-'));
       await _plugin.zonedSchedule(
+        payload: isBill ? 'bill' : 'debt',
         id: n,
         title: i.title,
         body: i.body,

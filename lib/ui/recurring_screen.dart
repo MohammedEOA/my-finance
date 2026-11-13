@@ -130,7 +130,12 @@ class MonthOutlookCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text('يتبقى معك بعد سدادها', style: theme.textTheme.titleMedium)),
-                AmountText(o.balanceAfter, style: theme.textTheme.titleMedium),
+                AmountText(
+                  o.balanceAfter,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: o.balanceAfter > 0 ? incomeColor : (o.balanceAfter < 0 ? expenseColor : null),
+                  ),
+                ),
               ],
             ),
           ],

@@ -277,6 +277,7 @@ class SyncService extends ChangeNotifier {
     try {
       serverOutdated = false;
       await _refreshSpaces();
+      await _refreshPeople();
       await _push();
       await _pull();
       if (await state.runRecurring() > 0) await _push();
@@ -317,6 +318,34 @@ class SyncService extends ChangeNotifier {
       if (!ids.contains(old.id)) await _db.dropSpaceLocally(old.id);
     }
     await _db.replaceSpaces(list);
+  }
+
+  /// Display names of me and the people I share spaces with.
+  Future<void> _refreshPeople() async {
+    try {
+      final rows = (await _c.rpc('my_people')) as List;
+      await state.setPeople({
+        for (final r in rows.cast<Map<String, dynamic>>())
+          r['username'] as String: (r['display_name'] as String?) ?? '',
+      });
+    } on PostgrestException catch (e) {
+      debugPrint('my_people unavailable: ${e.message}');
+      serverOutdated = true;
+    }
+  }
+
+  /// Changes the name the family sees (the username used to sign in stays).
+  Future<String?> setDisplayName(String name) async {
+    if (!signedIn) return 'سجّل الدخول أولاً';
+    try {
+      await _c.rpc('set_display_name', params: {'p_name': name.trim()});
+      await _refreshPeople();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.code == 'PGRST202' ? 'شغّل ملف التحديث في Supabase أولاً' : e.message;
+    } catch (e) {
+      return _networkMessage(e);
+    }
   }
 
   /// True when the server lacks tables or columns this version uses.

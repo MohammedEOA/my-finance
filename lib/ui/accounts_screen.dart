@@ -83,6 +83,37 @@ class _AccountFormState extends State<_AccountForm> {
     if (mounted) Navigator.pop(context);
   }
 
+  late final bool _used = widget.existing != null && context.read<AppState>().accountUsed(widget.existing!.id);
+
+  Future<void> _adjust() async {
+    final s = context.read<AppState>();
+    final id = widget.existing!.id;
+    final c = TextEditingController(text: formatMoney(s.balanceOf(id), withCurrency: false));
+    final v = await showDialog<int>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('تسوية الرصيد'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+          decoration: const InputDecoration(labelText: 'الرصيد الحقيقي الآن', suffixText: 'ر.س'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, _signedMoney(c.text)), child: const Text('تسوية')),
+        ],
+      ),
+    );
+    if (v == null || !mounted) return;
+    final done = await s.adjustBalance(id, v, DateTime.now());
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(done ? 'سُجّلت عملية «تسوية رصيد» بالفرق' : 'الرصيد مطابق، لا حاجة لتسوية')),
+      );
+    }
+  }
+
   Future<void> _delete() async {
     final ok = await context.read<AppState>().deleteAccount(widget.existing!.id);
     if (!mounted) return;
@@ -117,16 +148,48 @@ class _AccountFormState extends State<_AccountForm> {
               onChanged: (v) => setState(() => _type = v!),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _opening,
-              onTap: () => cursorToEnd(_opening),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'الرصيد الافتتاحي',
-                helperText: 'كم كان في هذا الحساب قبل أن تبدأ التسجيل',
-                suffixText: 'ر.س',
+            if (_used)
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('الرصيد الافتتاحي: ${formatMoney(widget.existing!.openingBalance)}'),
+                      Text(
+                        'الرصيد الآن: ${formatMoney(context.watch<AppState>().balanceOf(widget.existing!.id))}',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'لا يُعدَّل الرصيد الافتتاحي بعد تسجيل عمليات على الحساب. إن اختلف الرصيد عن الحقيقي '
+                        'استخدم «تسوية الرصيد»: يُسجَّل الفرق عملية ظاهرة في السجل، وحذفها يرجعه كما كان.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          onPressed: _adjust,
+                          icon: const Icon(Icons.balance),
+                          label: const Text('تسوية الرصيد'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              TextField(
+                controller: _opening,
+                onTap: () => cursorToEnd(_opening),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'الرصيد الافتتاحي',
+                  helperText: 'كم كان في هذا الحساب قبل أن تبدأ التسجيل',
+                  suffixText: 'ر.س',
+                ),
               ),
-            ),
             const SizedBox(height: 12),
             ColorPicker(value: _color, onChanged: (c) => setState(() => _color = c)),
             if (widget.existing != null)
@@ -155,4 +218,14 @@ class _AccountFormState extends State<_AccountForm> {
       ),
     );
   }
+}
+
+/// Money that may be zero or negative (a balance).
+int? _signedMoney(String text) {
+  var t = text.replaceAll(RegExp('[\u200e\u200f\u061c]'), '').trim();
+  final neg = t.startsWith('-') || t.startsWith('−') || t.endsWith('-');
+  t = t.replaceAll('-', '').replaceAll('−', '').trim();
+  if (RegExp(r'^[0٠.,٫]+$').hasMatch(t)) return 0;
+  final v = parseMoney(t);
+  return v == null ? null : (neg ? -v : v);
 }

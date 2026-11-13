@@ -42,8 +42,10 @@ class FamilyScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'المساحة العائلية فيها حسابات وعمليات وديون مشتركة يراها ويعدّلها كل أفراد العائلة. '
-            'أما مساحتك الشخصية فلا يراها أحد غيرك. تنقّل بين المساحتين من الزر أعلى الشاشة الرئيسية.',
+            'المساحة العائلية فيها قائمة تسوق ومقتنيات مشتركة يراها ويعدّلها أعضاؤها. '
+            'حساباتك وعملياتك وديونك تبقى في مساحتك الشخصية ولا يراها أحد غيرك. '
+            'لكل مساحة عائلية قائمة تسوق مستقلة؛ أنشئ مساحة لكل شخص تريد أن يتسوق بقائمته الخاصة، '
+            'وتنقّل بين القوائم من أعلى صفحة المشتريات.',
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 16),
@@ -62,7 +64,7 @@ class FamilyScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text('الأعضاء: ${f.members.join('، ')}'),
+                    Text('الأعضاء: ${f.members.map(s.nameOf).join('، ')}'),
                     if (f.inviteCode != null) ...[
                       const SizedBox(height: 12),
                       Text('رمز الدعوة', style: theme.textTheme.labelMedium),
