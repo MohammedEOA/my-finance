@@ -50,10 +50,12 @@ jobs:
           echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ANDROID_KEY_ALIAS=myfinance" >> "$GITHUB_ENV"
 
+      # Modern phones are all 64-bit ARM; building only that is about 3x faster.
       - name: Build release APK
+        timeout-minutes: 25
         run: |
           for i in 1 2 3; do
-            flutter build apk --release --build-number=${{ github.run_number }} && exit 0
+            flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} && exit 0
             echo "build attempt $i failed, retrying"; sleep 60
           done
           exit 1
