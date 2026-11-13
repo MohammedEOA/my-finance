@@ -132,11 +132,14 @@ void main() {
     await s.reorderSections(reordered);
     expect(s.shopSections, reordered);
     final first = s.shopSections.first;
-    final ids = [for (final i in s.shopItems.where((i) => i.section == first)) i.id].reversed.toList();
+    // Products are ordered inside their subsection.
+    final sub = s.subsectionsOf(first).first;
+    bool inSub(ShopItem i) => i.section == first && i.subsection == sub;
+    final ids = [for (final i in s.shopItems.where(inSub)) i.id].reversed.toList();
     await s.reorderItems(ids);
-    expect([for (final i in s.shopItems.where((i) => i.section == first)) i.id], ids);
+    expect([for (final i in s.shopItems.where(inSub)) i.id], ids);
     await s.saveShopItem(ShopItem(id: 'n', name: 'جديد', section: first));
-    expect(s.shopItems.where((i) => i.section == first).last.id, 'n');
+    expect(s.shopItems.where((i) => i.section == first && i.subsection.isEmpty).last.id, 'n');
     expect(s.shopSections, reordered);
     await s.renameSection(first, 'قسم جديد');
     expect(s.shopSections.first, 'قسم جديد');
@@ -280,5 +283,65 @@ void main() {
     await s.saveWish(WishItem(id: w.id, category: w.category, name: 'معدّل', price: w.price));
     expect(s.wishlist.where((x) => x.category == first).first.name, 'معدّل');
     expect(s.wishCategories, re);
+  });
+
+  test('one payment to a person is spread over their debts, earliest first', () async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final acc = s.accounts.first.id;
+    Debt mk(String id, int amount, int startOffset) => Debt(
+      id: id,
+      direction: DebtDirection.iOwe,
+      person: 'خالد',
+      amount: amount,
+      mode: DebtMode.lump,
+      startDate: today.add(Duration(days: startOffset)),
+      dueDate: today.add(Duration(days: startOffset)),
+    );
+    await s.saveDebt(mk('d1', 10000, 30), const [], accountId: acc);
+    await s.saveDebt(mk('d2', 5000, 5), const [], accountId: acc);
+    expect(s.debtsWith('خالد', DebtDirection.iOwe), hasLength(2));
+    final left = await s.payPerson('خالد', DebtDirection.iOwe, 8000, acc, today, '');
+    expect(left, 0);
+    expect(s.remainingOf(s.debt('d2')!), 0);
+    expect(s.remainingOf(s.debt('d1')!), 7000);
+  });
+
+  test('quantity and brand for this time only; usual ones stay', () async {
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'ماء', section: 'مشروبات', stdQty: 2, qty: 'كرتون'));
+    await s.saveBrand(const ShopBrand(id: 'p', itemId: 'a', brand: 'نوفا', price: 1500, preferred: true));
+    await s.saveBrand(const ShopBrand(id: 'q', itemId: 'a', brand: 'بيرين', price: 2000));
+    expect(s.shopItem('a')!.wantQty, 2);
+    await s.setWantQty(s.shopItem('a')!, 3);
+    await s.pickBrand(s.shopItem('a')!, 'q');
+    final i = s.shopItem('a')!;
+    expect(i.needed, isTrue);
+    expect(i.wantQty, 3);
+    expect(s.brandFor(i)!.id, 'q');
+    expect(s.estimateOf(s.shoppingList), 6000);
+    expect(s.shoppingListText(), contains('3 كرتون'));
+    await s.setInCart(i, true);
+    await s.finishShopping(amount: 6000, accountId: s.accounts.first.id, categoryId: null, date: DateTime.now());
+    final after = s.shopItem('a')!;
+    expect(after.wantQty, 2);
+    expect(s.brandFor(after)!.id, 'p');
+  });
+
+  test('subsections belong to their section and keep their order', () async {
+    await s.saveShopItem(const ShopItem(id: '1', name: 'حليب', section: 'طعام', subsection: 'ألبان'));
+    await s.saveShopItem(const ShopItem(id: '2', name: 'تفاح', section: 'طعام', subsection: 'فواكه'));
+    await s.saveShopItem(const ShopItem(id: '3', name: 'صابون', section: 'منظفات', subsection: 'غسيل'));
+    expect(s.subsectionsOf('طعام'), ['ألبان', 'فواكه']);
+    await s.reorderSubsections('طعام', ['فواكه', 'ألبان']);
+    expect(s.subsectionsOf('طعام'), ['فواكه', 'ألبان']);
+    expect([for (final i in s.shopItems.where((x) => x.section == 'طعام')) i.id], ['2', '1']);
+    await s.renameSubsection('طعام', 'فواكه', 'خضار وفواكه');
+    expect(s.subsectionsOf('طعام'), ['خضار وفواكه', 'ألبان']);
+  });
+
+  test('categories keep a custom order', () async {
+    final ids = [for (final c in s.categoriesOf(TxnKind.expense)) c.id].reversed.toList();
+    await s.reorderCategories(ids);
+    expect([for (final c in s.categoriesOf(TxnKind.expense)) c.id], ids);
   });
 }

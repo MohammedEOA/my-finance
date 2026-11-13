@@ -20,6 +20,12 @@ class ShopItem {
   final int pos; // order inside its section
   final int sectionPos; // order of its section (same for every item of a section)
   final String requestedBy; // username of who put it on the list
+  final int subPos; // order of its subsection inside the section
+  final int stdQty; // the usual quantity
+  final int needQty; // quantity wanted this time (0 = the usual one)
+  final String? brandId; // brand picked for this time (null = the preferred one)
+
+  int get wantQty => needQty > 0 ? needQty : (stdQty > 0 ? stdQty : 1);
 
   const ShopItem({
     this.spaceId = '',
@@ -34,6 +40,10 @@ class ShopItem {
     this.pos = 0,
     this.sectionPos = 0,
     this.requestedBy = '',
+    this.subPos = 0,
+    this.stdQty = 1,
+    this.needQty = 0,
+    this.brandId,
   });
 
   factory ShopItem.fromMap(Map<String, Object?> m) => ShopItem(
@@ -49,12 +59,20 @@ class ShopItem {
     pos: (m['pos'] as int?) ?? 0,
     sectionPos: (m['section_pos'] as int?) ?? 0,
     requestedBy: (m['requested_by'] as String?) ?? '',
+    subPos: (m['sub_pos'] as int?) ?? 0,
+    stdQty: (m['std_qty'] as int?) ?? 1,
+    needQty: (m['need_qty'] as int?) ?? 0,
+    brandId: m['brand_id'] as String?,
   );
 
   Map<String, Object?> toMap() => {
     'id': id,
     'name': name,
     'section': section,
+    'sub_pos': subPos,
+    'std_qty': stdQty,
+    'need_qty': needQty,
+    'brand_id': brandId,
     'pos': pos,
     'section_pos': sectionPos,
     'requested_by': requestedBy,
@@ -76,6 +94,11 @@ class ShopItem {
     int? pos,
     int? sectionPos,
     String? requestedBy,
+    int? subPos,
+    int? stdQty,
+    int? needQty,
+    String? brandId,
+    bool clearBrand = false,
   }) => ShopItem(
     spaceId: spaceId,
     id: id,
@@ -89,6 +112,10 @@ class ShopItem {
     pos: pos ?? this.pos,
     sectionPos: sectionPos ?? this.sectionPos,
     requestedBy: requestedBy ?? this.requestedBy,
+    subPos: subPos ?? this.subPos,
+    stdQty: stdQty ?? this.stdQty,
+    needQty: needQty ?? this.needQty,
+    brandId: clearBrand ? null : (brandId ?? this.brandId),
   );
 }
 

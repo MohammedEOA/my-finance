@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'debt_form_screen.dart';
+import 'purchases_common.dart' show askExpense;
 import 'widgets.dart';
 
 class DebtDetailScreen extends StatelessWidget {
@@ -91,6 +92,19 @@ class DebtDetailScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (s.debtsWith(d.person, d.direction).length > 1)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.call_split),
+                title: Text('${owed ? 'تحصيل' : 'سداد'} مجمّع لكل ديون ${d.person}'),
+                subtitle: Text(
+                  '${s.debtsWith(d.person, d.direction).length} ديون · المتبقي '
+                  '${formatMoney(s.debtsWith(d.person, d.direction).fold(0, (t, x) => t + s.remainingOf(x)))}'
+                  '\nمبلغ واحد يتوزع على الأقرب استحقاقاً',
+                ),
+                onTap: () => _payPerson(context, d),
+              ),
+            ),
           ListTile(leading: const Icon(Icons.rule), title: Text(debtModeLabels[d.mode]!)),
           ListTile(leading: const Icon(Icons.event), title: Text('بدأ في ${formatShortDate(d.startDate)}')),
           if (d.payWeekday != null && d.mode != DebtMode.scheduled)
@@ -362,6 +376,32 @@ class _PaymentFormState extends State<_PaymentForm> {
             const SizedBox(height: 16),
             FilledButton(onPressed: _save, child: const Text('حفظ')),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _payPerson(BuildContext context, Debt d) async {
+  final s = context.read<AppState>();
+  final owed = d.direction == DebtDirection.owedToMe;
+  final total = s.debtsWith(d.person, d.direction).fold(0, (t, x) => t + s.remainingOf(x));
+  final r = await askExpense(
+    context,
+    title: '${owed ? 'تحصيل' : 'سداد'} مجمّع لـ ${d.person}',
+    help: 'يتوزع المبلغ على الأقساط والديون من الأقرب تاريخاً. الإجمالي المتبقي ${formatMoney(total)}.',
+    showCategory: false,
+  );
+  if (r == null || r.accountId == null || !context.mounted) return;
+  final amount = r.amount > total ? total : r.amount;
+  await s.payPerson(d.person, d.direction, amount, r.accountId!, r.date, r.note);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          r.amount > total
+              ? 'سُجّل ${formatMoney(total)} فقط، وهو كل المتبقي'
+              : 'سُجّل ${formatMoney(amount)} موزعاً على ديون ${d.person}',
         ),
       ),
     );

@@ -73,3 +73,10 @@ alter table public.debts add column if not exists pay_weekday int;
 alter table public.wishlist add column if not exists pos int not null default 0;
 alter table public.wishlist add column if not exists cat_pos int not null default 0;
 alter table public.car_parts add column if not exists pos int not null default 0;
+
+-- Subsection order, usual/this-time quantity and the brand picked (v0.7.2); category order.
+alter table public.shop_items add column if not exists sub_pos int not null default 0;
+alter table public.shop_items add column if not exists std_qty int not null default 1;
+alter table public.shop_items add column if not exists need_qty int not null default 0;
+alter table public.shop_items add column if not exists brand_id text;
+alter table public.categories add column if not exists pos int not null default 0;

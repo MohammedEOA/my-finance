@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'pickers.dart';
+import 'purchases_organizer.dart';
 import 'widgets.dart';
 
 class CategoriesScreen extends StatelessWidget {
@@ -13,32 +14,43 @@ class CategoriesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 5,
       child: Builder(
         builder: (context) {
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('التصنيفات'),
-              bottom: const TabBar(
-                tabs: [
-                  Tab(text: 'المصروف'),
-                  Tab(text: 'الدخل'),
+          final tabs = DefaultTabController.of(context);
+          return AnimatedBuilder(
+            animation: tabs,
+            builder: (context, _) => Scaffold(
+              appBar: AppBar(
+                title: const Text('التصنيفات والترتيب'),
+                bottom: const TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [
+                    Tab(text: 'المصروف'),
+                    Tab(text: 'الدخل'),
+                    Tab(text: 'التسوق'),
+                    Tab(text: 'المقتنيات'),
+                    Tab(text: 'السيارة'),
+                  ],
+                ),
+              ),
+              floatingActionButton: tabs.index > 1
+                  ? null
+                  : FloatingActionButton.extended(
+                      onPressed: () => _edit(context, null, tabs.index == 0 ? TxnKind.expense : TxnKind.income),
+                      icon: const Icon(Icons.add),
+                      label: const Text('تصنيف جديد'),
+                    ),
+              body: const TabBarView(
+                children: [
+                  _CategoryList(kind: TxnKind.expense),
+                  _CategoryList(kind: TxnKind.income),
+                  ShopOrganizerBody(),
+                  WishOrganizerBody(),
+                  CarOrganizerBody(),
                 ],
               ),
-            ),
-            floatingActionButton: FloatingActionButton.extended(
-              onPressed: () {
-                final kind = DefaultTabController.of(context).index == 0 ? TxnKind.expense : TxnKind.income;
-                _edit(context, null, kind);
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('تصنيف جديد'),
-            ),
-            body: const TabBarView(
-              children: [
-                _CategoryList(kind: TxnKind.expense),
-                _CategoryList(kind: TxnKind.income),
-              ],
             ),
           );
         },
@@ -59,17 +71,38 @@ class _CategoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cats = context.watch<AppState>().categoriesOf(kind);
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
+    final s = context.watch<AppState>();
+    final cats = s.categoriesOf(kind);
+    return Column(
       children: [
-        for (final c in cats)
-          ListTile(
-            leading: CategoryAvatar(icon: c.icon, color: c.color),
-            title: Text(c.name),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: () => _edit(context, c, kind),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(
+            'اسحب التصنيف من المقبض ⠿ لترتيبه. اضغط عليه لتعديله.',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
+        ),
+        Expanded(
+          child: ReorderableListView(
+            buildDefaultDragHandles: false,
+            padding: const EdgeInsets.only(bottom: 96),
+            onReorderItem: (from, to) {
+              final ids = [for (final c in cats) c.id];
+              ids.insert(to, ids.removeAt(from));
+              s.reorderCategories(ids);
+            },
+            children: [
+              for (var k = 0; k < cats.length; k++)
+                ListTile(
+                  key: ValueKey(cats[k].id),
+                  leading: CategoryAvatar(icon: cats[k].icon, color: cats[k].color),
+                  title: Text(cats[k].name),
+                  onTap: () => _edit(context, cats[k], kind),
+                  trailing: ReorderableDragStartListener(index: k, child: const Icon(Icons.drag_indicator)),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }

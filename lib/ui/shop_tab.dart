@@ -8,7 +8,8 @@ import '../util/format.dart';
 import 'purchases_common.dart';
 import 'widgets.dart';
 
-/// Shopping: the inventory (جرد) of every product, and the list to buy.
+/// Shopping: the list to buy and the inventory (جرد) of every product.
+/// Swipe sideways between the two.
 class ShopTab extends StatefulWidget {
   const ShopTab({super.key});
 
@@ -17,8 +18,14 @@ class ShopTab extends StatefulWidget {
 }
 
 class _ShopTabState extends State<ShopTab> {
-  bool _inventory = false;
-  String _query = '';
+  final _pages = PageController();
+  int _page = 0; // 0 = shopping list, 1 = inventory
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,13 +43,6 @@ class _ShopTabState extends State<ShopTab> {
         ],
       );
     }
-    final q = _query.trim();
-    final base = _inventory ? s.shopItems : s.shoppingList;
-    final items = q.isEmpty ? base : base.where((i) => matchesAr(i.name, q) || matchesAr(i.subsection, q)).toList();
-    final sections = <String, List<ShopItem>>{};
-    for (final i in items) {
-      sections.putIfAbsent(i.section.isEmpty ? 'أخرى' : i.section, () => []).add(i);
-    }
     final list = s.shoppingList;
     final inCart = list.where((i) => i.inCart).toList();
 
@@ -50,17 +50,18 @@ class _ShopTabState extends State<ShopTab> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: SegmentedButton<bool>(
+          child: SegmentedButton<int>(
             segments: [
               ButtonSegment(
-                value: false,
+                value: 0,
                 icon: const Icon(Icons.shopping_cart_outlined),
                 label: Text('قائمة التسوق (${list.length})'),
               ),
-              const ButtonSegment(value: true, icon: Icon(Icons.inventory_2_outlined), label: Text('الجرد')),
+              const ButtonSegment(value: 1, icon: Icon(Icons.inventory_2_outlined), label: Text('الجرد')),
             ],
-            selected: {_inventory},
-            onSelectionChanged: (v) => setState(() => _inventory = v.first),
+            selected: {_page},
+            onSelectionChanged: (v) =>
+                _pages.animateToPage(v.first, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
           ),
         ),
         Padding(
@@ -69,12 +70,13 @@ class _ShopTabState extends State<ShopTab> {
             children: [
               Expanded(
                 child: TextField(
+                  readOnly: true,
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _SearchScreen())),
                   decoration: const InputDecoration(
                     hintText: 'بحث عن صنف',
                     prefixIcon: Icon(Icons.search),
                     isDense: true,
                   ),
-                  onChanged: (v) => setState(() => _query = v),
                 ),
               ),
               IconButton(
@@ -87,7 +89,7 @@ class _ShopTabState extends State<ShopTab> {
                 icon: const Icon(Icons.qr_code_scanner),
                 onPressed: () => _scan(context),
               ),
-              if (!_inventory && list.isNotEmpty)
+              if (_page == 0 && list.isNotEmpty)
                 IconButton(
                   tooltip: 'مشاركة القائمة',
                   icon: const Icon(Icons.share_outlined),
@@ -96,45 +98,22 @@ class _ShopTabState extends State<ShopTab> {
             ],
           ),
         ),
-        if (_inventory)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'علّم ما نقص من البيت، وسيظهر في قائمة التسوق.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => openShopOrganizer(context),
-                  icon: const Icon(Icons.swap_vert),
-                  label: const Text('ترتيب وتعديل'),
-                ),
-              ],
-            ),
-          ),
         Expanded(
-          child: items.isEmpty
-              ? EmptyHint(
-                  icon: Icons.check_circle_outline,
-                  text: _inventory ? 'لا نتائج' : 'قائمة التسوق فارغة.\nافتح «الجرد» وعلّم ما تحتاجه.',
-                )
-              : ListView(
-                  padding: const EdgeInsets.only(bottom: 140),
-                  children: [
-                    for (final e in sections.entries)
-                      _Section(
-                        title: e.key,
-                        items: e.value,
-                        inventory: _inventory,
-                        expanded: !_inventory || q.isNotEmpty || sections.length == 1,
-                      ),
-                  ],
-                ),
+          child: PageView(
+            controller: _pages,
+            onPageChanged: (p) => setState(() => _page = p),
+            children: [
+              list.isEmpty
+                  ? const EmptyHint(
+                      icon: Icons.check_circle_outline,
+                      text: 'قائمة التسوق فارغة.\nاسحب إلى «الجرد» وعلّم ما تحتاجه.',
+                    )
+                  : _Sections(items: list, inventory: false),
+              _Sections(items: s.shopItems, inventory: true),
+            ],
+          ),
         ),
-        if (!_inventory && list.isNotEmpty)
+        if (_page == 0 && list.isNotEmpty)
           Material(
             elevation: 4,
             color: Theme.of(context).colorScheme.surfaceContainer,
@@ -221,68 +200,260 @@ class _ShopTabState extends State<ShopTab> {
   }
 }
 
-class _Section extends StatelessWidget {
-  final String title;
+/// Products grouped by section (subsections are only used for ordering).
+class _Sections extends StatelessWidget {
   final List<ShopItem> items;
   final bool inventory;
-  final bool expanded;
-  const _Section({required this.title, required this.items, required this.inventory, required this.expanded});
+  const _Sections({required this.items, required this.inventory});
 
   @override
   Widget build(BuildContext context) {
-    final needed = items.where((i) => i.needed).length;
-    return ExpansionTile(
-      key: PageStorageKey('$title-$inventory-$expanded'),
-      initiallyExpanded: expanded,
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text(inventory ? '${items.length} صنف · المطلوب $needed' : '${items.length} صنف'),
-      children: [for (final i in items) _ItemTile(i, inventory: inventory)],
+    final sections = <String, List<ShopItem>>{};
+    for (final i in items) {
+      sections.putIfAbsent(i.section.isEmpty ? 'أخرى' : i.section, () => []).add(i);
+    }
+    return ListView(
+      key: PageStorageKey('shop-$inventory'),
+      padding: const EdgeInsets.only(bottom: 140),
+      children: [
+        if (inventory)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              'علّم ما نقص من البيت، وحدّد الكمية والماركة، وسيظهر في قائمة التسوق.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        for (final e in sections.entries)
+          ExpansionTile(
+            key: PageStorageKey('${e.key}-$inventory'),
+            initiallyExpanded: !inventory || sections.length == 1,
+            title: Text(e.key, style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(
+              inventory
+                  ? '${e.value.length} صنف · المطلوب ${e.value.where((i) => i.needed).length}'
+                  : '${e.value.length} صنف',
+            ),
+            children: [for (final i in e.value) ShopItemTile(i, inventory: inventory)],
+          ),
+      ],
     );
   }
 }
 
-class _ItemTile extends StatelessWidget {
+/// One product row: tick box, name, quantity and brand, and a wide «تفاصيل» button.
+/// In the inventory a needed product also shows − quantity + and its brand.
+class ShopItemTile extends StatelessWidget {
   final ShopItem item;
   final bool inventory;
-  const _ItemTile(this.item, {required this.inventory});
+  const ShopItemTile(this.item, {super.key, required this.inventory});
 
   @override
   Widget build(BuildContext context) {
     final s = context.read<AppState>();
-    final b = s.mainBrand(item.id);
+    final theme = Theme.of(context);
+    final b = s.brandFor(item);
+    final unit = item.qty.isEmpty ? '' : ' ${item.qty}';
     final parts = [
       if (item.requestedBy.isNotEmpty && item.requestedBy != s.me && item.needed) 'طلبه ${item.requestedBy}',
-      if (item.qty.isNotEmpty) item.qty,
+      if (item.needed) 'الكمية ${item.wantQty}$unit',
       if (b != null && b.brand.isNotEmpty) b.brand,
       if (b?.size.isNotEmpty ?? false) b!.size,
-      if (b?.store.isNotEmpty ?? false) b!.store,
     ];
     final checked = inventory ? item.needed : item.inCart;
-    return CheckboxListTile(
-      value: checked,
-      controlAffinity: ListTileControlAffinity.leading,
-      dense: true,
-      title: Text(
-        item.name,
-        style: !inventory && item.inCart
-            ? TextStyle(decoration: TextDecoration.lineThrough, color: Theme.of(context).colorScheme.outline)
-            : null,
-      ),
-      subtitle: parts.isEmpty ? null : Text(parts.join(' · ')),
-      secondary: Row(
-        mainAxisSize: MainAxisSize.min,
+    final price = b?.price;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 12, 4),
+      child: Column(
         children: [
-          if (b?.price != null) Text(formatMoney(b!.price!), style: Theme.of(context).textTheme.bodySmall),
-          if (b?.price != null && b?.prevPrice != null && b!.price! > b.prevPrice!)
-            const Icon(Icons.arrow_upward, size: 14, color: expenseColor),
-          IconButton(
-            icon: const Icon(Icons.chevron_left),
-            tooltip: 'التفاصيل والماركات',
-            onPressed: () => openShopItem(context, item),
+          Row(
+            children: [
+              Checkbox(
+                value: checked,
+                onChanged: (v) => inventory ? s.setNeeded(item, v ?? false) : s.setInCart(item, v ?? false),
+              ),
+              Expanded(
+                child: InkWell(
+                  onTap: () => inventory ? s.setNeeded(item, !item.needed) : s.setInCart(item, !item.inCart),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.name,
+                          style: !inventory && item.inCart
+                              ? TextStyle(decoration: TextDecoration.lineThrough, color: theme.colorScheme.outline)
+                              : theme.textTheme.bodyLarge,
+                        ),
+                        if (parts.isNotEmpty) Text(parts.join(' · '), style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (price != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(formatMoney(price), style: theme.textTheme.bodySmall),
+                      if (b!.prevPrice != null && price > b.prevPrice!)
+                        const Icon(Icons.arrow_upward, size: 14, color: expenseColor),
+                    ],
+                  ),
+                ),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(72, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: () => openShopItem(context, item),
+                child: const Text('تفاصيل'),
+              ),
+            ],
           ),
+          if (inventory && item.needed)
+            Padding(
+              padding: const EdgeInsets.only(right: 48),
+              child: Row(
+                children: [
+                  QtyStepper(value: item.wantQty, onChanged: (v) => s.setWantQty(item, v)),
+                  const SizedBox(width: 8),
+                  if (s.brandsOf(item.id).length > 1)
+                    Expanded(
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(alignment: AlignmentDirectional.centerStart),
+                        onPressed: () => pickBrandSheet(context, item),
+                        icon: const Icon(Icons.swap_horiz, size: 18),
+                        label: Text(
+                          b == null ? 'اختر الماركة' : 'الماركة: ${b.brand}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
-      onChanged: (v) => inventory ? s.setNeeded(item, v ?? false) : s.setInCart(item, v ?? false),
+    );
+  }
+}
+
+/// − n + buttons.
+class QtyStepper extends StatelessWidget {
+  final int value;
+  final ValueChanged<int> onChanged;
+  const QtyStepper({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.add),
+          tooltip: 'زيادة',
+          onPressed: () => onChanged(value + 1),
+        ),
+        Text('$value', style: Theme.of(context).textTheme.titleMedium),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.remove),
+          tooltip: 'إنقاص',
+          onPressed: value > 1 ? () => onChanged(value - 1) : null,
+        ),
+      ],
+    ),
+  );
+}
+
+/// Lets the owner pick which brand to buy this time.
+Future<void> pickBrandSheet(BuildContext context, ShopItem item) => showModalBottomSheet(
+  context: context,
+  builder: (c) {
+    final s = c.watch<AppState>();
+    final current = s.brandFor(s.shopItem(item.id) ?? item);
+    return SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(title: Text('أي ماركة تشتري هذه المرة؟')),
+          for (final b in s.brandsOf(item.id))
+            ListTile(
+              leading: Icon(b.id == current?.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+              title: Text([b.brand, b.size].where((x) => x.isNotEmpty).join(' · ')),
+              subtitle: Text(
+                [
+                  if (b.preferred) 'المفضلة',
+                  if (b.price != null) formatMoney(b.price!),
+                  b.store,
+                ].where((x) => x.isNotEmpty).join(' · '),
+              ),
+              onTap: () {
+                Navigator.pop(c);
+                s.pickBrand(s.shopItem(item.id) ?? item, b.id);
+              },
+            ),
+        ],
+      ),
+    );
+  },
+);
+
+/// Full-screen search over every product, with a clear (×) button.
+class _SearchScreen extends StatefulWidget {
+  const _SearchScreen();
+
+  @override
+  State<_SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<_SearchScreen> {
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final q = _q.text.trim();
+    final results = q.isEmpty ? <ShopItem>[] : s.shopItems.where((i) => matchesAr(i.name, q)).toList();
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: TextField(
+          controller: _q,
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'بحث عن صنف',
+            border: InputBorder.none,
+            suffixIcon: q.isEmpty
+                ? null
+                : IconButton(tooltip: 'مسح', icon: const Icon(Icons.close), onPressed: () => setState(_q.clear)),
+          ),
+        ),
+      ),
+      body: q.isEmpty
+          ? const EmptyHint(icon: Icons.search, text: 'اكتب اسم الصنف')
+          : results.isEmpty
+          ? EmptyHint(icon: Icons.search_off, text: 'لا يوجد «$q»')
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 40),
+              children: [for (final i in results) ShopItemTile(i, inventory: true)],
+            ),
     );
   }
 }
@@ -342,54 +513,75 @@ class _PickItemSheetState extends State<_PickItemSheet> {
 void openShopItem(BuildContext context, ShopItem item) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShopItemScreen(itemId: item.id)));
 
-class ShopItemScreen extends StatelessWidget {
+class ShopItemScreen extends StatefulWidget {
   final String itemId;
   const ShopItemScreen({super.key, required this.itemId});
 
   @override
+  State<ShopItemScreen> createState() => _ShopItemScreenState();
+}
+
+class _ShopItemScreenState extends State<ShopItemScreen> {
+  bool _manage = false; // editing brands: tapping a brand opens its form instead of picking it
+
+  Future<void> _delete(AppState s, ShopItem item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('حذف «${item.name}»؟'),
+        content: const Text('تُحذف معه ماركاته وأسعاره.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      Navigator.pop(context);
+      await s.deleteShopItem(item.id);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final item = s.shopItem(itemId);
+    final item = s.shopItem(widget.itemId);
     if (item == null) return const Scaffold(body: SizedBox());
     final brands = s.brandsOf(item.id);
+    final current = s.brandFor(item);
+    final theme = Theme.of(context);
+    final unit = item.qty.isEmpty ? '' : ' ${item.qty}';
     return Scaffold(
       appBar: AppBar(
         title: Text(item.name),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'تعديل',
-            onPressed: () => editShopItem(context, item),
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: 'حذف',
-            onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (d) => AlertDialog(
-                  title: Text('حذف «${item.name}»؟'),
-                  content: const Text('تُحذف معه ماركاته وأسعاره.'),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-                    FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
-                  ],
-                ),
-              );
-              if (ok == true && context.mounted) {
-                Navigator.pop(context);
-                await s.deleteShopItem(item.id);
-              }
-            },
-          ),
+          if (_manage)
+            TextButton(onPressed: () => setState(() => _manage = false), child: const Text('تم'))
+          else
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'تعديل',
+              onSelected: (v) {
+                if (v == 'item') editShopItem(context, item);
+                if (v == 'brands') setState(() => _manage = true);
+                if (v == 'delete') _delete(s, item);
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'item', child: Text('تعديل الصنف')),
+                PopupMenuItem(value: 'brands', child: Text('تعديل الماركات')),
+                PopupMenuItem(value: 'delete', child: Text('حذف الصنف')),
+              ],
+            ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-brand',
-        onPressed: () => editBrand(context, item.id, null),
-        icon: const Icon(Icons.add),
-        label: const Text('ماركة'),
-      ),
+      floatingActionButton: _manage || brands.isEmpty
+          ? FloatingActionButton.extended(
+              heroTag: 'add-brand',
+              onPressed: () => editBrand(context, item.id, null),
+              icon: const Icon(Icons.add),
+              label: const Text('ماركة'),
+            )
+          : null,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
@@ -399,23 +591,45 @@ class ShopItemScreen extends StatelessWidget {
             value: item.needed,
             onChanged: (v) => s.setNeeded(item, v),
           ),
-          Text(
-            [
-              item.section,
-              item.subsection,
-              if (item.qty.isNotEmpty) 'الكمية: ${item.qty}',
-            ].where((x) => x.isNotEmpty).join(' · '),
-            style: Theme.of(context).textTheme.bodySmall,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('الكمية هذه المرة', style: theme.textTheme.titleMedium),
+                    Text('المعتادة: ${item.stdQty > 0 ? item.stdQty : 1}$unit', style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              QtyStepper(
+                value: item.wantQty,
+                onChanged: (v) => s.setWantQty(item.needed ? item : item.copyWith(needed: true), v),
+              ),
+            ],
           ),
-          if (item.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(item.note)),
+          if (item.section.isNotEmpty || item.note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                [item.section, item.note].where((x) => x.isNotEmpty).join(' · '),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
           const SizedBox(height: 16),
-          Text('الماركات والأسعار', style: Theme.of(context).textTheme.titleMedium),
+          Text(_manage ? 'اضغط على الماركة لتعديلها' : 'الماركات (اضغط لاختيارها)', style: theme.textTheme.titleMedium),
           if (brands.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Text('لم تُضف ماركة بعد. أضف الماركة والسعر والمتجر وتقييمك لها.'),
             ),
-          for (final b in brands) _BrandCard(b),
+          for (final b in brands)
+            _BrandCard(
+              b,
+              selected: !_manage && b.id == current?.id,
+              manage: _manage,
+              onTap: () => _manage ? editBrand(context, b.itemId, b) : s.pickBrand(item, b.id),
+            ),
         ],
       ),
     );
@@ -424,7 +638,10 @@ class ShopItemScreen extends StatelessWidget {
 
 class _BrandCard extends StatelessWidget {
   final ShopBrand b;
-  const _BrandCard(this.b);
+  final bool selected;
+  final bool manage;
+  final VoidCallback onTap;
+  const _BrandCard(this.b, {required this.selected, required this.manage, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -432,9 +649,15 @@ class _BrandCard extends StatelessWidget {
     final up = b.price != null && b.prevPrice != null && b.price! > b.prevPrice!;
     final down = b.price != null && b.prevPrice != null && b.price! < b.prevPrice!;
     return Card(
+      shape: selected
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: theme.colorScheme.primary, width: 2),
+            )
+          : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => editBrand(context, b.itemId, b),
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -442,6 +665,14 @@ class _BrandCard extends StatelessWidget {
             children: [
               Row(
                 children: [
+                  Icon(
+                    manage
+                        ? Icons.edit_outlined
+                        : (selected ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+                    size: 20,
+                    color: selected ? theme.colorScheme.primary : null,
+                  ),
+                  const SizedBox(width: 6),
                   if (b.preferred) const Icon(Icons.favorite, size: 18, color: expenseColor),
                   if (b.preferred) const SizedBox(width: 4),
                   Expanded(
@@ -480,17 +711,18 @@ class _BrandCard extends StatelessWidget {
 // ---------------- forms ----------------
 
 /// Adds or edits a product; returns it once saved.
-Future<ShopItem?> editShopItem(BuildContext context, ShopItem? item, {String? section}) =>
+Future<ShopItem?> editShopItem(BuildContext context, ShopItem? item, {String? section, String? subsection}) =>
     showModalBottomSheet<ShopItem>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ItemForm(item, section: section),
+      builder: (_) => _ItemForm(item, section: section, subsection: subsection),
     );
 
 class _ItemForm extends StatefulWidget {
   final ShopItem? item;
   final String? section;
-  const _ItemForm(this.item, {this.section});
+  final String? subsection;
+  const _ItemForm(this.item, {this.section, this.subsection});
 
   @override
   State<_ItemForm> createState() => _ItemFormState();
@@ -499,8 +731,17 @@ class _ItemForm extends StatefulWidget {
 class _ItemFormState extends State<_ItemForm> {
   late final _name = TextEditingController(text: widget.item?.name);
   late final _section = TextEditingController(text: widget.item?.section ?? widget.section);
-  late final _sub = TextEditingController(text: widget.item?.subsection);
+  late final _sub = TextEditingController(text: widget.item?.subsection ?? widget.subsection);
   late final _qty = TextEditingController(text: widget.item?.qty);
+  late final _std = TextEditingController(text: '${widget.item?.stdQty ?? 1}');
+
+  @override
+  void initState() {
+    super.initState();
+    // Subsection suggestions follow the section typed.
+    _section.addListener(() => setState(() {}));
+  }
+
   late final _note = TextEditingController(text: widget.item?.note);
   late bool _needed = widget.item?.needed ?? true;
   String? _error;
@@ -510,12 +751,19 @@ class _ItemFormState extends State<_ItemForm> {
       setState(() => _error = 'اكتب اسم الصنف');
       return;
     }
+    final m = parseMoney(_std.text.trim());
+    final std = m == null || m % 100 != 0 ? null : m ~/ 100;
+    if (std == null || std < 1) {
+      setState(() => _error = 'الكمية المعتادة رقم من 1 فأكثر');
+      return;
+    }
     final base = widget.item ?? ShopItem(id: newId(), name: '');
     final i = base.copyWith(
       name: _name.text.trim(),
       section: _section.text.trim(),
       subsection: _sub.text.trim(),
       qty: _qty.text.trim(),
+      stdQty: std,
       note: _note.text.trim(),
       needed: _needed,
       inCart: _needed && base.inCart,
@@ -546,11 +794,27 @@ class _ItemFormState extends State<_ItemForm> {
             SuggestField(
               controller: _sub,
               label: 'القسم الفرعي (اختياري)',
-              options: s.shopItems.map((i) => i.subsection),
+              options: s.subsectionsOf(_section.text.trim()).where((x) => x.isNotEmpty),
             ),
-            TextField(
-              controller: _qty,
-              decoration: const InputDecoration(labelText: 'الكمية المعتادة (اختياري، مثلاً: 2 كرتون)'),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _std,
+                    onTap: () => cursorToEnd(_std),
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'الكمية المعتادة'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _qty,
+                    decoration: const InputDecoration(labelText: 'الوحدة (مثلاً: كرتون، كيلو)'),
+                  ),
+                ),
+              ],
             ),
             TextField(
               controller: _note,
@@ -709,163 +973,6 @@ class _BrandFormState extends State<_BrandForm> {
             FilledButton(onPressed: _save, child: const Text('حفظ')),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ---------------- organizing sections and products ----------------
-
-void openShopOrganizer(BuildContext context) =>
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _SectionsScreen()));
-
-String sectionLabel(String s) => s.isEmpty ? 'أخرى' : s;
-
-Future<String?> _askName(BuildContext context, String title, String initial) {
-  final c = TextEditingController(text: initial);
-  return showDialog<String>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: Text(title),
-      content: TextField(controller: c, autofocus: true),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
-      ],
-    ),
-  );
-}
-
-Future<bool> _confirm(BuildContext context, String title, String body) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
-        ],
-      ),
-    ) ==
-    true;
-
-/// Drag sections up or down; rename or delete them; open one to order its products.
-class _SectionsScreen extends StatelessWidget {
-  const _SectionsScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final sections = s.shopSections;
-    return Scaffold(
-      appBar: AppBar(title: const Text('ترتيب الأقسام')),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text('اسحب القسم من المقبض ⠿ لأعلى أو لأسفل. اضغط على القسم لترتيب أصنافه.'),
-          ),
-          Expanded(
-            child: ReorderableListView(
-              buildDefaultDragHandles: false,
-              padding: const EdgeInsets.only(bottom: 80),
-              onReorderItem: (from, to) {
-                final list = [...sections];
-                list.insert(to, list.removeAt(from));
-                s.reorderSections(list);
-              },
-              children: [
-                for (var k = 0; k < sections.length; k++)
-                  ListTile(
-                    key: ValueKey('sec-${sections[k]}'),
-                    leading: ReorderableDragStartListener(index: k, child: const Icon(Icons.drag_indicator)),
-                    title: Text(sectionLabel(sections[k])),
-                    subtitle: Text('${s.shopItems.where((i) => i.section == sections[k]).length} صنف'),
-                    onTap: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => _SectionItemsScreen(sections[k]))),
-                    trailing: PopupMenuButton<int>(
-                      onSelected: (v) async {
-                        final name = sections[k];
-                        if (v == 0) {
-                          final to = await _askName(context, 'اسم القسم', name);
-                          if (to != null && to.isNotEmpty && to != name) await s.renameSection(name, to);
-                        } else if (await _confirm(
-                          context,
-                          'حذف قسم «${sectionLabel(name)}»؟',
-                          'تُحذف معه كل أصنافه (${s.shopItems.where((i) => i.section == name).length}) وماركاتها.',
-                        )) {
-                          await s.deleteSection(name);
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 0, child: Text('تعديل الاسم')),
-                        PopupMenuItem(value: 1, child: Text('حذف القسم')),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionItemsScreen extends StatelessWidget {
-  final String section;
-  const _SectionItemsScreen(this.section);
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final items = s.shopItems.where((i) => i.section == section).toList();
-    return Scaffold(
-      appBar: AppBar(title: Text(sectionLabel(section))),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'add-in-section',
-        tooltip: 'صنف جديد',
-        onPressed: () => editShopItem(context, null, section: section),
-        child: const Icon(Icons.add),
-      ),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text('اسحب الصنف من المقبض ⠿ لترتيبه. اضغط عليه لتعديل اسمه أو نقله لقسم آخر.'),
-          ),
-          Expanded(
-            child: ReorderableListView(
-              buildDefaultDragHandles: false,
-              padding: const EdgeInsets.only(bottom: 80),
-              onReorderItem: (from, to) {
-                final ids = [for (final i in items) i.id];
-                ids.insert(to, ids.removeAt(from));
-                s.reorderItems(ids);
-              },
-              children: [
-                for (var k = 0; k < items.length; k++)
-                  ListTile(
-                    key: ValueKey(items[k].id),
-                    leading: ReorderableDragStartListener(index: k, child: const Icon(Icons.drag_indicator)),
-                    title: Text(items[k].name),
-                    subtitle: items[k].subsection.isEmpty ? null : Text(items[k].subsection),
-                    onTap: () => editShopItem(context, items[k]),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      tooltip: 'حذف',
-                      onPressed: () async {
-                        if (await _confirm(context, 'حذف «${items[k].name}»؟', 'تُحذف معه ماركاته وأسعاره.')) {
-                          await s.deleteShopItem(items[k].id);
-                        }
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

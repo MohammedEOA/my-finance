@@ -42,7 +42,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 12,
+        version: 13,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -57,6 +57,7 @@ class AppDatabase {
           await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
           await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
           await _createV12Schema(db);
+          await _createV13Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -73,6 +74,7 @@ class AppDatabase {
           if (from < 10) await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
           if (from < 11) await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
           if (from < 12) await _createV12Schema(db);
+          if (from < 13) await _createV13Schema(db);
         },
       ),
     );
@@ -279,6 +281,15 @@ class AppDatabase {
     await db.execute('ALTER TABLE car_parts ADD COLUMN pos INTEGER NOT NULL DEFAULT 0');
   }
 
+  /// Quantities, the brand picked for this trip, subsection order and category order.
+  static Future<void> _createV13Schema(Database db) async {
+    await db.execute('ALTER TABLE shop_items ADD COLUMN sub_pos INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE shop_items ADD COLUMN std_qty INTEGER NOT NULL DEFAULT 1');
+    await db.execute('ALTER TABLE shop_items ADD COLUMN need_qty INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE shop_items ADD COLUMN brand_id TEXT');
+    await db.execute('ALTER TABLE categories ADD COLUMN pos INTEGER NOT NULL DEFAULT 0');
+  }
+
   /// Default cash account and categories for a new space.
   static Future<void> seedSpace(DatabaseExecutor db, String spaceId) async {
     final now = nowIso();
@@ -474,7 +485,7 @@ class AppDatabase {
 
   // ---------- categories ----------
   Future<List<Category>> categories() async =>
-      (await db.query('categories', where: 'deleted = 0', orderBy: 'created_at')).map(Category.fromMap).toList();
+      (await db.query('categories', where: 'deleted = 0', orderBy: 'pos, created_at')).map(Category.fromMap).toList();
   Future<void> saveCategory(Category c, String spaceId) => _upsert('categories', c.toMap(), spaceId);
   Future<void> deleteCategory(String id) => _softDelete('categories', id);
 
@@ -543,8 +554,10 @@ class AppDatabase {
   // ---------- purchases ----------
   Future<List<Map<String, Object?>>> _live(String table, String order) =>
       db.query(table, where: 'deleted = 0', orderBy: order);
-  Future<List<ShopItem>> shopItems() async =>
-      (await _live('shop_items', 'section_pos, section, pos, subsection, name')).map(ShopItem.fromMap).toList();
+  Future<List<ShopItem>> shopItems() async => (await _live(
+    'shop_items',
+    'section_pos, section, sub_pos, subsection, pos, name',
+  )).map(ShopItem.fromMap).toList();
   Future<List<ShopBrand>> shopBrands() async =>
       (await _live('shop_brands', 'created_at')).map(ShopBrand.fromMap).toList();
   Future<List<WishItem>> wishlist() async =>

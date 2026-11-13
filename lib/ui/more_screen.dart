@@ -13,7 +13,7 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 
-const appVersion = '0.7.1';
+const appVersion = '0.7.2';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -36,7 +36,7 @@ class MoreScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.category_outlined),
             title: const Text('التصنيفات'),
-            subtitle: const Text('تصنيفات الدخل والمصروف'),
+            subtitle: const Text('ترتيب التصنيفات والتسوق والمقتنيات والسيارة'),
             onTap: () => open(const CategoriesScreen()),
           ),
           ListTile(

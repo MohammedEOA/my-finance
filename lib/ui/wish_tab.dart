@@ -50,14 +50,7 @@ class WishTab extends StatelessWidget {
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${open.length} غرض · تم ${done.length}'),
-                    TextButton.icon(
-                      onPressed: () => openWishOrganizer(context),
-                      icon: const Icon(Icons.swap_vert),
-                      label: const Text('ترتيب وتعديل'),
-                    ),
-                  ],
+                  children: [Text('${open.length} غرض · تم ${done.length}')],
                 ),
               ],
             ),
@@ -69,11 +62,6 @@ class WishTab extends StatelessWidget {
               initiallyExpanded: true,
               shape: const Border(),
               title: Text(e.key, style: const TextStyle(fontWeight: FontWeight.bold)),
-              leading: IconButton(
-                tooltip: 'تعديل اسم التصنيف',
-                icon: const Icon(Icons.edit_outlined, size: 20),
-                onPressed: () => _renameCategory(context, e.value.first.category),
-              ),
               subtitle: Text(
                 '${e.value.length} غرض · ${formatMoney(e.value.fold(0, (sum, w) => sum + (w.price ?? 0)))}',
               ),
@@ -91,22 +79,6 @@ class WishTab extends StatelessWidget {
       ],
     );
   }
-}
-
-Future<void> _renameCategory(BuildContext context, String from) async {
-  final c = TextEditingController(text: from);
-  final to = await showDialog<String>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: const Text('اسم التصنيف'),
-      content: TextField(controller: c, autofocus: true),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
-      ],
-    ),
-  );
-  if (to != null && to != from && context.mounted) await context.read<AppState>().renameWishCategory(from, to);
 }
 
 class _WishTile extends StatelessWidget {
@@ -263,149 +235,6 @@ class _WishFormState extends State<_WishForm> {
             FilledButton(onPressed: _save, child: const Text('حفظ')),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ---------------- organizing categories and items ----------------
-
-void openWishOrganizer(BuildContext context) =>
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _WishCategoriesScreen()));
-
-String _catLabel(String c) => c.isEmpty ? 'أخرى' : c;
-
-Future<bool> _confirmDelete(BuildContext context, String title, String body) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
-        ],
-      ),
-    ) ==
-    true;
-
-class _WishCategoriesScreen extends StatelessWidget {
-  const _WishCategoriesScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final cats = s.wishCategories;
-    return Scaffold(
-      appBar: AppBar(title: const Text('ترتيب التصنيفات')),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text('اسحب التصنيف من المقبض ⠿ لأعلى أو لأسفل. اضغط على التصنيف لترتيب أغراضه.'),
-          ),
-          Expanded(
-            child: ReorderableListView(
-              buildDefaultDragHandles: false,
-              padding: const EdgeInsets.only(bottom: 80),
-              onReorderItem: (from, to) {
-                final list = [...cats];
-                list.insert(to, list.removeAt(from));
-                s.reorderWishCategories(list);
-              },
-              children: [
-                for (var k = 0; k < cats.length; k++)
-                  ListTile(
-                    key: ValueKey('cat-${cats[k]}'),
-                    leading: ReorderableDragStartListener(index: k, child: const Icon(Icons.drag_indicator)),
-                    title: Text(_catLabel(cats[k])),
-                    subtitle: Text('${s.wishlist.where((w) => w.category == cats[k]).length} غرض'),
-                    onTap: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => _WishItemsScreen(cats[k]))),
-                    trailing: PopupMenuButton<int>(
-                      onSelected: (v) async {
-                        final name = cats[k];
-                        if (v == 0) {
-                          await _renameCategory(context, name);
-                        } else if (await _confirmDelete(
-                          context,
-                          'حذف تصنيف «${_catLabel(name)}»؟',
-                          'تُحذف معه كل أغراضه (${s.wishlist.where((w) => w.category == name).length}).',
-                        )) {
-                          await s.deleteWishCategory(name);
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 0, child: Text('تعديل الاسم')),
-                        PopupMenuItem(value: 1, child: Text('حذف التصنيف')),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WishItemsScreen extends StatelessWidget {
-  final String category;
-  const _WishItemsScreen(this.category);
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final items = s.wishlist.where((w) => w.category == category).toList();
-    return Scaffold(
-      appBar: AppBar(title: Text(_catLabel(category))),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'add-in-category',
-        tooltip: 'غرض جديد',
-        onPressed: () => editWish(context, null, category: category),
-        child: const Icon(Icons.add),
-      ),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text('اسحب الغرض من المقبض ⠿ لترتيبه. اضغط عليه لتعديله أو نقله لتصنيف آخر.'),
-          ),
-          Expanded(
-            child: ReorderableListView(
-              buildDefaultDragHandles: false,
-              padding: const EdgeInsets.only(bottom: 80),
-              onReorderItem: (from, to) {
-                final ids = [for (final w in items) w.id];
-                ids.insert(to, ids.removeAt(from));
-                s.reorderWishes(ids);
-              },
-              children: [
-                for (var k = 0; k < items.length; k++)
-                  ListTile(
-                    key: ValueKey(items[k].id),
-                    leading: ReorderableDragStartListener(index: k, child: const Icon(Icons.drag_indicator)),
-                    title: Text(
-                      items[k].name,
-                      style: items[k].bought ? const TextStyle(decoration: TextDecoration.lineThrough) : null,
-                    ),
-                    subtitle: items[k].price == null ? null : Text(formatMoney(items[k].price!)),
-                    onTap: () => editWish(context, items[k]),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      tooltip: 'حذف',
-                      onPressed: () async {
-                        if (await _confirmDelete(context, 'حذف «${items[k].name}»؟', '')) {
-                          await s.deleteWish(items[k].id);
-                        }
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

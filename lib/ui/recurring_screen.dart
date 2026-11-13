@@ -183,7 +183,9 @@ class _RecurringFormState extends State<RecurringForm> {
   late String _initial;
   String get _snapshot =>
       '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm|${_times.text}';
-  bool get _dirty => _snapshot != _initial;
+  bool get _dirty => widget.existing == null
+      ? _amount.text.trim().isNotEmpty || _note.text.trim().isNotEmpty || _times.text.trim().isNotEmpty
+      : _snapshot != _initial;
 
   Future<void> _save() async {
     final amount = parseMoney(_amount.text);

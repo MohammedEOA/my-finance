@@ -33,18 +33,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
     return Scaffold(
       appBar: AppBar(
         title: const Text('المشتريات'),
-        actions: [
-          IconButton(
-            tooltip: 'ترتيب وتعديل',
-            icon: const Icon(Icons.swap_vert),
-            onPressed: () => switch (_tabs.index) {
-              0 => openShopOrganizer(context),
-              1 => openWishOrganizer(context),
-              _ => openCarOrganizer(context),
-            },
-          ),
-          const SpaceSwitcher(),
-        ],
+        actions: [const SpaceSwitcher()],
         bottom: TabBar(
           controller: _tabs,
           tabs: [
@@ -75,7 +64,12 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
         children: [
           if (s.listsToMove > 0 && _tabs.index < 2) const _MoveCard(),
           Expanded(
-            child: TabBarView(controller: _tabs, children: const [ShopTab(), WishTab(), CarTab()]),
+            child: TabBarView(
+              controller: _tabs,
+              // Swiping moves between the shopping list and the inventory; these tabs change by tapping.
+              physics: const NeverScrollableScrollPhysics(),
+              children: const [ShopTab(), WishTab(), CarTab()],
+            ),
           ),
         ],
       ),

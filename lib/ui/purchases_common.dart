@@ -248,6 +248,8 @@ class StarRating extends StatelessWidget {
 }
 
 /// A text field with suggestions taken from existing values (sections, stores…).
+final _linked = Expando<bool>();
+
 class SuggestField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
@@ -262,7 +264,10 @@ class SuggestField extends StatelessWidget {
       optionsBuilder: (v) => v.text.isEmpty ? all : all.where((o) => matchesAr(o, v.text)),
       onSelected: (v) => controller.text = v,
       fieldViewBuilder: (context, c, focus, submit) {
-        c.addListener(() => controller.text = c.text);
+        if (_linked[c] == null) {
+          _linked[c] = true;
+          c.addListener(() => controller.text = c.text);
+        }
         return TextField(
           controller: c,
           focusNode: focus,

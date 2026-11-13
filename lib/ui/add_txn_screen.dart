@@ -49,7 +49,14 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   late String _initial;
   String get _snapshot =>
       '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_shared|${_othersPart.text}';
-  bool get _dirty => _snapshot != _initial;
+  // A new entry counts as changed only once something was typed (switching
+  // between expense/income/transfer alone is not an edit).
+  bool get _dirty => widget.existing == null
+      ? _amount.text.trim().isNotEmpty ||
+            _note.text.trim().isNotEmpty ||
+            _othersPart.text.trim().isNotEmpty ||
+            _receipt != null
+      : _snapshot != _initial;
 
   @override
   void dispose() {

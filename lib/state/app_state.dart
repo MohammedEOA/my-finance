@@ -613,19 +613,70 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<ShopItem> get shoppingList => shopItems.where((i) => i.needed).toList();
 
   /// Expected cost using each product's main brand price (unknown prices count as 0).
-  int estimateOf(Iterable<ShopItem> items) => items.fold(0, (s, i) => s + (mainBrand(i.id)?.price ?? 0));
+  int estimateOf(Iterable<ShopItem> items) => items.fold(0, (s, i) => s + (brandFor(i)?.price ?? 0) * i.wantQty);
+
+  /// The brand to buy this time: the one picked, otherwise the preferred one.
+  ShopBrand? brandFor(ShopItem i) =>
+      (i.brandId == null ? null : shopBrands.where((b) => b.id == i.brandId).firstOrNull) ?? mainBrand(i.id);
+
+  /// Quantity for this time only; the usual quantity stays for next times.
+  Future<void> setWantQty(ShopItem i, int qty) =>
+      saveShopItem(i.copyWith(needQty: qty < 1 ? 1 : qty, needed: true, inCart: i.needed && i.inCart));
+
+  /// Picks a brand for this time (the preferred one stays preferred).
+  Future<void> pickBrand(ShopItem i, String brandId) => saveShopItem(i.copyWith(brandId: brandId));
+
+  /// Subsections of a section in display order.
+  List<String> subsectionsOf(String section) {
+    final out = <String>[];
+    for (final i in shopItems.where((x) => x.section == section)) {
+      if (!out.contains(i.subsection)) out.add(i.subsection);
+    }
+    return out;
+  }
+
+  Future<void> reorderSubsections(String section, List<String> ordered) async {
+    await _db.updateRows('shop_items', [
+      for (final i in shopItems.where((x) => x.section == section))
+        {'id': i.id, 'sub_pos': ordered.indexOf(i.subsection)},
+    ]);
+    await _afterLocalChange();
+  }
+
+  Future<void> renameSubsection(String section, String from, String to) async {
+    final target = shopItems.where((x) => x.section == section && x.subsection == to).firstOrNull;
+    await _db.updateRows('shop_items', [
+      for (final i in shopItems.where((x) => x.section == section && x.subsection == from))
+        {'id': i.id, 'subsection': to, if (target != null) 'sub_pos': target.subPos},
+    ]);
+    await _afterLocalChange();
+  }
+
+  // ---------------- category order ----------------
+
+  Future<void> reorderCategories(List<String> ids) async {
+    await _db.updateRows('categories', [
+      for (var k = 0; k < ids.length; k++) {'id': ids[k], 'pos': k},
+    ]);
+    await _afterLocalChange();
+  }
 
   Future<void> saveShopItem(ShopItem i) async {
     final old = shopItem(i.id);
     if (i.needed && (old == null || !old.needed) && i.requestedBy.isEmpty) i = i.copyWith(requestedBy: me);
-    if (old == null || old.section != i.section) {
-      // New in this section: goes last, and takes the section's place in the order.
+    if (!i.needed) i = i.copyWith(needQty: 0, clearBrand: true, inCart: false);
+    if (old == null || old.section != i.section || old.subsection != i.subsection) {
+      // New in this section/subsection: goes last, and takes their place in the order.
       final mates = shopItems.where((x) => x.section == i.section && x.id != i.id).toList();
+      final subMates = mates.where((x) => x.subsection == i.subsection).toList();
       final sectionPos = mates.isNotEmpty
           ? mates.first.sectionPos
           : shopItems.fold(0, (m, x) => x.sectionPos > m ? x.sectionPos : m) + 1;
-      final pos = mates.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
-      i = i.copyWith(pos: pos, sectionPos: sectionPos);
+      final subPos = subMates.isNotEmpty
+          ? subMates.first.subPos
+          : mates.fold(0, (m, x) => x.subPos > m ? x.subPos : m) + 1;
+      final pos = subMates.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
+      i = i.copyWith(pos: pos, sectionPos: sectionPos, subPos: subPos);
     }
     await _db.saveRow('shop_items', i.toMap(), listSpaceId);
     await _afterLocalChange();
@@ -765,7 +816,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }) async {
     final bought = shopItems.where((i) => i.needed && i.inCart).toList();
     for (final i in bought) {
-      await _db.saveRow('shop_items', i.copyWith(needed: false, inCart: false).toMap(), listSpaceId);
+      await _db.saveRow(
+        'shop_items',
+        i.copyWith(needed: false, inCart: false, needQty: 0, clearBrand: true).toMap(),
+        listSpaceId,
+      );
     }
     if (amount > 0) {
       await saveTxn(
@@ -795,8 +850,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     bySection.forEach((sec, items) {
       buf.writeln('\n$sec:');
       for (final i in items) {
-        final b = mainBrand(i.id);
-        final extra = [if (i.qty.isNotEmpty) i.qty, if (b != null && b.brand.isNotEmpty) b.brand].join(' - ');
+        final b = brandFor(i);
+        final extra = [
+          if (i.wantQty > 1 || i.qty.isNotEmpty) [i.wantQty, if (i.qty.isNotEmpty) i.qty].join(' '),
+          if (b != null && b.brand.isNotEmpty) b.brand,
+        ].join(' - ');
         buf.writeln('- ${i.name}${extra.isEmpty ? '' : ' ($extra)'}');
       }
     });
@@ -1275,7 +1333,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> saveCategory(Category c) async {
+    final isNew = !categories.any((x) => x.id == c.id);
     await _db.saveCategory(c, currentSpaceId);
+    if (isNew) {
+      final last = categories.length;
+      await _db.updateRows('categories', [
+        {'id': c.id, 'pos': last},
+      ]);
+    }
     await _afterLocalChange();
   }
 
@@ -1355,6 +1420,66 @@ class AppState extends ChangeNotifier with FinanceQueries {
       );
     }
     await _afterLocalChange();
+  }
+
+  /// Open debts with the same person in the same direction.
+  List<Debt> debtsWith(String person, DebtDirection dir) => openDebts(dir).where((d) => d.person == person).toList();
+
+  /// One payment to (or from) a person, spread over all their open debts,
+  /// earliest due first: installments by date, then debts without a date.
+  /// Returns what was left over when the amount is more than all of it.
+  Future<int> payPerson(
+    String person,
+    DebtDirection dir,
+    int amount,
+    String accountId,
+    DateTime date,
+    String note,
+  ) async {
+    final items = <(Debt, DateTime, int)>[];
+    for (final d in debtsWith(person, dir)) {
+      if (d.mode == DebtMode.scheduled) {
+        final cov = installmentCoverage(d);
+        for (final i in scheduleOf(d)) {
+          final left = i.amount - (cov[i.id] ?? 0);
+          if (left > 0) items.add((d, i.dueDate, left));
+        }
+        // Anything above the schedule (rare) comes last for that debt.
+        final scheduled = scheduleOf(d).fold<int>(0, (s, i) => s + i.amount);
+        final extra = remainingOf(d) - items.where((x) => x.$1.id == d.id).fold<int>(0, (s, x) => s + x.$3);
+        if (extra > 0 && scheduled < d.amount) items.add((d, DateTime(9999), extra));
+      } else {
+        items.add((d, nextDue(d)?.$1 ?? d.dueDate ?? DateTime(9999), remainingOf(d)));
+      }
+    }
+    items.sort((a, b) => a.$2.compareTo(b.$2));
+    var left = amount;
+    final perDebt = <String, int>{};
+    final byId = <String, Debt>{};
+    for (final (d, _, due) in items) {
+      if (left == 0) break;
+      final take = left < due ? left : due;
+      perDebt[d.id] = (perDebt[d.id] ?? 0) + take;
+      byId[d.id] = d;
+      left -= take;
+    }
+    for (final e in perDebt.entries) {
+      final d = byId[e.key]!;
+      await _db.saveTxn(
+        Txn(
+          id: newId(),
+          kind: d.paymentKind,
+          amount: e.value,
+          accountId: accountId,
+          date: date,
+          note: note.isEmpty ? 'سداد مجمّع' : note,
+          debtId: d.id,
+        ),
+        currentSpaceId,
+      );
+    }
+    await _afterLocalChange();
+    return left;
   }
 
   Future<void> addPayment(Debt d, int amount, String accountId, DateTime date, String note) => saveTxn(
