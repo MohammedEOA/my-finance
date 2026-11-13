@@ -24,6 +24,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
   late DebtMode _mode;
   late DateTime _start;
   DateTime? _due;
+  int? _weekday;
   late DateTime _firstInstallment;
   bool _linkAccount = true;
   String? _accountId;
@@ -38,6 +39,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     _mode = e?.mode ?? DebtMode.lump;
     _start = e?.startDate ?? DateTime.now();
     _due = e?.dueDate;
+    _weekday = e?.payWeekday;
     final now = DateTime.now();
     _firstInstallment = DateTime(now.year, now.month + 1, now.day > 28 ? 28 : now.day);
     if (e != null) {
@@ -90,6 +92,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
       startDate: _start,
       dueDate: _mode == DebtMode.scheduled ? null : _due,
       note: _note.text.trim(),
+      payWeekday: _mode == DebtMode.scheduled ? null : _weekday,
     );
     final schedule = _mode == DebtMode.scheduled
         ? AppState.buildSchedule(debt.id, amount, count!, _firstInstallment)
@@ -128,7 +131,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
           const SizedBox(height: 16),
           Autocomplete<String>(
             initialValue: TextEditingValue(text: _person.text),
-            optionsBuilder: (v) => v.text.isEmpty ? const [] : people.where((p) => p.contains(v.text)),
+            optionsBuilder: (v) => v.text.isEmpty ? const [] : people.where((p) => matchesAr(p, v.text)),
             onSelected: (v) => _person.text = v,
             fieldViewBuilder: (context, controller, focus, _) {
               controller.addListener(() => _person.text = controller.text);
@@ -186,6 +189,19 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
                 final d = await _pick(_due ?? DateTime.now().add(const Duration(days: 30)));
                 if (d != null) setState(() => _due = d);
               },
+            ),
+          if (_mode != DebtMode.scheduled)
+            DropdownButtonFormField<int?>(
+              initialValue: _weekday,
+              decoration: const InputDecoration(
+                labelText: 'يوم السداد كل أسبوع (اختياري)',
+                helperText: 'للدين المتغير: يظهر المتبقي كله مستحقاً في هذا اليوم من كل أسبوع',
+              ),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('بدون')),
+                for (final e in weekdayNames.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+              ],
+              onChanged: (v) => setState(() => _weekday = v),
             ),
           if (_mode == DebtMode.scheduled) ...[
             const SizedBox(height: 8),

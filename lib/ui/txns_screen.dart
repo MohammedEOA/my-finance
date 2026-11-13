@@ -32,7 +32,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
       if (q.isEmpty) return true;
       final cat = s.category(t.categoryId)?.name ?? '';
       final person = s.debt(t.debtId)?.person ?? '';
-      return t.note.contains(q) || cat.contains(q) || person.contains(q);
+      return matchesAr(t.note, q) || matchesAr(cat, q) || matchesAr(person, q);
     }).toList();
 
     final groups = <String, List<Txn>>{};

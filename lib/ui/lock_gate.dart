@@ -6,6 +6,9 @@ import '../state/app_state.dart';
 
 /// Covers the app with a lock screen when the fingerprint/PIN lock is on.
 /// It locks at start and again after the app spent a minute in the background.
+/// It wraps the whole navigator, so open pages and sheets stay hidden under it
+/// (and stay open after unlocking). While the app is in the background its
+/// content is covered too, so it never shows in the recent-apps view.
 class LockGate extends StatefulWidget {
   final Widget child;
   const LockGate({super.key, required this.child});
@@ -18,6 +21,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   final _auth = LocalAuthentication();
   bool _locked = true;
   bool _busy = false;
+  bool _covered = false;
   DateTime? _pausedAt;
 
   @override
@@ -35,12 +39,19 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _pausedAt = DateTime.now();
+    final enabled = context.read<AppState>().lockEnabled;
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      _pausedAt ??= DateTime.now();
+      if (enabled && !_covered && !_busy) setState(() => _covered = true);
     } else if (state == AppLifecycleState.resumed && _pausedAt != null) {
-      if (DateTime.now().difference(_pausedAt!) > const Duration(minutes: 1) && !_busy) {
-        setState(() => _locked = true);
+      if (enabled && DateTime.now().difference(_pausedAt!) > const Duration(minutes: 1) && !_busy) {
+        setState(() {
+          _locked = true;
+          _covered = false;
+        });
         _unlock();
+      } else if (_covered) {
+        setState(() => _covered = false);
       }
       _pausedAt = null;
     }
@@ -71,8 +82,22 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final enabled = context.select<AppState, bool>((s) => s.lockEnabled);
-    if (!enabled || !_locked) return widget.child;
+    final show = enabled && (_locked || _covered);
     final theme = Theme.of(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Kept alive underneath, but never painted or touchable while locked.
+        Offstage(
+          offstage: show,
+          child: TickerMode(enabled: !show, child: widget.child),
+        ),
+        if (show) _lockScreen(theme),
+      ],
+    );
+  }
+
+  Widget _lockScreen(ThemeData theme) {
     return Scaffold(
       body: Center(
         child: Column(
@@ -82,7 +107,8 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
             const SizedBox(height: 16),
             Text('مالي مقفل', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 24),
-            FilledButton.icon(onPressed: _unlock, icon: const Icon(Icons.fingerprint), label: const Text('فتح')),
+            if (_locked)
+              FilledButton.icon(onPressed: _unlock, icon: const Icon(Icons.fingerprint), label: const Text('فتح')),
           ],
         ),
       ),

@@ -149,6 +149,8 @@ enum DebtDirection { owedToMe, iOwe }
 /// scheduled: fixed installments generated up front.
 enum DebtMode { lump, free, scheduled }
 
+const weekdayNames = {6: 'السبت', 7: 'الأحد', 1: 'الاثنين', 2: 'الثلاثاء', 3: 'الأربعاء', 4: 'الخميس', 5: 'الجمعة'};
+
 const debtModeLabels = {
   DebtMode.lump: 'سداد كامل مرة واحدة',
   DebtMode.free: 'أقساط حرة بدون مواعيد',
@@ -166,6 +168,10 @@ class Debt {
   final DateTime? dueDate; // lump mode (optional)
   final String note;
 
+  /// Weekday it is paid on (1 = Monday … 7 = Sunday, like DateTime.weekday);
+  /// for a running debt whose amount changes, e.g. income kept for others.
+  final int? payWeekday;
+
   const Debt({
     this.spaceId = '',
     required this.id,
@@ -176,6 +182,7 @@ class Debt {
     required this.startDate,
     this.dueDate,
     this.note = '',
+    this.payWeekday,
   });
 
   Debt copyWith({int? amount}) => Debt(
@@ -188,6 +195,7 @@ class Debt {
     startDate: startDate,
     dueDate: dueDate,
     note: note,
+    payWeekday: payWeekday,
   );
 
   /// Kind of the transaction that repays this debt.
@@ -206,11 +214,13 @@ class Debt {
     startDate: DateTime.parse(m['start_date'] as String),
     dueDate: m['due_date'] == null ? null : DateTime.parse(m['due_date'] as String),
     note: (m['note'] as String?) ?? '',
+    payWeekday: m['pay_weekday'] as int?,
   );
 
   Map<String, Object?> toMap() => {
     'id': id,
     'direction': direction.name,
+    'pay_weekday': payWeekday,
     'person': person,
     'amount': amount,
     'mode': mode.name,

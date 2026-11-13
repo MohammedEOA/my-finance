@@ -42,7 +42,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 10,
+        version: 11,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -55,6 +55,7 @@ class AppDatabase {
           await _createV8Schema(db);
           await _createV9Schema(db);
           await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
+          await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -69,6 +70,7 @@ class AppDatabase {
           if (from < 8) await _createV8Schema(db);
           if (from < 9) await _createV9Schema(db);
           if (from < 10) await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
+          if (from < 11) await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
         },
       ),
     );

@@ -38,7 +38,7 @@ class _ShopTabState extends State<ShopTab> {
     }
     final q = _query.trim();
     final base = _inventory ? s.shopItems : s.shoppingList;
-    final items = q.isEmpty ? base : base.where((i) => i.name.contains(q) || i.subsection.contains(q)).toList();
+    final items = q.isEmpty ? base : base.where((i) => matchesAr(i.name, q) || matchesAr(i.subsection, q)).toList();
     final sections = <String, List<ShopItem>>{};
     for (final i in items) {
       sections.putIfAbsent(i.section.isEmpty ? 'أخرى' : i.section, () => []).add(i);
@@ -301,7 +301,7 @@ class _PickItemSheetState extends State<_PickItemSheet> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final list = s.shopItems.where((i) => _q.isEmpty || i.name.contains(_q)).take(50).toList();
+    final list = s.shopItems.where((i) => _q.isEmpty || matchesAr(i.name, _q)).take(50).toList();
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SizedBox(

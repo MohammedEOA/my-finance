@@ -14,6 +14,7 @@ import 'services/reminders.dart';
 import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
 import 'state/app_state.dart';
+import 'ui/input_fixes.dart';
 import 'ui/lock_gate.dart';
 import 'ui/shell.dart';
 
@@ -90,9 +91,13 @@ class MyFinanceApp extends StatelessWidget {
       // Keeps every screen (and its save buttons) above the phone's navigation bar.
       builder: (context, child) => ColoredBox(
         color: Theme.of(context).colorScheme.surface,
-        child: SafeArea(top: false, child: child!),
+        child: SafeArea(
+          top: false,
+          // The lock sits above every screen, so no page or sheet can show through it.
+          child: InputFixes(child: LockGate(child: child!)),
+        ),
       ),
-      home: const LockGate(child: Shell()),
+      home: const Shell(),
     );
   }
 }

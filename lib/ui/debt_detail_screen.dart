@@ -93,6 +93,12 @@ class DebtDetailScreen extends StatelessWidget {
           ),
           ListTile(leading: const Icon(Icons.rule), title: Text(debtModeLabels[d.mode]!)),
           ListTile(leading: const Icon(Icons.event), title: Text('بدأ في ${formatShortDate(d.startDate)}')),
+          if (d.payWeekday != null && d.mode != DebtMode.scheduled)
+            ListTile(
+              leading: const Icon(Icons.event_repeat),
+              title: Text('يُسدَّد كل ${weekdayNames[d.payWeekday]}'),
+              subtitle: s.nextDue(d) == null ? null : Text('القادم ${formatShortDate(s.nextDue(d)!.$1)}'),
+            ),
           if (d.dueDate != null && d.mode != DebtMode.scheduled)
             ListTile(leading: const Icon(Icons.alarm), title: Text('موعد السداد ${formatShortDate(d.dueDate!)}')),
           if (opening != null)
@@ -164,7 +170,6 @@ class DebtDetailScreen extends StatelessWidget {
                       leading: const Icon(Icons.add_circle_outline),
                       title: Text(formatShortDate(t.date)),
                       subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
-                      onTap: () => showPaymentSheet(context, d, payment: t),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -198,10 +203,16 @@ class DebtDetailScreen extends StatelessWidget {
                       leading: const Icon(Icons.payments_outlined),
                       title: Text(formatShortDate(t.date)),
                       subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
+                      onTap: () => showPaymentSheet(context, d, payment: t),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           AmountText(t.amount),
+                          IconButton(
+                            tooltip: 'تعديل الدفعة',
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => showPaymentSheet(context, d, payment: t),
+                          ),
                           IconButton(
                             tooltip: 'حذف الدفعة',
                             icon: const Icon(Icons.close, size: 18),

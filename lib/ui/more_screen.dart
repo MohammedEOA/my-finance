@@ -13,7 +13,7 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 
-const appVersion = '0.7.0';
+const appVersion = '0.7.1';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});

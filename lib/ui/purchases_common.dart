@@ -259,7 +259,7 @@ class SuggestField extends StatelessWidget {
     final all = options.where((o) => o.isNotEmpty).toSet().toList()..sort();
     return Autocomplete<String>(
       initialValue: controller.value,
-      optionsBuilder: (v) => v.text.isEmpty ? all : all.where((o) => o.contains(v.text)),
+      optionsBuilder: (v) => v.text.isEmpty ? all : all.where((o) => matchesAr(o, v.text)),
       onSelected: (v) => controller.text = v,
       fieldViewBuilder: (context, c, focus, submit) {
         c.addListener(() => controller.text = c.text);

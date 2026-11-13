@@ -102,3 +102,21 @@ const List<int> appColors = [
   0xFFF9A825,
   0xFF37474F,
 ];
+
+final _tashkeel = RegExp('[ً-ْٰـ]');
+
+/// Arabic text folded for searching: ignores diacritics and treats ة/ه,
+/// أ/إ/آ/ا, ى/ي and the hamza forms as the same letter.
+String foldAr(String s) => s
+    .replaceAll(_tashkeel, '')
+    .replaceAll(RegExp('[أإآٱ]'), 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي')
+    .replaceAll('ؤ', 'و')
+    .replaceAll('ئ', 'ي')
+    .replaceAll('ء', '')
+    .toLowerCase()
+    .trim();
+
+/// True when [text] contains [query], ignoring the differences [foldAr] ignores.
+bool matchesAr(String text, String query) => foldAr(text).contains(foldAr(query));

@@ -7,6 +7,7 @@ import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/util/format.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -225,5 +226,43 @@ void main() {
     await s.markBillPaid(bill());
     expect(bill().active, isFalse);
     expect(s.billsDue(days: 400), isEmpty);
+  });
+
+  test('Arabic search ignores ة/ه, alef and hamza forms', () {
+    expect(matchesAr('بقالة الأسبوع', 'بقاله الاسبوع'), isTrue);
+    expect(matchesAr('إيجار', 'ايجار'), isTrue);
+    expect(matchesAr('مستشفى', 'مستشفي'), isTrue);
+    expect(matchesAr('مسؤول', 'مسوول'), isTrue);
+    expect(matchesAr('رسوم', 'فاتورة'), isFalse);
+  });
+
+  test('running debt with a weekly pay day is due on that day and counts in the month outlook', () async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final acc = s.accounts.first.id;
+    await s.saveDebt(
+      Debt(
+        id: 'fr',
+        direction: DebtDirection.iOwe,
+        person: 'عمل حر',
+        amount: 30000,
+        mode: DebtMode.lump,
+        startDate: today,
+        payWeekday: today.weekday,
+      ),
+      const [],
+      accountId: acc,
+    );
+    final d = s.debt('fr')!;
+    expect(s.nextDue(d)!.$1, today);
+    expect(s.nextDue(d)!.$2, 30000);
+    expect(s.monthOutlook().debtsOut, 30000);
+    await s.addPayment(d, 10000, acc, today, '');
+    final pay = s.paymentsOf(d).single;
+    expect(s.remainingOf(d), 20000);
+    // Editing the payment amount.
+    await s.saveTxn(Txn(id: pay.id, kind: pay.kind, amount: 12000, accountId: acc, date: pay.date, debtId: d.id));
+    expect(s.remainingOf(s.debt('fr')!), 18000);
+    expect(s.monthOutlook().debtsOut, 18000);
   });
 }

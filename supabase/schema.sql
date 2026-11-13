@@ -341,3 +341,6 @@ alter table public.wishlist add column if not exists requested_by text not null 
 
 -- Recurring with a set number of times (date of the last one, v0.7.0).
 alter table public.recurring add column if not exists end_date text;
+
+-- Weekly pay day for a running debt (v0.7.1).
+alter table public.debts add column if not exists pay_weekday int;

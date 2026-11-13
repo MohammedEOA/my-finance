@@ -130,8 +130,25 @@ mixin FinanceQueries {
       }
       return null;
     }
+    if (d.payWeekday != null) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      return (DateTime(today.year, today.month, today.day + (d.payWeekday! - today.weekday + 7) % 7), remainingOf(d));
+    }
     if (d.dueDate != null) return (d.dueDate!, remainingOf(d));
     return null;
+  }
+
+  /// What is still due on a debt up to [until] (installments, or the whole
+  /// remaining amount when its due date or pay day falls before then).
+  int dueOnDebtBy(Debt d, DateTime until) {
+    if (isClosed(d)) return 0;
+    if (d.mode == DebtMode.scheduled) {
+      final cov = installmentCoverage(d);
+      return scheduleOf(d).where((i) => !i.dueDate.isAfter(until)).fold(0, (s, i) => s + (i.amount - (cov[i.id] ?? 0)));
+    }
+    final next = nextDue(d);
+    return next != null && !next.$1.isAfter(until) ? next.$2 : 0;
   }
 
   List<Debt> openDebts(DebtDirection dir) => debts.where((d) => d.direction == dir && !isClosed(d)).toList();
@@ -530,7 +547,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// What the rest of this month still holds: recurring payments not yet made
   /// (including arrears), expected recurring income, and the balance after both.
-  ({int dueOut, int dueIn, int balanceAfter}) monthOutlook() {
+  ({int dueOut, int dueIn, int debtsOut, int debtsIn, int balanceAfter}) monthOutlook() {
     final now = DateTime.now();
     final monthEnd = DateTime(now.year, now.month + 1, 0);
     var dueOut = 0, dueIn = 0;
@@ -550,7 +567,22 @@ class AppState extends ChangeNotifier with FinanceQueries {
         dueIn += owed;
       }
     }
-    return (dueOut: dueOut, dueIn: dueIn, balanceAfter: totalBalance - dueOut + dueIn);
+    var debtsOut = 0, debtsIn = 0;
+    for (final d in debts) {
+      final due = dueOnDebtBy(d, monthEnd);
+      if (d.direction == DebtDirection.iOwe) {
+        debtsOut += due;
+      } else {
+        debtsIn += due;
+      }
+    }
+    return (
+      dueOut: dueOut,
+      dueIn: dueIn,
+      debtsOut: debtsOut,
+      debtsIn: debtsIn,
+      balanceAfter: totalBalance - dueOut + dueIn - debtsOut + debtsIn,
+    );
   }
 
   // ---------------- goals ----------------
