@@ -68,3 +68,8 @@ alter table public.recurring add column if not exists end_date text;
 
 -- Weekly pay day for a running debt (v0.7.1).
 alter table public.debts add column if not exists pay_weekday int;
+
+-- Custom order of wishlist categories and items (v0.7.1).
+alter table public.wishlist add column if not exists pos int not null default 0;
+alter table public.wishlist add column if not exists cat_pos int not null default 0;
+alter table public.car_parts add column if not exists pos int not null default 0;

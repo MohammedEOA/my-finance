@@ -183,6 +183,8 @@ class WishItem {
   final bool bought;
   final DateTime? boughtDate;
   final String requestedBy;
+  final int pos; // order inside its category
+  final int catPos; // order of its category
 
   const WishItem({
     this.spaceId = '',
@@ -194,6 +196,8 @@ class WishItem {
     this.bought = false,
     this.boughtDate,
     this.requestedBy = '',
+    this.pos = 0,
+    this.catPos = 0,
   });
 
   factory WishItem.fromMap(Map<String, Object?> m) => WishItem(
@@ -206,11 +210,15 @@ class WishItem {
     bought: _b(m['bought']),
     boughtDate: _d(m['bought_date']),
     requestedBy: (m['requested_by'] as String?) ?? '',
+    pos: (m['pos'] as int?) ?? 0,
+    catPos: (m['cat_pos'] as int?) ?? 0,
   );
 
   Map<String, Object?> toMap() => {
     'id': id,
     'category': category,
+    'pos': pos,
+    'cat_pos': catPos,
     'name': name,
     'detail': detail,
     'price': price,
@@ -229,6 +237,8 @@ class WishItem {
     bought: bought ?? this.bought,
     boughtDate: clearDate ? null : (boughtDate ?? this.boughtDate),
     requestedBy: requestedBy,
+    pos: pos,
+    catPos: catPos,
   );
 }
 
@@ -241,6 +251,7 @@ class CarPart {
   final int? intervalMonths;
   final int? price; // usual cost
   final String note;
+  final int pos; // the owner's order
 
   const CarPart({
     this.spaceId = '',
@@ -250,6 +261,7 @@ class CarPart {
     this.intervalMonths,
     this.price,
     this.note = '',
+    this.pos = 0,
   });
 
   factory CarPart.fromMap(Map<String, Object?> m) => CarPart(
@@ -260,11 +272,13 @@ class CarPart {
     intervalMonths: m['interval_months'] as int?,
     price: m['price'] as int?,
     note: (m['note'] as String?) ?? '',
+    pos: (m['pos'] as int?) ?? 0,
   );
 
   Map<String, Object?> toMap() => {
     'id': id,
     'name': name,
+    'pos': pos,
     'interval_km': intervalKm,
     'interval_months': intervalMonths,
     'price': price,

@@ -42,7 +42,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 11,
+        version: 12,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -56,6 +56,7 @@ class AppDatabase {
           await _createV9Schema(db);
           await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
           await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
+          await _createV12Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -71,6 +72,7 @@ class AppDatabase {
           if (from < 9) await _createV9Schema(db);
           if (from < 10) await db.execute('ALTER TABLE recurring ADD COLUMN end_date TEXT');
           if (from < 11) await db.execute('ALTER TABLE debts ADD COLUMN pay_weekday INTEGER');
+          if (from < 12) await _createV12Schema(db);
         },
       ),
     );
@@ -268,6 +270,13 @@ class AppDatabase {
   static Future<void> _createV9Schema(Database db) async {
     await db.execute("ALTER TABLE shop_items ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''");
     await db.execute("ALTER TABLE wishlist ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''");
+  }
+
+  /// Custom order of wishlist categories and items.
+  static Future<void> _createV12Schema(Database db) async {
+    await db.execute('ALTER TABLE wishlist ADD COLUMN pos INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE wishlist ADD COLUMN cat_pos INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE car_parts ADD COLUMN pos INTEGER NOT NULL DEFAULT 0');
   }
 
   /// Default cash account and categories for a new space.
@@ -538,8 +547,9 @@ class AppDatabase {
       (await _live('shop_items', 'section_pos, section, pos, subsection, name')).map(ShopItem.fromMap).toList();
   Future<List<ShopBrand>> shopBrands() async =>
       (await _live('shop_brands', 'created_at')).map(ShopBrand.fromMap).toList();
-  Future<List<WishItem>> wishlist() async => (await _live('wishlist', 'created_at')).map(WishItem.fromMap).toList();
-  Future<List<CarPart>> carParts() async => (await _live('car_parts', 'created_at')).map(CarPart.fromMap).toList();
+  Future<List<WishItem>> wishlist() async =>
+      (await _live('wishlist', 'cat_pos, category, pos, created_at')).map(WishItem.fromMap).toList();
+  Future<List<CarPart>> carParts() async => (await _live('car_parts', 'pos, created_at')).map(CarPart.fromMap).toList();
   Future<List<CarLog>> carLogs() async =>
       (await _live('car_logs', 'date DESC, created_at DESC')).map(CarLog.fromMap).toList();
 

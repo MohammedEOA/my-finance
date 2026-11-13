@@ -265,4 +265,20 @@ void main() {
     expect(s.remainingOf(s.debt('fr')!), 18000);
     expect(s.monthOutlook().debtsOut, 18000);
   });
+
+  test('wishlist categories and items keep a custom order', () async {
+    await s.importPurchases(seed());
+    final cats = s.wishCategories;
+    final re = [...cats.reversed];
+    await s.reorderWishCategories(re);
+    expect(s.wishCategories, re);
+    final first = re.first;
+    final ids = [for (final w in s.wishlist.where((w) => w.category == first)) w.id].reversed.toList();
+    await s.reorderWishes(ids);
+    expect([for (final w in s.wishlist.where((w) => w.category == first)) w.id], ids);
+    final w = s.wishlist.firstWhere((x) => x.id == ids.first);
+    await s.saveWish(WishItem(id: w.id, category: w.category, name: 'معدّل', price: w.price));
+    expect(s.wishlist.where((x) => x.category == first).first.name, 'معدّل');
+    expect(s.wishCategories, re);
+  });
 }

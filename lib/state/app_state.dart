@@ -676,10 +676,42 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
+  /// Wishlist categories in display order.
+  List<String> get wishCategories {
+    final out = <String>[];
+    for (final w in wishlist) {
+      if (!out.contains(w.category)) out.add(w.category);
+    }
+    return out;
+  }
+
+  Future<void> reorderWishCategories(List<String> ordered) async {
+    await _db.updateRows('wishlist', [
+      for (final w in wishlist) {'id': w.id, 'cat_pos': ordered.indexOf(w.category)},
+    ]);
+    await _afterLocalChange();
+  }
+
+  Future<void> reorderWishes(List<String> ids) async {
+    await _db.updateRows('wishlist', [
+      for (var k = 0; k < ids.length; k++) {'id': ids[k], 'pos': k},
+    ]);
+    await _afterLocalChange();
+  }
+
+  Future<void> deleteWishCategory(String name) async {
+    for (final w in wishlist.where((x) => x.category == name)) {
+      await _db.deleteRow('wishlist', w.id);
+    }
+    await _afterLocalChange();
+  }
+
   /// Renames a wishlist category.
   Future<void> renameWishCategory(String from, String to) async {
+    final target = wishlist.where((x) => x.category == to).firstOrNull;
     await _db.updateRows('wishlist', [
-      for (final w in wishlist.where((x) => x.category == from)) {'id': w.id, 'category': to},
+      for (final w in wishlist.where((x) => x.category == from))
+        {'id': w.id, 'category': to, if (target != null) 'cat_pos': target.catPos},
     ]);
     await _afterLocalChange();
   }
@@ -841,7 +873,37 @@ class AppState extends ChangeNotifier with FinanceQueries {
   // ---------------- purchases: wishlist ----------------
 
   Future<void> saveWish(WishItem w) async {
-    final isNew = !wishlist.any((x) => x.id == w.id);
+    final old = wishlist.where((x) => x.id == w.id).firstOrNull;
+    final isNew = old == null;
+    if (old != null && old.category == w.category) {
+      w = WishItem(
+        id: w.id,
+        category: w.category,
+        name: w.name,
+        detail: w.detail,
+        price: w.price,
+        bought: w.bought,
+        boughtDate: w.boughtDate,
+        requestedBy: w.requestedBy,
+        pos: old.pos,
+        catPos: old.catPos,
+      );
+    } else {
+      // New in this category: goes last, and takes the category's place in the order.
+      final mates = wishlist.where((x) => x.category == w.category && x.id != w.id).toList();
+      w = WishItem(
+        id: w.id,
+        category: w.category,
+        name: w.name,
+        detail: w.detail,
+        price: w.price,
+        bought: w.bought,
+        boughtDate: w.boughtDate,
+        requestedBy: w.requestedBy,
+        pos: mates.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1,
+        catPos: mates.isNotEmpty ? mates.first.catPos : wishlist.fold(0, (m, x) => x.catPos > m ? x.catPos : m) + 1,
+      );
+    }
     await _db.saveRow('wishlist', {...w.toMap(), if (isNew && w.requestedBy.isEmpty) 'requested_by': me}, listSpaceId);
     await _afterLocalChange();
   }
@@ -922,11 +984,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Parts ordered by urgency: overdue, soon, never recorded, then fine.
   List<PartStatus> get partsByUrgency {
-    const order = {PartState.due: 0, PartState.near: 1, PartState.unknown: 2, PartState.ok: 3};
+    const order = {PartState.due: 0, PartState.near: 1, PartState.unknown: 2, PartState.ok: 2};
     return [for (final p in carParts) statusOf(p)]..sort((a, b) {
       final o = order[a.state]!.compareTo(order[b.state]!);
       if (o != 0) return o;
-      return (a.kmLeft ?? 1 << 30).compareTo(b.kmLeft ?? 1 << 30);
+      // Overdue and soon ones by distance left; the rest in the owner's order.
+      if (a.state == PartState.due || a.state == PartState.near) {
+        return (a.kmLeft ?? 1 << 30).compareTo(b.kmLeft ?? 1 << 30);
+      }
+      return a.part.pos.compareTo(b.part.pos);
     });
   }
 
@@ -934,7 +1000,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
       partsByUrgency.where((s) => s.state == PartState.due || s.state == PartState.near).toList();
 
   Future<void> saveCarPart(CarPart p) async {
-    await _db.saveRow('car_parts', p.toMap(), currentSpaceId);
+    final old = carPart(p.id);
+    final pos = old?.pos ?? carParts.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
+    await _db.saveRow('car_parts', {...p.toMap(), 'pos': pos}, currentSpaceId);
+    await _afterLocalChange();
+  }
+
+  Future<void> reorderCarParts(List<String> ids) async {
+    await _db.updateRows('car_parts', [
+      for (var k = 0; k < ids.length; k++) {'id': ids[k], 'pos': k},
+    ]);
     await _afterLocalChange();
   }
 

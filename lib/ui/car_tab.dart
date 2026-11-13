@@ -63,6 +63,11 @@ class CarTab extends StatelessWidget {
             children: [
               Expanded(child: Text('جدول الصيانة', style: theme.textTheme.titleMedium)),
               TextButton.icon(
+                onPressed: () => openCarOrganizer(context),
+                icon: const Icon(Icons.swap_vert),
+                label: const Text('ترتيب وتعديل'),
+              ),
+              TextButton.icon(
                 onPressed: () => editPart(context, null),
                 icon: const Icon(Icons.add),
                 label: const Text('قطعة'),
@@ -223,7 +228,12 @@ class _PartScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final p = s.carPart(partId);
-    if (p == null) return const Scaffold(body: SizedBox());
+    if (p == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('حُذفت هذه القطعة')),
+      );
+    }
     final st = s.statusOf(p);
     final logs = s.carLogs.where((l) => l.partId == p.id).toList();
     return Scaffold(
@@ -348,9 +358,7 @@ class _PartFormState extends State<_PartForm> {
                     tooltip: 'حذف',
                     onPressed: () async {
                       final s = context.read<AppState>();
-                      Navigator.of(context)
-                        ..pop()
-                        ..pop();
+                      Navigator.of(context).pop();
                       await s.deleteCarPart(widget.p!.id);
                     },
                   ),
@@ -559,6 +567,80 @@ class _ServiceFormState extends State<_ServiceForm> {
             FilledButton(onPressed: _save, child: const Text('حفظ')),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ---------------- organizing parts ----------------
+
+void openCarOrganizer(BuildContext context) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _PartsOrderScreen()));
+
+class _PartsOrderScreen extends StatelessWidget {
+  const _PartsOrderScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final parts = s.carParts;
+    return Scaffold(
+      appBar: AppBar(title: const Text('ترتيب قطع الصيانة')),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'add-part',
+        tooltip: 'قطعة جديدة',
+        onPressed: () => editPart(context, null),
+        child: const Icon(Icons.add),
+      ),
+      body: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              'اسحب القطعة من المقبض ⠿ لترتيبها، واضغط عليها لتعديل اسمها ومسافتها. '
+              'المتأخرة والقريبة تبقى في أعلى الجدول دائماً.',
+            ),
+          ),
+          Expanded(
+            child: ReorderableListView(
+              buildDefaultDragHandles: false,
+              padding: const EdgeInsets.only(bottom: 80),
+              onReorderItem: (from, to) {
+                final ids = [for (final p in parts) p.id];
+                ids.insert(to, ids.removeAt(from));
+                s.reorderCarParts(ids);
+              },
+              children: [
+                for (var k = 0; k < parts.length; k++)
+                  ListTile(
+                    key: ValueKey(parts[k].id),
+                    leading: ReorderableDragStartListener(index: k, child: const Icon(Icons.drag_indicator)),
+                    title: Text(parts[k].name),
+                    subtitle: parts[k].intervalKm == null ? null : Text('كل ${formatKm(parts[k].intervalKm!)}'),
+                    onTap: () => editPart(context, parts[k]),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      tooltip: 'حذف',
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (d) => AlertDialog(
+                            title: Text('حذف «${parts[k].name}»؟'),
+                            content: const Text('يبقى سجل صيانتها السابق.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                              FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
+                            ],
+                          ),
+                        );
+                        if (ok == true) await s.deleteCarPart(parts[k].id);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

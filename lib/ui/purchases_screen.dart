@@ -34,12 +34,15 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
       appBar: AppBar(
         title: const Text('المشتريات'),
         actions: [
-          if (_tabs.index == 0)
-            IconButton(
-              tooltip: 'ترتيب الأقسام والأصناف',
-              icon: const Icon(Icons.swap_vert),
-              onPressed: () => openShopOrganizer(context),
-            ),
+          IconButton(
+            tooltip: 'ترتيب وتعديل',
+            icon: const Icon(Icons.swap_vert),
+            onPressed: () => switch (_tabs.index) {
+              0 => openShopOrganizer(context),
+              1 => openWishOrganizer(context),
+              _ => openCarOrganizer(context),
+            },
+          ),
           const SpaceSwitcher(),
         ],
         bottom: TabBar(
