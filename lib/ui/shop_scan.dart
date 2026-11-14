@@ -6,6 +6,7 @@ import '../data/models.dart' show dayString;
 import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'purchases_common.dart';
 import 'shop_tab.dart';
 import 'widgets.dart';
 
@@ -29,10 +30,20 @@ class _ShopScanScreenState extends State<ShopScanScreen> {
   String? _lastCode;
   DateTime _lastAt = DateTime(2000);
   final _done = <String>[];
+  final _controller = barcodeController();
+  final _confirmRead = BarcodeConfirm();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _detect(BarcodeCapture capture) {
-    final code = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
-    if (code == null || _item != null || _unknown != null) return;
+    if (_item != null || _unknown != null) return;
+    final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
+    final code = raw == null ? null : _confirmRead.feed(raw);
+    if (code == null) return;
     // The same code stays in front of the camera after it was handled.
     if (code == _lastCode && DateTime.now().difference(_lastAt) < const Duration(seconds: 3)) return;
     _lastCode = code;
@@ -92,6 +103,7 @@ class _ShopScanScreenState extends State<ShopScanScreen> {
       body: Stack(
         children: [
           MobileScanner(
+            controller: _controller,
             onDetect: _detect,
             errorBuilder: (context, error) => const Center(
               child: Padding(

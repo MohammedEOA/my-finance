@@ -255,6 +255,20 @@ class SyncService extends ChangeNotifier {
     }
   }
 
+  /// Renames a family space for all its members.
+  Future<String?> renameFamily(String id, String name) async {
+    try {
+      await _c.rpc('rename_space', params: {'p_id': id, 'p_name': name.trim()});
+      await _refreshSpaces();
+      await state.load();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.code == 'PGRST202' ? 'شغّل ملف التحديث في Supabase أولاً' : e.message;
+    } catch (e) {
+      return _networkMessage(e);
+    }
+  }
+
   Future<String?> leaveFamily(String id) async {
     try {
       await sync();

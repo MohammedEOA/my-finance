@@ -170,6 +170,53 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
   }
 }
 
+/// Camera set up for product barcodes only (fewer wrong reads).
+MobileScannerController barcodeController() => MobileScannerController(
+  formats: const [
+    BarcodeFormat.ean13,
+    BarcodeFormat.ean8,
+    BarcodeFormat.upcA,
+    BarcodeFormat.upcE,
+    BarcodeFormat.code128,
+  ],
+);
+
+/// True when the last digit of an EAN/UPC barcode matches the others.
+bool barcodeChecksumOk(String code) {
+  if (!RegExp(r'^\d+$').hasMatch(code) || ![8, 12, 13].contains(code.length)) return true;
+  final digits = code.split('').map(int.parse).toList();
+  final check = digits.removeLast();
+  var sum = 0;
+  for (var k = 0; k < digits.length; k++) {
+    // Weights 3,1,3,1… counted from the digit next to the check digit.
+    sum += digits[digits.length - 1 - k] * (k.isEven ? 3 : 1);
+  }
+  return (10 - sum % 10) % 10 == check;
+}
+
+/// Accepts a code only after it was read the same way several times in a row,
+/// so a single blurry, wrong read is ignored.
+class BarcodeConfirm {
+  String? _last;
+  int _count = 0;
+
+  String? feed(String code) {
+    code = code.trim();
+    if (code.isEmpty || !barcodeChecksumOk(code)) {
+      _last = null;
+      _count = 0;
+      return null;
+    }
+    _count = code == _last ? _count + 1 : 1;
+    _last = code;
+    final needed = RegExp(r'^\d{8}$|^\d{12,13}$').hasMatch(code) ? 2 : 3;
+    if (_count < needed) return null;
+    _last = null;
+    _count = 0;
+    return code;
+  }
+}
+
 /// Opens the camera and returns the first barcode read.
 Future<String?> scanBarcode(BuildContext context) =>
     Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScannerPage()));
@@ -183,6 +230,14 @@ class _ScannerPage extends StatefulWidget {
 
 class _ScannerPageState extends State<_ScannerPage> {
   bool _done = false;
+  final _controller = barcodeController();
+  final _confirm = BarcodeConfirm();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -191,8 +246,10 @@ class _ScannerPageState extends State<_ScannerPage> {
       body: Stack(
         children: [
           MobileScanner(
+            controller: _controller,
             onDetect: (capture) {
-              final code = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
+              final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
+              final code = raw == null ? null : _confirm.feed(raw);
               if (code == null || _done) return;
               _done = true;
               Navigator.pop(context, code);

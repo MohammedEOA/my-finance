@@ -593,10 +593,10 @@ class AppDatabase {
   Future<void> saveRow(String table, Map<String, Object?> row, String spaceId) => _upsert(table, row, spaceId);
   Future<void> deleteRow(String table, String id) => _softDelete(table, id);
 
-  /// Moves the shopping lists and wishlist of one space into another.
+  /// Moves the shopping list (products and brands) of one space into another.
   Future<void> moveLists(String from, String to) => db.transaction((tx) async {
     final now = nowIso();
-    for (final t in ['shop_items', 'shop_brands', 'wishlist']) {
+    for (final t in ['shop_items', 'shop_brands']) {
       await tx.update(t, {'space_id': to, 'updated_at': now, 'dirty': 1}, where: 'space_id = ?', whereArgs: [from]);
     }
   });

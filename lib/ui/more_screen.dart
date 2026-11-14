@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/purchases_excel.dart';
+
 import '../services/export.dart';
 import '../services/sync.dart';
 import '../state/app_state.dart';
@@ -13,7 +15,7 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 
-const appVersion = '0.7.3';
+const appVersion = '0.7.4';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -99,7 +101,7 @@ class MoreScreen extends StatelessWidget {
           SwitchListTile(
             secondary: const Icon(Icons.fingerprint),
             title: const Text('قفل التطبيق بالبصمة'),
-            subtitle: const Text('يُطلب عند فتح التطبيق'),
+            subtitle: Text('يُطلب عند فتح التطبيق، أو عند رجوعك بعد غياب أكثر من ${minutesLabel(s.lockMinutes)}'),
             value: s.lockEnabled,
             onChanged: (v) async {
               final messenger = ScaffoldMessenger.of(context);
@@ -113,6 +115,23 @@ class MoreScreen extends StatelessWidget {
               await s.setLock(v);
             },
           ),
+          if (s.lockEnabled)
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('اطلب البصمة بعد غياب'),
+              trailing: DropdownButton<int>(
+                value: s.lockMinutes,
+                underline: const SizedBox(),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('دقيقة')),
+                  DropdownMenuItem(value: 5, child: Text('5 دقائق')),
+                  DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
+                  DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
+                  DropdownMenuItem(value: 60, child: Text('ساعة')),
+                ],
+                onChanged: (v) => s.setLockMinutes(v ?? 5),
+              ),
+            ),
           ListTile(
             leading: const Icon(Icons.cloud_sync_outlined),
             title: const Text('الحساب والمزامنة'),
@@ -149,17 +168,48 @@ Future<void> _run(BuildContext context, Future<void> Function() job) async {
 Future<void> _exportExcel(BuildContext context) async {
   final choice = await showModalBottomSheet<String>(
     context: context,
+    isScrollControlled: true,
     builder: (c) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(title: const Text('كل العمليات'), onTap: () => Navigator.pop(c, 'all')),
-          ListTile(title: const Text('شهر محدد'), onTap: () => Navigator.pop(c, 'month')),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(dense: true, title: Text('العمليات')),
+            ListTile(title: const Text('كل العمليات'), onTap: () => Navigator.pop(c, 'all')),
+            ListTile(title: const Text('شهر محدد'), onTap: () => Navigator.pop(c, 'month')),
+            const Divider(),
+            const ListTile(
+              dense: true,
+              title: Text('منتجات المشتريات'),
+              subtitle: Text(
+                'عدّل الملف في Excel ثم استورده؛ الصفوف تُطابق بالمعرّف أو الاسم، وترتيبها يصبح ترتيب التطبيق',
+              ),
+            ),
+            ListTile(title: const Text('تصدير التسوق (الأصناف والماركات)'), onTap: () => Navigator.pop(c, 'shop')),
+            ListTile(title: const Text('تصدير المقتنيات'), onTap: () => Navigator.pop(c, 'wish')),
+            ListTile(title: const Text('تصدير التسوق والمقتنيات'), onTap: () => Navigator.pop(c, 'both')),
+            ListTile(
+              leading: const Icon(Icons.file_download_outlined),
+              title: const Text('استيراد من ملف Excel'),
+              onTap: () => Navigator.pop(c, 'import'),
+            ),
+          ],
+        ),
       ),
     ),
   );
   if (choice == null || !context.mounted) return;
+  final s = context.read<AppState>();
+  if (choice == 'shop' || choice == 'wish' || choice == 'both') {
+    await _run(context, () => PurchasesExcel(s).share(shop: choice != 'wish', wish: choice != 'shop'));
+    return;
+  }
+  if (choice == 'import') {
+    final messenger = ScaffoldMessenger.of(context);
+    final msg = await PurchasesExcel(s).pickAndImport();
+    messenger.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 6)));
+    return;
+  }
   DateTime? month;
   if (choice == 'month') {
     month = await pickMonth(context);
@@ -217,3 +267,10 @@ Future<DateTime?> pickMonth(BuildContext context) {
     ),
   );
 }
+
+String minutesLabel(int m) => switch (m) {
+  1 => 'دقيقة',
+  60 => 'ساعة',
+  _ when m <= 10 => '$m دقائق',
+  _ => '$m دقيقة',
+};

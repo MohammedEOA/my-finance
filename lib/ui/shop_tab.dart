@@ -329,22 +329,6 @@ class ShopItemTile extends StatelessWidget {
               ),
             ],
           ),
-          if (inventory && item.needed && s.brandsOf(item.id).length > 1)
-            Padding(
-              padding: const EdgeInsets.only(right: 48),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(alignment: AlignmentDirectional.centerStart),
-                      onPressed: () => pickBrandSheet(context, item),
-                      icon: const Icon(Icons.swap_horiz, size: 18),
-                      label: Text(b == null ? 'اختر الماركة' : 'الماركة: ${b.brand}', overflow: TextOverflow.ellipsis),
-                    ),
-                  ),
-                ],
-              ),
-            ),
         ],
       ),
     );

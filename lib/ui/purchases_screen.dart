@@ -57,7 +57,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
     return Scaffold(
       appBar: AppBar(
         title: const Text('المشتريات'),
-        actions: const [ListSpaceSwitcher(), SpaceSwitcher()],
+        actions: [if (_tabs.index == 0) const ListSpaceSwitcher(), const SpaceSwitcher()],
         bottom: TabBar(
           controller: _tabs,
           tabs: [
@@ -86,7 +86,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
             ),
       body: Column(
         children: [
-          if (s.listsToMove > 0 && _tabs.index < 2) const _MoveCard(),
+          if (s.listsToMove > 0 && _tabs.index == 0) const _MoveCard(),
           Expanded(
             child: TabBarView(
               controller: _tabs,

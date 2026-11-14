@@ -42,8 +42,8 @@ class FamilyScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'المساحة العائلية فيها قائمة تسوق ومقتنيات مشتركة يراها ويعدّلها أعضاؤها. '
-            'حساباتك وعملياتك وديونك تبقى في مساحتك الشخصية ولا يراها أحد غيرك. '
+            'المساحة العائلية فيها قائمة تسوق مشتركة يراها ويعدّلها أعضاؤها. '
+            'حساباتك وعملياتك وديونك ومقتنياتك وسيارتك تبقى في مساحتك الشخصية ولا يراها أحد غيرك. '
             'لكل مساحة عائلية قائمة تسوق مستقلة؛ أنشئ مساحة لكل شخص تريد أن يتسوق بقائمته الخاصة، '
             'وتنقّل بين القوائم من أعلى صفحة المشتريات.',
             style: theme.textTheme.bodyMedium,
@@ -61,6 +61,15 @@ class FamilyScreen extends StatelessWidget {
                         const Icon(Icons.family_restroom),
                         const SizedBox(width: 8),
                         Expanded(child: Text(f.name, style: theme.textTheme.titleMedium)),
+                        IconButton(
+                          tooltip: 'تغيير الاسم',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () async {
+                            final name = await _ask(context, 'اسم المساحة', 'الاسم', initial: f.name);
+                            if (name == null || name.isEmpty || name == f.name || !context.mounted) return;
+                            await _run(context, () => context.read<SyncService>().renameFamily(f.id, name));
+                          },
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),

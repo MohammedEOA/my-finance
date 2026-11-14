@@ -21,9 +21,23 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
   late DebtDirection _dir = widget.direction;
   int _month = 0;
 
-  List<DateTime> get _months {
+  /// From this month to a year after the last planned or scheduled payment (at least two years).
+  List<DateTime> _monthsFor(AppState s) {
     final now = DateTime.now();
-    return [for (var k = 0; k < 12; k++) DateTime(now.year, now.month + k)];
+    var last = DateTime(now.year + 2, now.month - 1);
+    for (final d in s.openDebts(_dir)) {
+      for (final k in s.planOf(d).keys) {
+        final p = k.split('-');
+        final m = DateTime(int.parse(p[0]), int.parse(p[1]) + 12);
+        if (m.isAfter(last)) last = m;
+      }
+      if (d.mode == DebtMode.scheduled) {
+        for (final i in s.scheduleOf(d)) {
+          if (i.dueDate.isAfter(last)) last = DateTime(i.dueDate.year, i.dueDate.month);
+        }
+      }
+    }
+    return [for (var m = DateTime(now.year, now.month); !m.isAfter(last); m = DateTime(m.year, m.month + 1)) m];
   }
 
   /// Installments of scheduled debts falling in [m] (still unpaid).
@@ -47,7 +61,8 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final months = _months;
+    final months = _monthsFor(s);
+    if (_month >= months.length) _month = 0;
     final month = months[_month];
     final free = s.openDebts(_dir).where((d) => d.mode != DebtMode.scheduled).toList();
     final scheduled = _scheduledIn(s, month);
@@ -83,7 +98,12 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                       label: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(DateFormat('MMMM', 'ar').format(months[k])),
+                          Text(
+                            DateFormat(
+                              months[k].year == DateTime.now().year ? 'MMMM' : 'MMMM y',
+                              'ar',
+                            ).format(months[k]),
+                          ),
                           Text(
                             formatMoney(_total(s, free, months[k]), withCurrency: false),
                             style: theme.textTheme.bodySmall,
@@ -112,7 +132,11 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Text(
-                'اكتب كم ستسدد لكل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد.',
+                _dir == DebtDirection.iOwe
+                    ? 'اكتب كم ستسدد لكل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
+                          'الديون التي لها تاريخ تظهر تلقائياً في شهرها.'
+                    : 'اكتب كم سيسدد لك كل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
+                          'الديون التي لها تاريخ تظهر تلقائياً في شهرها.',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -147,7 +171,7 @@ class _PlanRowState extends State<_PlanRow> {
   String get _key => FinanceQueries.monthKey(widget.month);
 
   String _initial() {
-    final v = widget.debt.plan[_key];
+    final v = context.read<AppState>().planOf(widget.debt)[_key];
     return v == null ? '' : formatMoney(v, withCurrency: false);
   }
 
@@ -172,7 +196,7 @@ class _PlanRowState extends State<_PlanRow> {
     final v = _value;
     final s = context.read<AppState>();
     final d = s.debt(widget.debt.id) ?? widget.debt;
-    if (v == null || v == (d.plan[_key] ?? 0)) return;
+    if (v == null || v == (s.planOf(d)[_key] ?? 0)) return;
     await s.setDebtPlan(d, _key, v);
   }
 
@@ -186,15 +210,20 @@ class _PlanRowState extends State<_PlanRow> {
     final paid = widget.month.year == now.year && widget.month.month == now.month ? s.paidInMonth(d, widget.month) : 0;
     return ListTile(
       title: Text(d.person),
-      subtitle: Text(
-        [
-          'المتبقي ${formatMoney(s.remainingOf(d))}',
-          if (paid > 0) 'سُدّد هذا الشهر ${formatMoney(paid)}',
-          after > 0
-              ? 'بعد الخطة يبقى ${formatMoney(after)}'
-              : (after < 0 ? 'الخطة أكثر من المتبقي بـ ${formatMoney(-after)}' : 'تكتمل بالخطة ✓'),
-        ].join('\n'),
-        style: after < 0 ? theme.textTheme.bodySmall?.copyWith(color: expenseColor) : theme.textTheme.bodySmall,
+      subtitle: Text.rich(
+        TextSpan(
+          style: theme.textTheme.bodySmall,
+          children: [
+            TextSpan(text: 'المتبقي ${formatMoney(s.remainingOf(d))}\n'),
+            if (paid > 0) TextSpan(text: 'سُدّد هذا الشهر ${formatMoney(paid)}\n'),
+            TextSpan(
+              text: after > 0
+                  ? 'بعد الخطة يبقى ${formatMoney(after)}'
+                  : (after < 0 ? 'الخطة أكثر من المتبقي بـ ${formatMoney(-after)}' : 'تكتمل بالخطة ✓'),
+              style: TextStyle(color: after == 0 ? incomeColor : expenseColor, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
       isThreeLine: true,
       trailing: SizedBox(

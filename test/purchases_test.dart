@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:excel/excel.dart' hide Border;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/data/purchases.dart';
+import 'package:my_finance/services/purchases_excel.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/ui/purchases_common.dart' show barcodeChecksumOk, BarcodeConfirm;
 import 'package:my_finance/util/format.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -441,5 +444,84 @@ void main() {
       const [],
     );
     expect(s.debt('p1')!.plan, d.plan);
+  });
+
+  test('products and wishlist go out to Excel and come back with edits and order', () async {
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'حليب', section: 'طعام', stdQty: 2, qty: 'علبة'));
+    await s.saveShopItem(const ShopItem(id: 'b', name: 'خبز', section: 'طعام'));
+    await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'المراعي', price: 700, preferred: true));
+    await s.saveWish(const WishItem(id: 'w', category: 'البيت', name: 'كنبة', price: 150000));
+    final ex = PurchasesExcel(s);
+    final bytes = ex.build(shop: true, wish: true);
+    // Edit the file like a person would: reorder, rename, add a row and change a price.
+    final x = Excel.decodeBytes(bytes);
+    final sh = x[PurchasesExcel.shopSheet];
+    final rows = sh.rows.map((r) => r.map((c) => c?.value).toList()).toList();
+    final edited = Excel.createExcel();
+    final shop = edited[PurchasesExcel.shopSheet];
+    shop.appendRow(rows[0]);
+    shop.appendRow(rows[2]); // خبز first now
+    shop.appendRow([...rows[1].take(3), TextCellValue('حليب طازج'), ...rows[1].skip(4)]);
+    shop.appendRow([TextCellValue(''), TextCellValue('منظفات'), null, TextCellValue('صابون'), null, IntCellValue(3)]);
+    final br = edited[PurchasesExcel.brandSheet];
+    final brows = x[PurchasesExcel.brandSheet].rows.map((r) => r.map((c) => c?.value).toList()).toList();
+    br.appendRow(brows[0]);
+    br.appendRow([...brows[1].take(6), DoubleCellValue(8.5), ...brows[1].skip(7)]);
+    final msg = await ex.importBytes(edited.encode()!);
+    expect(msg, contains('1 جديد'));
+    expect(s.shopItems.map((i) => i.name).toList(), ['خبز', 'حليب طازج', 'صابون']);
+    expect(s.shopItem('a')!.stdQty, 2);
+    expect(s.shopItems.last.stdQty, 3);
+    final b = s.brandsOf('a').single;
+    expect(b.price, 850);
+    expect(b.prevPrice, 700);
+    expect(b.preferred, isTrue);
+    expect(s.wishlist.single.name, 'كنبة'); // no wishlist sheet in the edited file: untouched
+  });
+
+  test('barcodes: check digit and repeated reads', () {
+    expect(barcodeChecksumOk('8908001158336'), isTrue);
+    expect(barcodeChecksumOk('8908001158335'), isFalse);
+    final c = BarcodeConfirm();
+    expect(c.feed('8908001158336'), isNull);
+    expect(c.feed('8908001158336'), '8908001158336');
+    expect(c.feed('8908001158335'), isNull); // wrong check digit never passes
+    expect(c.feed('8908001158335'), isNull);
+  });
+
+  test('a debt with a due date appears in its month of the plan by itself', () async {
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month + 2, 10);
+    await s.saveDebt(
+      Debt(
+        id: 'dd',
+        direction: DebtDirection.iOwe,
+        person: 'بنك',
+        amount: 50000,
+        mode: DebtMode.lump,
+        startDate: DateTime(now.year, now.month, 1),
+        dueDate: due,
+      ),
+      const [],
+    );
+    final d = s.debt('dd')!;
+    expect(s.plannedLeft(d, DateTime(due.year, due.month)), 50000);
+    expect(s.leftAfterPlan(d), 0);
+    // Changing one month turns it into a plan of its own.
+    await s.setDebtPlan(d, FinanceQueries.monthKey(DateTime(now.year, now.month + 1)), 20000);
+    final p = s.debt('dd')!.plan;
+    expect(p.values.fold<int>(0, (a, v) => a + v), 70000);
+  });
+
+  test('the wishlist moves back to the personal space once on the owner\'s phone', () async {
+    await db.addSpace(const Space(id: 'f-1', name: 'العائلة', kind: 'family'));
+    await db.saveRow('wishlist', const WishItem(id: 'w', category: '', name: 'ساعة').toMap(), 'f-1');
+    await s.saveTxn(
+      Txn(id: 't', kind: TxnKind.expense, amount: 100, accountId: s.accounts.first.id, date: DateTime.now()),
+    );
+    await db.setMeta('wish_personal', null);
+    await s.load();
+    expect(s.wishlist.single.spaceId, s.wishSpaceId);
+    expect(s.wishSpaceId, isNot('f-1'));
   });
 }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
@@ -7,8 +5,9 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 
 /// Covers the app with a lock screen when the fingerprint/PIN lock is on.
-/// It locks at start and again after [idleLimit] without the owner touching the app
-/// (in the foreground or away in another app). Leaving for a moment does not lock.
+/// It asks when the app opens and when the owner comes back after being away
+/// (in another app or with the screen off) for longer than the chosen time.
+/// Using the app, however long, never locks it.
 /// It wraps the whole navigator, so open pages and sheets stay hidden under it
 /// (and stay open after unlocking). While the app is in the background its
 /// content is covered too, so it never shows in the recent-apps view.
@@ -25,36 +24,33 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   bool _locked = true;
   bool _busy = false;
   bool _covered = false;
-  static const idleLimit = Duration(minutes: 5);
-  DateTime _lastActive = DateTime.now();
+  DateTime? _awaySince;
   DateTime? _authEndedAt;
-  Timer? _idle;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
-    _idle = Timer.periodic(const Duration(seconds: 20), (_) => _checkIdle(prompt: false));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _atStart());
   }
 
   @override
   void dispose() {
-    _idle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  bool get _idleTooLong => DateTime.now().difference(_lastActive) > idleLimit;
-
-  /// Locks once the owner has not used the app for [idleLimit].
-  void _checkIdle({required bool prompt}) {
-    if (!mounted || _locked || _busy || !context.read<AppState>().lockEnabled || !_idleTooLong) return;
-    setState(() {
-      _locked = true;
-      _covered = false;
-    });
-    if (prompt) _unlock();
+  /// Android may close the app while it is in the background; when it is
+  /// reopened within the lock time, it does not ask again.
+  Future<void> _atStart() async {
+    final s = context.read<AppState>();
+    if (!s.lockEnabled) return _unlock();
+    final away = await s.lockAwayAt();
+    if (away != null && DateTime.now().difference(away) < s.lockAfter) {
+      if (mounted) setState(() => _locked = false);
+      return;
+    }
+    await _unlock();
   }
 
   /// The fingerprint dialog itself sends the app to the background and back;
@@ -65,13 +61,26 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_authJustEnded) return;
-    final enabled = context.read<AppState>().lockEnabled;
+    final s = context.read<AppState>();
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      if (_awaySince == null && !_locked) {
+        _awaySince = DateTime.now();
+        s.markAway(_awaySince!);
+      }
       // Hide the content from the recent-apps view; it is shown again on return.
-      if (enabled && !_covered) setState(() => _covered = true);
+      if (s.lockEnabled && !_covered) setState(() => _covered = true);
     } else if (state == AppLifecycleState.resumed) {
-      _checkIdle(prompt: true);
-      if (_covered) setState(() => _covered = false);
+      final away = _awaySince;
+      _awaySince = null;
+      if (s.lockEnabled && !_locked && away != null && DateTime.now().difference(away) >= s.lockAfter) {
+        setState(() {
+          _locked = true;
+          _covered = false;
+        });
+        _unlock();
+      } else if (_covered) {
+        setState(() => _covered = false);
+      }
     }
   }
 
@@ -89,7 +98,6 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
         persistAcrossBackgrounding: true,
       );
       if (ok && mounted) {
-        _lastActive = DateTime.now();
         setState(() {
           _locked = false;
           _covered = false;
@@ -113,13 +121,9 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
       fit: StackFit.expand,
       children: [
         // Kept alive underneath, but never painted or touchable while locked.
-        Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: (_) => _lastActive = DateTime.now(),
-          child: Offstage(
-            offstage: show,
-            child: TickerMode(enabled: !show, child: widget.child),
-          ),
+        Offstage(
+          offstage: show,
+          child: TickerMode(enabled: !show, child: widget.child),
         ),
         if (show) _lockScreen(theme),
       ],

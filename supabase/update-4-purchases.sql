@@ -128,3 +128,14 @@ language sql security definer stable set search_path = public as $$
 $$;
 revoke all on function public.set_display_name(text), public.my_people() from public, anon;
 grant execute on function public.set_display_name(text), public.my_people() to authenticated;
+
+-- v0.7.4: any member can rename a family space.
+create or replace function public.rename_space(p_id text, p_name text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_member(p_id) then raise exception 'not a member'; end if;
+  if length(trim(p_name)) = 0 then raise exception 'empty name'; end if;
+  update spaces set name = left(trim(p_name), 40) where id = p_id and kind = 'family';
+end $$;
+revoke all on function public.rename_space(text, text) from public, anon;
+grant execute on function public.rename_space(text, text) to authenticated;
