@@ -63,7 +63,8 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
     if (_authJustEnded) return;
     final s = context.read<AppState>();
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-      if (_awaySince == null && !_locked) {
+      if (!_locked) {
+        // The latest moment it left (a missed "resumed" never leaves an old time behind).
         _awaySince = DateTime.now();
         s.markAway(_awaySince!);
       }

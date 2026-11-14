@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'list_background.dart';
 import 'purchases_common.dart';
 import 'shop_scan.dart';
 import 'widgets.dart';
@@ -47,112 +48,116 @@ class _ShopTabState extends State<ShopTab> {
     final list = s.shoppingList;
     final inCart = list.where((i) => i.inCart).toList();
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: SegmentedButton<int>(
-            segments: [
-              ButtonSegment(
-                value: 0,
-                icon: const Icon(Icons.shopping_cart_outlined),
-                label: Text('قائمة التسوق (${list.length})'),
-              ),
-              const ButtonSegment(value: 1, icon: Icon(Icons.inventory_2_outlined), label: Text('الجرد')),
-            ],
-            selected: {_page},
-            onSelectionChanged: (v) =>
-                _pages.animateToPage(v.first, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  readOnly: true,
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _SearchScreen())),
-                  decoration: const InputDecoration(
-                    hintText: 'بحث عن صنف',
-                    prefixIcon: Icon(Icons.search),
-                    isDense: true,
-                  ),
+    return ListBackground(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SegmentedButton<int>(
+              segments: [
+                ButtonSegment(
+                  value: 0,
+                  icon: const Icon(Icons.shopping_cart_outlined),
+                  label: Text('قائمة التسوق (${list.length})'),
                 ),
-              ),
-              IconButton(
-                tooltip: 'صنف جديد',
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: () => editShopItem(context, null),
-              ),
-              IconButton(
-                tooltip: 'مسح باركود',
-                icon: const Icon(Icons.qr_code_scanner),
-                onPressed: () => _scan(context),
-              ),
-              PopupMenuButton<int>(
-                tooltip: 'المزيد',
-                onSelected: (v) {
-                  if (v == 0) SharePlus.instance.share(ShareParams(text: s.shoppingListText()));
-                  if (v == 1) {
-                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
-                  }
-                },
-                itemBuilder: (_) => [
-                  if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
-                  const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: PageView(
-            controller: _pages,
-            onPageChanged: (p) => setState(() => _page = p),
-            children: [
-              list.isEmpty
-                  ? const EmptyHint(
-                      icon: Icons.check_circle_outline,
-                      text: 'قائمة التسوق فارغة.\nاسحب إلى «الجرد» وعلّم ما تحتاجه.',
-                    )
-                  : _Sections(items: list, inventory: false),
-              _Sections(items: s.shopItems, inventory: true),
-            ],
-          ),
-        ),
-        if (_page == 0 && list.isNotEmpty)
-          Material(
-            elevation: 4,
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('في السلة ${inCart.length} من ${list.length}'),
-                        if (s.estimateOf(inCart.isEmpty ? list : inCart) > 0)
-                          Text(
-                            'تقريباً ${formatMoney(s.estimateOf(inCart.isEmpty ? list : inCart))}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                  FilledButton.icon(
-                    onPressed: inCart.isEmpty ? null : () => _finish(context, inCart),
-                    icon: const Icon(Icons.done_all),
-                    label: const Text('تم الشراء'),
-                  ),
-                ],
-              ),
+                const ButtonSegment(value: 1, icon: Icon(Icons.inventory_2_outlined), label: Text('الجرد')),
+              ],
+              selected: {_page},
+              onSelectionChanged: (v) =>
+                  _pages.animateToPage(v.first, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
             ),
           ),
-      ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    readOnly: true,
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _SearchScreen())),
+                    decoration: const InputDecoration(
+                      hintText: 'بحث عن صنف',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'صنف جديد',
+                  icon: const Icon(Icons.add_circle_outline),
+                  onPressed: () => editShopItem(context, null),
+                ),
+                IconButton(
+                  tooltip: 'مسح باركود',
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: () => _scan(context),
+                ),
+                PopupMenuButton<int>(
+                  tooltip: 'المزيد',
+                  onSelected: (v) {
+                    if (v == 0) SharePlus.instance.share(ShareParams(text: s.shoppingListText()));
+                    if (v == 1) {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
+                    }
+                    if (v == 2) pickListBackground(context);
+                  },
+                  itemBuilder: (_) => [
+                    if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
+                    const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
+                    const PopupMenuItem(value: 2, child: Text('خلفية القائمة')),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: PageView(
+              controller: _pages,
+              onPageChanged: (p) => setState(() => _page = p),
+              children: [
+                list.isEmpty
+                    ? const EmptyHint(
+                        icon: Icons.check_circle_outline,
+                        text: 'قائمة التسوق فارغة.\nاسحب إلى «الجرد» وعلّم ما تحتاجه.',
+                      )
+                    : _Sections(items: list, inventory: false),
+                _Sections(items: s.shopItems, inventory: true),
+              ],
+            ),
+          ),
+          if (_page == 0 && list.isNotEmpty)
+            Material(
+              elevation: 4,
+              color: Theme.of(context).colorScheme.surfaceContainer,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('في السلة ${inCart.length} من ${list.length}'),
+                          if (s.estimateOf(inCart.isEmpty ? list : inCart) > 0)
+                            Text(
+                              'تقريباً ${formatMoney(s.estimateOf(inCart.isEmpty ? list : inCart))}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                        ],
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: inCart.isEmpty ? null : () => _finish(context, inCart),
+                      icon: const Icon(Icons.done_all),
+                      label: const Text('تم الشراء'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

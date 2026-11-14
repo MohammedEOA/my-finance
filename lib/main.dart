@@ -18,6 +18,9 @@ import 'ui/input_fixes.dart';
 import 'ui/lock_gate.dart';
 import 'ui/shell.dart';
 
+/// Keeps the lock's state however the widgets above it change.
+final _lockKey = GlobalKey();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ar');
@@ -94,7 +97,9 @@ class MyFinanceApp extends StatelessWidget {
         child: SafeArea(
           top: false,
           // The lock sits above every screen, so no page or sheet can show through it.
-          child: InputFixes(child: LockGate(child: child!)),
+          child: InputFixes(
+            child: LockGate(key: _lockKey, child: child!),
+          ),
         ),
       ),
       home: const Shell(),

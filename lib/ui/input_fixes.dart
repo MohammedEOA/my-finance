@@ -80,9 +80,11 @@ class _InputFixesState extends State<InputFixes> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
-    if (_editing() != null || mq.viewInsets.bottom == 0) return widget.child;
+    final keep = _editing() != null || mq.viewInsets.bottom == 0;
+    // Always the same widget shape: switching between two shapes rebuilt the
+    // lock below from scratch, which asked for the fingerprint while editing.
     return MediaQuery(
-      data: mq.copyWith(viewInsets: EdgeInsets.zero),
+      data: keep ? mq : mq.copyWith(viewInsets: EdgeInsets.zero),
       child: widget.child,
     );
   }

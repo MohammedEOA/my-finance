@@ -168,14 +168,27 @@ void main() {
     final alerts = <String>[];
     s.onAlert = (t, b, [_]) => alerts.add('$t|$b');
     s.whoAmI = () => 'mohamed';
-    // A family member's request arriving from the cloud.
+    // A family member's requests arriving from the cloud: nothing while she is still adding.
     await db.saveRow(
       'shop_items',
       const ShopItem(id: 'w1', name: 'حليب', needed: true, requestedBy: 'wife').toMap(),
       'f-1',
     );
     await s.load();
+    await db.saveRow(
+      'shop_items',
+      const ShopItem(id: 'w2', name: 'خبز', needed: true, requestedBy: 'wife').toMap(),
+      'f-1',
+    );
+    await s.load();
+    expect(alerts, isEmpty);
+    // Once she stops, one notification for everything.
+    s.requestQuiet = Duration.zero;
+    await s.load();
     expect(alerts.single, contains('wife'));
+    expect(alerts.single, contains('خبز'));
+    await db.saveRow('shop_items', const ShopItem(id: 'w2', name: 'خبز', requestedBy: 'wife').toMap(), 'f-1');
+    await s.load();
     expect(alerts.single, contains('حليب'));
     expect(s.requestsFromOthers.single.id, 'w1');
     await s.load();

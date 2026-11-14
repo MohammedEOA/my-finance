@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../services/reminders.dart';
 import '../services/sync.dart';
 import '../state/app_state.dart';
 import 'account_screen.dart';
@@ -74,6 +75,17 @@ class FamilyScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text('الأعضاء: ${f.members.map(s.nameOf).join('، ')}'),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      icon: const Icon(Icons.shopping_basket_outlined),
+                      label: const Text('انتقل إلى التسوق'),
+                      onPressed: () async {
+                        await s.selectListSpace(f.id);
+                        if (!context.mounted) return;
+                        Navigator.of(context).popUntil((r) => r.isFirst);
+                        Reminders.tapped.value = 'shop'; // opens the shopping tab
+                      },
+                    ),
                     if (f.inviteCode != null) ...[
                       const SizedBox(height: 12),
                       Text('رمز الدعوة', style: theme.textTheme.labelMedium),

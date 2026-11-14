@@ -313,6 +313,30 @@ class AppState extends ChangeNotifier with FinanceQueries {
     notifyListeners();
   }
 
+  /// Background of each shopping list on this phone only (style number, or a picture).
+  final Map<String, int> _bgStyle = {};
+  final Map<String, String> _bgImage = {};
+
+  /// By default each family list gets a different background (the first one plain).
+  int listBgStyle(String spaceId) => _bgStyle[spaceId] ?? listSpaces.indexWhere((x) => x.id == spaceId).clamp(0, 99);
+  String? listBgImage(String spaceId) => _bgImage[spaceId];
+
+  Future<void> setListBg(String spaceId, {int? style, String? image, bool clearImage = false}) async {
+    if (style != null) {
+      _bgStyle[spaceId] = style;
+      await _db.setMeta('bg_style_$spaceId', '$style');
+    }
+    if (image != null || clearImage) {
+      if (image == null) {
+        _bgImage.remove(spaceId);
+      } else {
+        _bgImage[spaceId] = image;
+      }
+      await _db.setMeta('bg_img_$spaceId', image);
+    }
+    notifyListeners();
+  }
+
   /// The family space whose shopping list is shown (each family space has its own lists).
   String? _listChoice;
 
@@ -372,6 +396,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
     // A phone that already has money data is the owner's: never ask it.
     modeChosen = mode != null || _allTxns.isNotEmpty || _allDebts.isNotEmpty;
     _listChoice = await _db.getMeta('list_space');
+    for (final sp in spaces) {
+      final st = int.tryParse(await _db.getMeta('bg_style_${sp.id}') ?? '');
+      if (st != null) _bgStyle[sp.id] = st;
+      final img = await _db.getMeta('bg_img_${sp.id}');
+      if (img != null) _bgImage[sp.id] = img;
+    }
     try {
       final raw = await _db.getMeta('people');
       people = raw == null ? {} : (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, '$v'));
@@ -464,30 +494,52 @@ class AppState extends ChangeNotifier with FinanceQueries {
       shoppingList.where((i) => i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
 
   /// Notifies once about each new request from a family member.
+  /// Requests are announced once the family member has stopped adding for this long,
+  /// so a whole list arrives as one notification.
+  Duration requestQuiet = const Duration(minutes: 3);
+  Timer? _requestTimer;
+
   Future<void> _notifyRequests() async {
-    final ids = {for (final i in requestsFromOthers) i.id};
+    // Every family list, not only the one on screen.
+    final all = _allShop.where((i) => i.needed && i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
+    final ids = {for (final i in all) i.id};
     final raw = await _db.getMeta('seen_requests');
-    final seen = raw?.split(",").toSet();
-    if (seen != null) {
-      final fresh = requestsFromOthers.where((i) => !seen.contains(i.id)).toList();
-      final wishes = wishlist
-          .where((w) => !w.bought && w.requestedBy.isNotEmpty && w.requestedBy != me && !seen.contains(w.id))
-          .toList();
-      if (fresh.isNotEmpty || wishes.isNotEmpty) {
-        final who = {
-          ...fresh.map((i) => nameOf(i.requestedBy)),
-          ...wishes.map((w) => nameOf(w.requestedBy)),
-        }.join('، ');
-        final names = [...fresh.map((i) => i.name), ...wishes.map((w) => w.name)];
-        onAlert?.call(
-          'طلب $who مشتريات',
-          names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
-          'shop',
-        );
+    if (raw == null) {
+      await _db.setMeta('seen_requests', ids.join(','));
+      return;
+    }
+    final seen = raw.split(',').toSet();
+    final fresh = all.where((i) => !seen.contains(i.id)).toList();
+    final pending = {...?(await _db.getMeta('pending_requests'))?.split(',').where((x) => x.isNotEmpty)};
+    var lastNew = DateTime.tryParse(await _db.getMeta('pending_since') ?? '');
+    final now = DateTime.now();
+    if (fresh.any((i) => !pending.contains(i.id))) {
+      lastNew = now;
+      await _db.setMeta('pending_since', now.toIso8601String());
+    }
+    pending
+      ..clear()
+      ..addAll(fresh.map((i) => i.id));
+    final waited = lastNew == null ? requestQuiet : now.difference(lastNew);
+    if (pending.isNotEmpty && waited >= requestQuiet) {
+      final items = fresh;
+      final who = {for (final i in items) nameOf(i.requestedBy)}.join('، ');
+      final names = [for (final i in items) i.name];
+      onAlert?.call(
+        'طلب $who ${names.length} صنف',
+        names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
+        'shop',
+      );
+      pending.clear();
+      await _db.setMeta('seen_requests', ids.join(','));
+    } else {
+      await _db.setMeta('seen_requests', seen.where(ids.contains).join(','));
+      if (pending.isNotEmpty) {
+        _requestTimer?.cancel();
+        _requestTimer = Timer(requestQuiet - waited + const Duration(seconds: 5), _notifyRequests);
       }
     }
-    ids.addAll(wishlist.where((w) => !w.bought && w.requestedBy.isNotEmpty).map((w) => w.id));
-    await _db.setMeta('seen_requests', ids.join(','));
+    await _db.setMeta('pending_requests', pending.join(','));
   }
 
   SpaceView viewOf(String spaceId) => SpaceView(

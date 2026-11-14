@@ -15,7 +15,7 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 
-const appVersion = '0.7.4';
+const appVersion = '0.7.5';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -77,8 +77,8 @@ class MoreScreen extends StatelessWidget {
           const Divider(),
           ListTile(
             leading: const Icon(Icons.table_chart_outlined),
-            title: const Text('تصدير إلى Excel'),
-            subtitle: const Text('كل العمليات أو شهر محدد'),
+            title: const Text('استيراد وتصدير Excel'),
+            subtitle: const Text('العمليات، ومنتجات التسوق والمقتنيات (تصدير واستيراد)'),
             onTap: () => _exportExcel(context),
           ),
           ListTile(
