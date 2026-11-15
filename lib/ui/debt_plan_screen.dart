@@ -21,6 +21,17 @@ class DebtPlanScreen extends StatefulWidget {
 class _DebtPlanScreenState extends State<DebtPlanScreen> {
   late DebtDirection _dir = widget.direction;
   int _month = 0;
+  final _chipKeys = <int, GlobalKey>{};
+
+  void _go(int k, int count) {
+    if (k < 0 || k >= count) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _month = k);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _chipKeys[k]?.currentContext;
+      if (c != null) Scrollable.ensureVisible(c, alignment: 0.5, duration: const Duration(milliseconds: 250));
+    });
+  }
 
   /// From this month to a year after the last planned or scheduled payment (at least two years).
   List<DateTime> _monthsFor(AppState s) {
@@ -94,8 +105,9 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ChoiceChip(
+                      key: _chipKeys.putIfAbsent(k, GlobalKey.new),
                       selected: k == _month,
-                      onSelected: (_) => setState(() => _month = k),
+                      onSelected: (_) => _go(k, months.length),
                       label: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -117,52 +129,61 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 48),
-              children: [
-                Card(
-                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: ListTile(
-                    title: Text('مجموع ${formatMonth(month)}'),
-                    subtitle: isNow ? const Text('بعد خصم ما سُدّد هذا الشهر') : null,
-                    trailing: Text(
-                      formatMoney(_total(s, free, month)),
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            // Swipe sideways to move between months (right = next, as in Arabic).
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (e) {
+                final v = e.primaryVelocity ?? 0;
+                if (v.abs() < 300) return;
+                _go(_month + (v > 0 ? 1 : -1), months.length);
+              },
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 48),
+                children: [
+                  Card(
+                    margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: ListTile(
+                      title: Text('مجموع ${formatMonth(month)}'),
+                      subtitle: isNow ? const Text('بعد خصم ما سُدّد هذا الشهر') : null,
+                      trailing: Text(
+                        formatMoney(_total(s, free, month)),
+                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
-                ),
-                if (free.isEmpty && scheduled.isEmpty)
-                  const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد ديون مفتوحة.')),
-                if (free.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                    child: Text(
-                      _dir == DebtDirection.iOwe
-                          ? 'اكتب كم ستسدد لكل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
-                                'الديون التي لها تاريخ تظهر تلقائياً في شهرها.'
-                          : 'اكتب كم سيسدد لك كل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
-                                'الديون التي لها تاريخ تظهر تلقائياً في شهرها.',
-                      style: theme.textTheme.bodySmall,
+                  if (free.isEmpty && scheduled.isEmpty)
+                    const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد ديون مفتوحة.')),
+                  if (free.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      child: Text(
+                        _dir == DebtDirection.iOwe
+                            ? 'اكتب كم ستسدد لكل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
+                                  'الديون التي لها تاريخ تظهر تلقائياً في شهرها.'
+                            : 'اكتب كم سيسدد لك كل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
+                                  'الديون التي لها تاريخ تظهر تلقائياً في شهرها.',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
-                  ),
-                for (final d in free)
-                  _PlanRow(key: ValueKey('${d.id}-${FinanceQueries.monthKey(month)}'), debt: d, month: month),
-                if (scheduled.isNotEmpty) ...[
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Text('أقساط مجدولة في هذا الشهر', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                  for (final x in scheduled)
-                    ListTile(
-                      dense: true,
-                      title: Text(x.$1.person),
-                      trailing: AmountText(x.$2),
-                      onTap: () =>
-                          Navigator.of(context)
-                              .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: x.$1.id))),
+                  for (final d in free)
+                    _PlanRow(key: ValueKey('${d.id}-${FinanceQueries.monthKey(month)}'), debt: d, month: month),
+                  if (scheduled.isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text('أقساط مجدولة في هذا الشهر', style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
+                    for (final x in scheduled)
+                      ListTile(
+                        dense: true,
+                        title: Text(x.$1.person),
+                        trailing: AmountText(x.$2),
+                        onTap: () =>
+                            Navigator.of(context)
+                                .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: x.$1.id))),
+                      ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],
@@ -261,7 +282,7 @@ class _PlanRowState extends State<_PlanRow> {
 
   String _textFor(AppState s, Debt d) {
     final v = s.planOf(d)[_key];
-    return v == null ? '' : formatMoney(v, withCurrency: false);
+    return v == null ? '' : (v == 0 ? '0' : formatMoney(v, withCurrency: false));
   }
 
   @override
@@ -279,7 +300,12 @@ class _PlanRowState extends State<_PlanRow> {
     super.dispose();
   }
 
-  int? get _value => _c.text.trim().isEmpty ? 0 : parseMoney(_c.text);
+  int? get _value {
+    final t = _c.text.trim();
+    // Empty or a typed 0 (any digits) clears that month.
+    if (t.isEmpty || RegExp(r'^[0٠.,٫]+$').hasMatch(t)) return 0;
+    return parseMoney(t);
+  }
 
   Future<void> _save() async {
     final v = _value;

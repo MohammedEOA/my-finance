@@ -84,7 +84,19 @@ class TxnTile extends StatelessWidget {
       leading: leading,
       title: Text(title),
       subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: AmountText(txn.amount, kind: txn.kind),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          AmountText(txn.amount, kind: txn.kind),
+          if (s.balanceAfter(txn) case final bal?)
+            Text(
+              formatMoney(bal),
+              textDirection: TextDirection.rtl,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+            ),
+        ],
+      ),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => debt != null ? DebtDetailScreen(debtId: debt.id) : AddTxnScreen(existing: txn),

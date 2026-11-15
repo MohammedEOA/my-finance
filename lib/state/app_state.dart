@@ -422,6 +422,38 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await onChanged?.call(this);
   }
 
+  List<Txn>? _balFor;
+  Map<String, int> _balAfter = {};
+
+  /// Balance of the transaction's account right after it (like a bank statement).
+  /// Transactions of the same day keep the order they were entered in.
+  int? balanceAfter(Txn t) {
+    if (!identical(_balFor, txns)) {
+      _balFor = txns;
+      final running = {for (final a in accounts) a.id: a.openingBalance};
+      final out = <String, int>{};
+      for (final x in txns.reversed) {
+        void add(String? id, int v) {
+          if (id != null && running.containsKey(id)) running[id] = running[id]! + v;
+        }
+
+        switch (x.kind) {
+          case TxnKind.income || TxnKind.debtIn:
+            add(x.accountId, x.amount);
+          case TxnKind.expense || TxnKind.debtOut:
+            add(x.accountId, -x.amount);
+          case TxnKind.transfer:
+            add(x.accountId, -x.amount);
+            add(x.toAccountId, x.amount);
+        }
+        final v = running[x.accountId];
+        if (v != null) out[x.id] = v;
+      }
+      _balAfter = out;
+    }
+    return _balAfter[t.id];
+  }
+
   void _filter() {
     final v = viewOf(currentSpaceId);
     accounts = v.accounts;
@@ -1537,14 +1569,24 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Records income of which only [mine] is the owner's; the rest becomes a
   /// debt owed to a person named after the category (e.g. "العمل الحر").
-  Future<void> saveSharedIncome(Txn income, int othersPart) async {
-    final mine = income.amount - othersPart;
-    if (mine > 0) {
+  ///
+  /// A second party ([secondPart]) is paid out in the same operation: the
+  /// income keeps that part, and it leaves again as an expense in
+  /// [secondCategoryId] from [secondAccountId] (e.g. cash).
+  Future<void> saveSharedIncome(
+    Txn income,
+    int othersPart, {
+    int secondPart = 0,
+    String? secondCategoryId,
+    String? secondAccountId,
+  }) async {
+    final kept = income.amount - othersPart; // mine + the second party's part
+    if (kept > 0) {
       await saveTxn(
         Txn(
           id: income.id,
           kind: income.kind,
-          amount: mine,
+          amount: kept,
           accountId: income.accountId,
           categoryId: income.categoryId,
           date: income.date,
@@ -1553,6 +1595,21 @@ class AppState extends ChangeNotifier with FinanceQueries {
         ),
       );
     }
+    if (secondPart > 0 && secondCategoryId != null) {
+      final from = category(income.categoryId)?.name ?? '';
+      await saveTxn(
+        Txn(
+          id: newId(),
+          kind: TxnKind.expense,
+          amount: secondPart,
+          accountId: secondAccountId ?? income.accountId,
+          categoryId: secondCategoryId,
+          date: income.date,
+          note: income.note.isNotEmpty ? income.note : (from.isEmpty ? 'من دخل مشترك' : 'من دخل «$from»'),
+        ),
+      );
+    }
+    if (othersPart <= 0) return;
     final who = category(income.categoryId)?.name ?? 'دخل مشترك';
     final existing = debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who).toList()
       ..sort((a, b) => b.startDate.compareTo(a.startDate));
@@ -1659,18 +1716,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Sets the planned payment of a debt for one month (0 removes it).
   Future<void> setDebtPlan(Debt d, String month, int amount) async {
     final plan = {...planOf(debt(d.id) ?? d)};
-    if (amount > 0) {
-      plan[month] = amount;
-    } else {
-      plan.remove(month);
-    }
+    // A 0 is kept, so a debt with a due date can be moved out of its month.
+    plan[month] = amount < 0 ? 0 : amount;
     await replaceDebtPlan(d, plan);
   }
 
   Future<void> replaceDebtPlan(Debt d, Map<String, int> plan) async {
     final clean = {
       for (final e in plan.entries)
-        if (e.value > 0) e.key: e.value,
+        if (e.value >= 0) e.key: e.value,
     };
     await _db.updateRows('debts', [
       {'id': d.id, 'plan': clean.isEmpty ? null : jsonEncode(clean)},

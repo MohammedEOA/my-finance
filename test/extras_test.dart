@@ -278,4 +278,74 @@ void main() {
     expect(s.debts.single.amount, 40000);
     expect(s.balanceOf(cash), 140000);
   });
+
+  test('income for two parties: the second is paid out from another account', () async {
+    final cat = s.categoriesOf(TxnKind.income).first;
+    final exp = s.categoriesOf(TxnKind.expense).first;
+    final bank = s.accounts.first.id;
+    await s.saveAccount(
+      Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 50000, color: 0xFF000000),
+    );
+    await s.saveSharedIncome(
+      Txn(id: 'i1', kind: TxnKind.income, amount: 100000, accountId: bank, categoryId: cat.id, date: DateTime.now()),
+      30000,
+      secondPart: 20000,
+      secondCategoryId: exp.id,
+      secondAccountId: 'cash2',
+    );
+    expect(s.sumOf(s.txns, TxnKind.income), 70000);
+    expect(s.sumOf(s.txns, TxnKind.expense), 20000);
+    expect(s.txns.firstWhere((x) => x.kind == TxnKind.expense).categoryId, exp.id);
+    expect(s.balanceOf(bank), 100000, reason: 'the whole income arrived in the bank');
+    expect(s.balanceOf('cash2'), 30000);
+    expect(s.remainingOf(s.debts.single), 30000);
+  });
+
+  test('two parties with nothing for the first records no debt', () async {
+    final cat = s.categoriesOf(TxnKind.income).first;
+    final exp = s.categoriesOf(TxnKind.expense).first;
+    final bank = s.accounts.first.id;
+    await s.saveSharedIncome(
+      Txn(id: 'i1', kind: TxnKind.income, amount: 100000, accountId: bank, categoryId: cat.id, date: DateTime.now()),
+      0,
+      secondPart: 25000,
+      secondCategoryId: exp.id,
+    );
+    expect(s.debts, isEmpty);
+    expect(s.balanceOf(bank), 75000);
+  });
+
+  test('balance after each transaction runs like a bank statement', () async {
+    final a = s.accounts.first;
+    final start = a.openingBalance;
+    final inc = s.categoriesOf(TxnKind.income).first.id;
+    final exp = s.categoriesOf(TxnKind.expense).first.id;
+    final d = DateTime.now();
+    await s.saveTxn(
+      Txn(
+        id: 't1',
+        kind: TxnKind.income,
+        amount: 10000,
+        accountId: a.id,
+        categoryId: inc,
+        date: d.subtract(const Duration(days: 2)),
+      ),
+    );
+    await s.saveTxn(
+      Txn(
+        id: 't2',
+        kind: TxnKind.expense,
+        amount: 3000,
+        accountId: a.id,
+        categoryId: exp,
+        date: d.subtract(const Duration(days: 1)),
+      ),
+    );
+    await s.saveTxn(Txn(id: 't3', kind: TxnKind.expense, amount: 500, accountId: a.id, categoryId: exp, date: d));
+    int after(String id) => s.balanceAfter(s.txns.firstWhere((x) => x.id == id))!;
+    expect(after('t1'), start + 10000);
+    expect(after('t2'), start + 7000);
+    expect(after('t3'), start + 6500);
+    expect(after('t3'), s.balanceOf(a.id));
+  });
 }

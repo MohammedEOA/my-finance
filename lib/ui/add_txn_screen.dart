@@ -27,8 +27,13 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   String? _error;
   late final String _id = widget.existing?.id ?? newId();
   late String? _receipt = widget.existing?.receipt;
-  bool _shared = false; // part of this income belongs to someone else
+
+  /// How many other parties share this income: 0 (all mine), 1 or 2.
+  int _parties = 0;
   final _othersPart = TextEditingController();
+  final _secondPart = TextEditingController();
+  String? _secondCat; // expense category of the second party
+  String? _secondAccount; // account the second party is paid from
 
   @override
   void initState() {
@@ -48,13 +53,14 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_shared|${_othersPart.text}';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|$_secondCat|$_secondAccount';
   // A new entry counts as changed only once something was typed (switching
   // between expense/income/transfer alone is not an edit).
   bool get _dirty => widget.existing == null
       ? _amount.text.trim().isNotEmpty ||
             _note.text.trim().isNotEmpty ||
             _othersPart.text.trim().isNotEmpty ||
+            _secondPart.text.trim().isNotEmpty ||
             _receipt != null
       : _snapshot != _initial;
 
@@ -63,6 +69,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     _amount.dispose();
     _note.dispose();
     _othersPart.dispose();
+    _secondPart.dispose();
     super.dispose();
   }
 
@@ -79,9 +86,26 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     } else if (_kind != TxnKind.transfer && _categoryId == null) {
       error = 'اختر التصنيف';
     }
-    final others = _sharing ? parseMoney(_othersPart.text) : null;
-    if (error == null && _sharing && (others == null || others > amount!)) {
-      error = 'اكتب المبلغ الذي لغيرك (لا يزيد عن المبلغ كله)';
+    final others = !_sharing
+        ? null
+        : _parties == 2
+        ? _moneyOrZero(_othersPart)
+        : parseMoney(_othersPart.text);
+    final second = _sharing && _parties == 2 ? _moneyOrZero(_secondPart) : 0;
+    if (error == null && _sharing) {
+      if (_parties == 1 && (others == null || others > amount!)) {
+        error = 'اكتب المبلغ الذي لغيرك (لا يزيد عن المبلغ كله)';
+      } else if (_parties == 2) {
+        if (others == null || second == null || second <= 0) {
+          error = 'اكتب مبلغ الجهة الثانية';
+        } else if (_secondCat == null) {
+          error = 'اختر تصنيف الجهة الثانية';
+        } else if (_secondAccount == null) {
+          error = 'اختر الحساب الذي صُرف منه للجهة الثانية';
+        } else if (others + second > amount!) {
+          error = 'مجموع ما لغيرك أكبر من المبلغ كله';
+        }
+      }
     }
     if (error != null) {
       setState(() => _error = error);
@@ -99,7 +123,13 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       receipt: _receipt,
     );
     if (others != null) {
-      await s.saveSharedIncome(txn, others);
+      await s.saveSharedIncome(
+        txn,
+        others,
+        secondPart: second ?? 0,
+        secondCategoryId: _parties == 2 ? _secondCat : null,
+        secondAccountId: _parties == 2 ? _secondAccount : null,
+      );
     } else {
       await s.saveTxn(txn);
     }
@@ -123,7 +153,14 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   }
 
   /// Only for new income: editing keeps the two records separate.
-  bool get _sharing => _shared && _kind == TxnKind.income && widget.existing == null;
+  bool get _sharing => _parties > 0 && _kind == TxnKind.income && widget.existing == null;
+
+  /// Empty or zero counts as 0; anything else must be a valid amount.
+  static int? _moneyOrZero(TextEditingController c) {
+    final t = c.text.trim();
+    if (t.isEmpty || RegExp(r'^[0٠.,٫]+$').hasMatch(t)) return 0;
+    return parseMoney(t);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -228,27 +265,84 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             ],
             if (_kind == TxnKind.income && widget.existing == null) ...[
               const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('جزء من المبلغ ليس لي'),
-                subtitle: Text('الجزء الذي لغيرك يُسجَّل ديناً عليك باسم «$catName»'),
-                value: _shared,
-                onChanged: (v) => setState(() => _shared = v),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilterChip(
+                    avatar: const Icon(Icons.person_outline, size: 18),
+                    label: const Text('جزء لجهة أخرى'),
+                    selected: _parties == 1,
+                    onSelected: (v) => setState(() => _parties = v ? 1 : 0),
+                  ),
+                  FilterChip(
+                    avatar: const Icon(Icons.people_outline, size: 18),
+                    label: const Text('جزء لجهتين'),
+                    selected: _parties == 2,
+                    onSelected: (v) => setState(() => _parties = v ? 2 : 0),
+                  ),
+                ],
               ),
-              if (_shared) ...[
+              if (_parties > 0) ...[
+                const SizedBox(height: 8),
                 TextField(
                   controller: _othersPart,
                   onTap: () => cursorToEnd(_othersPart),
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'المبلغ الذي لغيري', suffixText: 'ر.س'),
+                  decoration: InputDecoration(
+                    labelText: _parties == 1 ? 'المبلغ الذي لغيري' : 'الجهة الأولى: «$catName»',
+                    helperText: 'يُسجَّل ديناً عليك باسم «$catName»',
+                    suffixText: 'ر.س',
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
-                if (amountNow != null && parseMoney(_othersPart.text) != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('حصتي: ${formatMoney(amountNow - parseMoney(_othersPart.text)!)}'),
-                  ),
               ],
+              if (_parties == 2) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _secondPart,
+                  onTap: () => cursorToEnd(_secondPart),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'الجهة الثانية',
+                    helperText: 'تُصرف لها في نفس العملية كمصروف',
+                    suffixText: 'ر.س',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _secondCat,
+                  decoration: const InputDecoration(labelText: 'تصنيف الجهة الثانية (مصروف)'),
+                  items: [
+                    for (final c in s.categoriesOf(TxnKind.expense)) DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  ],
+                  onChanged: (v) => setState(() => _secondCat = v),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _secondAccount,
+                  decoration: const InputDecoration(labelText: 'صُرف لها من حساب'),
+                  items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                  onChanged: (v) => setState(() => _secondAccount = v),
+                ),
+              ],
+              if (_parties > 0 && amountNow != null)
+                Builder(
+                  builder: (context) {
+                    final a = _parties == 2 ? _moneyOrZero(_othersPart) : parseMoney(_othersPart.text);
+                    final b = _parties == 2 ? _moneyOrZero(_secondPart) : 0;
+                    if (a == null || b == null) return const SizedBox();
+                    final mine = amountNow - a - b;
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'حصتي: ${formatMoney(mine)}',
+                        style: TextStyle(color: mine < 0 ? Theme.of(context).colorScheme.error : null),
+                      ),
+                    );
+                  },
+                ),
             ],
             const SizedBox(height: 16),
             ListTile(

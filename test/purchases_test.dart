@@ -457,6 +457,10 @@ void main() {
       const [],
     );
     expect(s.debt('p1')!.plan, d.plan);
+    // Zero is a real choice: nothing this month, not "no plan".
+    final next = FinanceQueries.monthKey(DateTime(now.year, now.month + 1));
+    await s.setDebtPlan(s.debt('p1')!, next, 0);
+    expect(s.debt('p1')!.plan[next], 0);
   });
 
   test('products and wishlist go out to Excel and come back with edits and order', () async {
