@@ -12,6 +12,7 @@ import '../services/reminders.dart';
 import '../services/sync.dart';
 import '../services/updater.dart';
 import '../state/app_state.dart';
+import '../state/prefs.dart';
 
 import 'add_txn_screen.dart';
 import 'budgets_screen.dart';
@@ -19,7 +20,9 @@ import 'debts_screen.dart';
 import 'home_screen.dart';
 import 'more_screen.dart';
 import 'purchases_screen.dart';
+import 'reports_screen.dart';
 import 'freelance_screen.dart';
+import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
@@ -46,7 +49,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fromNotification();
       _checkUpdate();
+      _newVersion();
     });
+  }
+
+  /// After an update, says once what changed.
+  Future<void> _newVersion() async {
+    final s = context.read<AppState>();
+    final seen = await s.db.getMeta('seen_version');
+    if (seen == appVersion) return;
+    await s.db.setMeta('seen_version', appVersion);
+    // A fresh install has nothing to compare with.
+    if (!mounted || (seen == null && s.txns.isEmpty)) return;
+    await showWhatsNew(context);
   }
 
   /// Tells the owner once about each new version (checked every few hours).
@@ -71,11 +86,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     switch (p) {
       case 'shop':
         purchasesTab.value = 0;
-        setState(() => _index = 3);
+        _go(NavTab.purchases);
       case 'debt':
-        setState(() => _index = 2);
+        _go(NavTab.debts);
       case 'bill':
-        setState(() => _index = 1);
+        _go(NavTab.txns);
+      case 'reports':
+        _go(NavTab.reports);
+      case 'zakat':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ZakatScreen()));
       case 'budget':
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BudgetsScreen()));
       case 'update':
@@ -83,11 +102,35 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
+  static Widget _screen(NavTab t) => switch (t) {
+    NavTab.txns => const TxnsScreen(),
+    NavTab.debts => const DebtsScreen(),
+    NavTab.purchases => const PurchasesScreen(),
+    NavTab.freelance => const FreelanceScreen(),
+    NavTab.reports => const ReportsScreen(),
+  };
+
+  /// Shows [t]: its tab when it is in the bottom bar, otherwise as a page.
+  void _go(NavTab t) {
+    final at = context.read<AppState>().navTabs.indexOf(t);
+    if (at >= 0) {
+      setState(() => _index = at + 1);
+    } else {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => _screen(t)));
+    }
+  }
+
   StreamSubscription<Uri?>? _widgetClicks;
 
   /// Quick-add buttons on the home-screen widget open the add screen.
   void _fromWidget(Uri? uri) {
-    if (uri == null || uri.host != 'add' || !mounted) return;
+    if (uri == null || !mounted) return;
+    if (uri.host == 'shop') {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      purchasesTab.value = 0;
+      return _go(NavTab.purchases);
+    }
+    if (uri.host != 'add') return;
     final kind = uri.queryParameters['kind'] == 'income' ? TxnKind.income : TxnKind.expense;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(initialKind: kind)));
   }
@@ -113,17 +156,35 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
-  static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), PurchasesScreen(), FreelanceScreen(), MoreScreen()];
+  static const _icons = {
+    NavTab.txns: (Icons.list_alt_outlined, Icons.list_alt),
+    NavTab.debts: (Icons.handshake_outlined, Icons.handshake),
+    NavTab.purchases: (Icons.shopping_basket_outlined, Icons.shopping_basket),
+    NavTab.freelance: (Icons.laptop_outlined, Icons.laptop),
+    NavTab.reports: (Icons.bar_chart_outlined, Icons.bar_chart),
+  };
 
   @override
   Widget build(BuildContext context) {
     final mode = context.select<AppState, (bool, bool, bool)>((s) => (s.loaded, s.modeChosen, s.simpleMode));
     if (mode.$1 && !mode.$2) return const WelcomeChoice();
     if (mode.$3) return PurchasesScreen.simple();
+    final tabs = context.select<AppState, String>((s) => s.navTabs.map((t) => t.name).join(','));
+    final nav = [for (final k in tabs.split(',')) NavTab.values.firstWhere((t) => t.name == k)];
+    final last = nav.length + 1;
+    if (_index > last) _index = 0;
+    // Only the home, reports and more pages use the shared + button.
+    final ownButton = _index > 0 && _index < last && nav[_index - 1] != NavTab.reports;
     return Scaffold(
-      body: IndexedStack(index: _index, children: _pages),
-      // The transactions, debts, purchases and freelance tabs have their own add buttons.
-      floatingActionButton: _index >= 1 && _index <= 4
+      body: IndexedStack(
+        index: _index,
+        children: [
+          const HomeScreen(),
+          for (final t in nav) KeyedSubtree(key: ValueKey(t), child: _screen(t)),
+          const MoreScreen(),
+        ],
+      ),
+      floatingActionButton: ownButton
           ? null
           : FloatingActionButton(
               heroTag: 'add-txn',
@@ -133,30 +194,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
-          NavigationDestination(
-            icon: Icon(Icons.list_alt_outlined),
-            selectedIcon: Icon(Icons.list_alt),
-            label: 'العمليات',
+        onDestinationSelected: (i) {
+          HapticFeedback.selectionClick();
+          setState(() => _index = i);
+        },
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'الرئيسية',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.handshake_outlined),
-            selectedIcon: Icon(Icons.handshake),
-            label: 'الديون',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.shopping_basket_outlined),
-            selectedIcon: Icon(Icons.shopping_basket),
-            label: 'المشتريات',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.laptop_outlined),
-            selectedIcon: Icon(Icons.laptop),
-            label: 'العمل الحر',
-          ),
-          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'المزيد'),
+          for (final t in nav)
+            NavigationDestination(icon: Icon(_icons[t]!.$1), selectedIcon: Icon(_icons[t]!.$2), label: t.label),
+          const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'المزيد'),
         ],
       ),
     );

@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +16,9 @@ import 'services/reminders.dart';
 import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
 import 'state/app_state.dart';
+import 'state/prefs.dart';
+import 'ui/feedback.dart';
+import 'util/error_log.dart';
 import 'ui/input_fixes.dart';
 import 'ui/lock_gate.dart';
 import 'ui/shell.dart';
@@ -25,24 +30,40 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ar');
   final db = await AppDatabase.open();
+  ErrorLog.attach(await db.getMeta('error_log'), (json) => db.setMeta('error_log', json));
+  // Errors nothing else caught are kept for More → سجل الأخطاء.
+  final shown = FlutterError.onError;
+  FlutterError.onError = (d) {
+    logError('ui', d.exceptionAsString(), d.stack);
+    shown?.call(d);
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    logError('app', e, st);
+    return true;
+  };
   final state = AppState(db);
   final reminders = Reminders();
   try {
     await reminders.init();
-  } catch (_) {
+  } catch (e, st) {
     // Reminders are a convenience; the app must still open without them.
+    logError('reminders.init', e, st);
   }
   final widget = HomeWidgetSync();
   state.onChanged = (s) async {
     try {
       await reminders.sync(s);
-    } catch (_) {}
+    } catch (e, st) {
+      logError('reminders', e, st);
+    }
     try {
       await widget.update(s);
-    } catch (_) {}
+    } catch (e, st) {
+      logError('widget', e, st);
+    }
   };
   state.onAlert = (title, body, [payload]) {
-    reminders.showNow(title, body, payload: payload).catchError((_) {});
+    reminders.showNow(title, body, payload: payload).catchError((Object e) => logError('notify', e));
   };
   await state.runRecurring();
   await state.load();
@@ -68,29 +89,73 @@ Future<void> main() async {
   );
 }
 
-class MyFinanceApp extends StatelessWidget {
+/// The app's look: one seed colour, the Arabic typeface, soft cards.
+ThemeData appTheme(Brightness b) {
+  const seed = Color(0xFF00695C);
+  final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: b);
+  return ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    fontFamily: 'Plex',
+    inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    appBarTheme: AppBarTheme(
+      centerTitle: false,
+      titleTextStyle: TextStyle(fontFamily: 'Plex', fontSize: 20, fontWeight: FontWeight.w600, color: scheme.onSurface),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
+    ),
+  );
+}
+
+const _window = MethodChannel('mali/window');
+
+/// Blocks screenshots and hides the app's content in the recent-apps list.
+Future<void> applySecureScreen(bool on) async {
+  try {
+    await _window.invokeMethod('secure', on);
+  } on MissingPluginException {
+    // Not on Android (tests).
+  } catch (e, st) {
+    logError('secure', e, st);
+  }
+}
+
+class MyFinanceApp extends StatefulWidget {
   const MyFinanceApp({super.key});
 
   @override
+  State<MyFinanceApp> createState() => _MyFinanceAppState();
+}
+
+class _MyFinanceAppState extends State<MyFinanceApp> {
+  bool? _secure;
+
+  @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF00695C);
+    final (mode, secure, _) = context.select<AppState, (ThemeMode, bool, bool)>(
+      (s) => (s.themeMode, s.secureScreen, s.hideAmounts),
+    );
+    if (_secure != secure) {
+      _secure = secure;
+      applySecureScreen(secure);
+    }
     return MaterialApp(
       title: 'مالي',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: messengerKey,
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorSchemeSeed: seed,
-        useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-      ),
-      darkTheme: ThemeData(
-        colorSchemeSeed: seed,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-      ),
+      themeMode: mode,
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
       // Keeps every screen (and its save buttons) above the phone's navigation bar.
       builder: (context, child) => ColoredBox(
         color: Theme.of(context).colorScheme.surface,

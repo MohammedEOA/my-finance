@@ -133,6 +133,37 @@ extension Freelance on AppState {
     return list.firstOrNull;
   }
 
+  /// The client of a receipt: its note, unless the app wrote that note itself.
+  String clientOf(FreelanceReceipt r) => r.note.startsWith('استلمه ') ? '' : r.note.trim();
+
+  /// Clients named so far, the latest first.
+  List<String> get freelanceClients {
+    final out = <String>[];
+    for (final r in freelanceReceipts) {
+      final c = clientOf(r);
+      if (c.isNotEmpty && !out.contains(c)) out.add(c);
+    }
+    return out;
+  }
+
+  /// Per client in [list]: how many receipts, the total received and my share;
+  /// the largest total first. Receipts without a client are grouped last.
+  List<({String client, int count, int total, int mine})> clientTotals(Iterable<FreelanceReceipt> list) {
+    final m = <String, ({String client, int count, int total, int mine})>{};
+    for (final r in list) {
+      final c = clientOf(r);
+      final old = m[foldAr(c)];
+      m[foldAr(c)] = (
+        client: old?.client ?? c,
+        count: (old?.count ?? 0) + 1,
+        total: (old?.total ?? 0) + r.total,
+        mine: (old?.mine ?? 0) + r.mine,
+      );
+    }
+    return m.values.toList()
+      ..sort((a, b) => a.client.isEmpty != b.client.isEmpty ? (a.client.isEmpty ? 1 : -1) : b.total.compareTo(a.total));
+  }
+
   /// The weekly party's debt.
   Debt? freelanceDebt([String? name]) => personDebt(name ?? freelanceWeekly);
 

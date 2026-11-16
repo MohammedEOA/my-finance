@@ -80,7 +80,9 @@ jobs:
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, skipping"; exit 0; fi
           ver=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]*).*/\1/')
-          notes="نسخة $ver من تطبيق مالي"
+          # What changed in this version, shown in the app before updating.
+          notes=$(jq -r --arg v "$ver" '(.[$v] // []) | map("• " + .) | join("\n")' assets/whats_new.json)
+          [ -n "$notes" ] || notes="نسخة $ver من تطبيق مالي"
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \
               --repo MohammedEOA/my-finance-releases \

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:ota_update/ota_update.dart';
 import 'package:provider/provider.dart';
 
@@ -107,6 +110,22 @@ class _UpdateScreenState extends State<UpdateScreen> {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
               ),
+              if (u.notes.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('ما الجديد', style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 8),
+                        Text(u.notes),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               if (_progress != null) LinearProgressIndicator(value: _progress == 0 ? null : _progress),
               if (_status != null)
@@ -125,10 +144,60 @@ class _UpdateScreenState extends State<UpdateScreen> {
               const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
               const SizedBox(height: 16),
               OutlinedButton(onPressed: _check, child: const Text('تحقق مرة أخرى')),
+              TextButton(onPressed: () => showWhatsNew(context), child: const Text('ما الجديد في هذه النسخة')),
             ],
           ],
         ),
       ),
     );
   }
+}
+
+/// What changed in the installed version, from the notes shipped with it.
+Future<List<String>> whatsNew() async {
+  try {
+    final all = jsonDecode(await rootBundle.loadString('assets/whats_new.json')) as Map<String, dynamic>;
+    return [for (final l in (all[appVersion] as List? ?? const [])) '$l'];
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<void> showWhatsNew(BuildContext context) async {
+  final lines = await whatsNew();
+  if (lines.isEmpty || !context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.75),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          children: [
+            Text('ما الجديد في نسخة $appVersion', style: Theme.of(c).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            for (final l in lines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Icon(Icons.circle, size: 8, color: Theme.of(c).colorScheme.primary),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(l)),
+                  ],
+                ),
+              ),
+            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('تمام')),
+          ],
+        ),
+      ),
+    ),
+  );
 }

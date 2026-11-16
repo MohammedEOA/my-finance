@@ -27,14 +27,21 @@ class _TxnsScreenState extends State<TxnsScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final q = _query.trim();
-    final list = s.txnsInMonth(_month).where((t) {
+    // A search looks in every month, not only the one shown.
+    final amountQuery = parseMoney(q);
+    final list = (q.isEmpty ? s.txnsInMonth(_month) : s.txns).where((t) {
       if (_kind != null && t.kind != _kind) return false;
       if (_accountId != null && t.accountId != _accountId && t.toAccountId != _accountId) return false;
       if (_categoryId != null && t.categoryId != _categoryId) return false;
       if (q.isEmpty) return true;
       final cat = s.category(t.categoryId)?.name ?? '';
       final person = s.debt(t.debtId)?.person ?? '';
-      return matchesAr(t.note, q) || matchesAr(cat, q) || matchesAr(person, q);
+      final digits = q.replaceAll(',', '');
+      return matchesAr(t.note, q) ||
+          matchesAr(cat, q) ||
+          matchesAr(person, q) ||
+          matchesAr(s.account(t.accountId)?.name ?? '', q) ||
+          (amountQuery != null && (t.amount == amountQuery || '${t.amount ~/ 100}'.startsWith(digits)));
     }).toList();
 
     final due = s.billsDue().length;
@@ -85,7 +92,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: TextField(
                     decoration: const InputDecoration(
-                      hintText: 'بحث في الملاحظات والتصنيفات',
+                      hintText: 'بحث في كل الشهور بالاسم أو المبلغ',
                       prefixIcon: Icon(Icons.search),
                       isDense: true,
                     ),
@@ -177,15 +184,28 @@ class _TxnsScreenState extends State<TxnsScreen> {
                     ],
                   ),
                 ),
+                if (q.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '${list.length} نتيجة في كل الشهور',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: Theme.of(context).colorScheme.primary),
+                    ),
+                  ),
                 const Divider(height: 1),
                 Expanded(
                   child: list.isEmpty
-                      ? const Center(
-                          child: EmptyHint(icon: Icons.search_off, text: 'لا توجد عمليات في هذا الشهر'),
+                      ? Center(
+                          child: EmptyHint(
+                            icon: Icons.search_off,
+                            text: q.isEmpty ? 'لا توجد عمليات في هذا الشهر' : 'لا توجد عملية تطابق «$q»',
+                          ),
                         )
-                      : ListView(
+                      : ListView.builder(
                           padding: const EdgeInsets.only(bottom: 120),
-                          children: [for (final t in list) TxnTile(t)],
+                          itemCount: list.length,
+                          itemBuilder: (context, i) => TxnTile(list[i]),
                         ),
                 ),
               ],

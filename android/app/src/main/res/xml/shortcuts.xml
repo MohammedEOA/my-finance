@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press on the app icon. The intents match the home-screen widget's, so the app handles them alike. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_expense"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_expense"
+        android:shortcutLongLabel="@string/shortcut_expense">
+        <intent
+            android:action="es.antonborri.home_widget.action.LAUNCH"
+            android:targetPackage="com.mohammedeoa.my_finance"
+            android:targetClass="com.mohammedeoa.my_finance.MainActivity"
+            android:data="mali://add?kind=expense" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add_income"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_income"
+        android:shortcutLongLabel="@string/shortcut_income">
+        <intent
+            android:action="es.antonborri.home_widget.action.LAUNCH"
+            android:targetPackage="com.mohammedeoa.my_finance"
+            android:targetClass="com.mohammedeoa.my_finance.MainActivity"
+            android:data="mali://add?kind=income" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shopping"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_list"
+        android:shortcutShortLabel="@string/shortcut_shop"
+        android:shortcutLongLabel="@string/shortcut_shop">
+        <intent
+            android:action="es.antonborri.home_widget.action.LAUNCH"
+            android:targetPackage="com.mohammedeoa.my_finance"
+            android:targetClass="com.mohammedeoa.my_finance.MainActivity"
+            android:data="mali://shop" />
+    </shortcut>
+</shortcuts>

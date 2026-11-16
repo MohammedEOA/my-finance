@@ -34,7 +34,20 @@
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.LAUNCH" />
             </intent-filter>
+            <!-- Long-press on the app icon: new expense, new income, shopping list. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Quick Settings tile "مصروف جديد". -->
+        <service
+            android:name=".AddExpenseTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_add"
+            android:label="@string/tile_expense"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- In-app updates: the downloaded APK is handed to the installer. -->
         <provider
             android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"

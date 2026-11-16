@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import '../data/db.dart';
 import '../data/models.dart';
 import '../data/purchases.dart';
+import '../util/error_log.dart';
 import '../util/format.dart';
 import 'freelance.dart';
+import 'insights.dart';
 import 'reports.dart';
 
 /// All read-only calculations over one space's data. Balances are always
@@ -37,25 +39,35 @@ mixin FinanceQueries {
 
   List<Category> categoriesOf(TxnKind kind) => categories.where((c) => c.kind == kind).toList();
 
+  List<Txn>? _balTxns;
+  List<Account>? _balAccounts;
+  Map<String, int> _balances = const {};
+
+  /// Balances of all accounts, worked out once per change of the data (not
+  /// once per account per screen).
   int balanceOf(String accountId) {
-    final a = account(accountId);
-    var total = a?.openingBalance ?? 0;
-    for (final t in txns) {
-      switch (t.kind) {
-        case TxnKind.income:
-          if (t.accountId == accountId) total += t.amount;
-        case TxnKind.expense:
-          if (t.accountId == accountId) total -= t.amount;
-        case TxnKind.transfer:
-          if (t.accountId == accountId) total -= t.amount;
-          if (t.toAccountId == accountId) total += t.amount;
-        case TxnKind.debtIn:
-          if (t.accountId == accountId) total += t.amount;
-        case TxnKind.debtOut:
-          if (t.accountId == accountId) total -= t.amount;
+    if (!identical(_balTxns, txns) || !identical(_balAccounts, accounts)) {
+      final m = {for (final a in accounts) a.id: a.openingBalance};
+      void add(String? id, int v) {
+        if (id != null && m.containsKey(id)) m[id] = m[id]! + v;
       }
+
+      for (final t in txns) {
+        switch (t.kind) {
+          case TxnKind.income || TxnKind.debtIn:
+            add(t.accountId, t.amount);
+          case TxnKind.expense || TxnKind.debtOut:
+            add(t.accountId, -t.amount);
+          case TxnKind.transfer:
+            add(t.accountId, -t.amount);
+            add(t.toAccountId, t.amount);
+        }
+      }
+      _balances = m;
+      _balTxns = txns;
+      _balAccounts = accounts;
     }
-    return total;
+    return _balances[accountId] ?? 0;
   }
 
   int get totalBalance => accounts.fold(0, (sum, a) => sum + balanceOf(a.id));
@@ -88,19 +100,35 @@ mixin FinanceQueries {
     return null;
   }
 
-  List<Txn> paymentsOf(Debt d) => txns.where((t) => t.debtId == d.id && t.kind == d.paymentKind).toList();
+  List<Txn>? _byDebtFor;
+  Map<String, List<Txn>> _byDebt = const {};
+
+  /// Transactions of one debt (indexed once per change of the data).
+  List<Txn> txnsOfDebt(String debtId) {
+    if (!identical(_byDebtFor, txns)) {
+      final m = <String, List<Txn>>{};
+      for (final t in txns) {
+        if (t.debtId != null) (m[t.debtId!] ??= []).add(t);
+      }
+      _byDebt = m;
+      _byDebtFor = txns;
+    }
+    return _byDebt[debtId] ?? const [];
+  }
+
+  List<Txn> paymentsOf(Debt d) => txnsOfDebt(d.id).where((t) => t.kind == d.paymentKind).toList();
 
   /// The transaction that created the debt (increases have ids starting "add-").
   Txn? openingTxnOf(Debt d) {
-    for (final t in txns) {
-      if (t.debtId == d.id && t.kind == d.openingKind && !t.id.startsWith('add-')) return t;
+    for (final t in txnsOfDebt(d.id)) {
+      if (t.kind == d.openingKind && !t.id.startsWith('add-')) return t;
     }
     return null;
   }
 
   /// Later additions to the same debt, oldest first.
   List<Txn> increasesOf(Debt d) =>
-      txns.where((t) => t.debtId == d.id && t.kind == d.openingKind && t.id.startsWith('add-')).toList()
+      txnsOfDebt(d.id).where((t) => t.kind == d.openingKind && t.id.startsWith('add-')).toList()
         ..sort((a, b) => a.date.compareTo(b.date));
 
   int paidOf(Debt d) => paymentsOf(d).fold(0, (s, t) => s + t.amount);
@@ -270,6 +298,19 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   bool lockEnabled = false;
 
+  /// Small choices of this phone (look, tabs, home cards); see `prefs.dart`.
+  Map<String, String> prefs = {};
+
+  Future<void> setPref(String key, String? value) async {
+    if (value == null) {
+      prefs.remove(key);
+    } else {
+      prefs[key] = value;
+    }
+    await _db.setMeta('prefs', jsonEncode(prefs));
+    notifyListeners();
+  }
+
   /// How long the app may stay in the background before it asks again.
   int lockMinutes = 5;
   Duration get lockAfter => Duration(minutes: lockMinutes);
@@ -392,6 +433,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
     simpleMode = await _db.getMeta('simple_mode') == '1';
     await _wishToPersonal();
     lockEnabled = await _db.getMeta('lock_enabled') == '1';
+    try {
+      final raw = await _db.getMeta('prefs');
+      prefs = raw == null ? {} : (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, '$v'));
+    } catch (e, st) {
+      logError('prefs', e, st);
+    }
+    amountsHidden = prefs['hide_amounts'] == '1';
     lockMinutes = int.tryParse(await _db.getMeta('lock_minutes') ?? '') ?? 5;
     final mode = await _db.getMeta('simple_mode');
     simpleMode = mode == '1';
@@ -422,7 +470,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     notifyListeners();
     try {
       await recordOutlook();
-    } catch (_) {}
+      await sendMonthSummary();
+      await remindZakat();
+    } catch (e, st) {
+      logError('load', e, st);
+    }
     await _notifyRequests();
     await onChanged?.call(this);
   }
@@ -632,13 +684,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
     if (before < b.amount && after >= b.amount) {
       onAlert?.call(
         'تجاوزت ميزانية $name',
-        'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر',
+        'صرفت ${formatMoney(after, mask: false)} من ${formatMoney(b.amount, mask: false)} هذا الشهر',
         'budget',
       );
     } else if (before < b.amount * 0.8 && after >= b.amount * 0.8) {
       onAlert?.call(
         'اقتربت من حد ميزانية $name',
-        'صرفت ${formatMoney(after)} من ${formatMoney(b.amount)} هذا الشهر',
+        'صرفت ${formatMoney(after, mask: false)} من ${formatMoney(b.amount, mask: false)} هذا الشهر',
         'budget',
       );
     }
@@ -1588,11 +1640,29 @@ class AppState extends ChangeNotifier with FinanceQueries {
     if (t.kind == TxnKind.transfer || old?.kind == TxnKind.transfer) await _applyTransferFee(t);
     await _afterLocalChange();
     _checkBudget(t, adjusted);
+    try {
+      await alertUnusual(t);
+    } catch (e, st) {
+      logError('alertUnusual', e, st);
+    }
   }
 
   Future<void> deleteTxn(String id) async {
     await _db.deleteTxn(id);
     if (_allTxns.any((x) => x.id == 'fee-$id')) await _db.deleteTxn('fee-$id');
+    await _afterLocalChange();
+  }
+
+  /// Brings back a deleted row of [table] (the «تراجع» button).
+  Future<void> restoreRow(String table, String id) async {
+    await _db.restoreRow(table, id);
+    await _afterLocalChange();
+  }
+
+  /// Brings back a deleted transaction (and its transfer fee) as it was.
+  Future<void> restoreTxn(String id) async {
+    await _db.restoreTxn(id);
+    await _db.restoreTxn('fee-$id');
     await _afterLocalChange();
   }
 
@@ -1875,7 +1945,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         accountId: accountId,
         categoryId: cat.id,
         date: date,
-        note: 'تسوية الرصيد إلى ${formatMoney(actual)}',
+        note: 'تسوية الرصيد إلى ${formatMoney(actual, mask: false)}',
       ),
     );
     return true;

@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
+import '../state/insights.dart';
+import '../util/bank_sms.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
+import 'feedback.dart';
 import 'widgets.dart';
 
 class AddTxnScreen extends StatefulWidget {
   final Txn? existing;
   final TxnKind initialKind;
-  const AddTxnScreen({super.key, this.existing, this.initialKind = TxnKind.expense});
+
+  /// A frequent transaction to start from (kind, category and note filled in).
+  final QuickTxn? quick;
+
+  /// A transaction to repeat with today's date.
+  final Txn? copyOf;
+  const AddTxnScreen({super.key, this.existing, this.initialKind = TxnKind.expense, this.quick, this.copyOf});
 
   @override
   State<AddTxnScreen> createState() => _AddTxnScreenState();
@@ -49,7 +59,68 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       _amount.text = formatMoney(e.amount, withCurrency: false);
       _note.text = e.note;
     }
+    final q = widget.quick, c = widget.copyOf;
+    if (q != null) {
+      _kind = q.kind;
+      _categoryId = q.categoryId;
+      _note.text = q.note;
+      _usualAccount = q.accountId;
+      if (q.amount != null) _amount.text = formatMoney(q.amount!, withCurrency: false);
+    } else if (c != null) {
+      _kind = c.kind;
+      _categoryId = c.categoryId;
+      _note.text = c.note;
+      _toAccountId = c.toAccountId;
+      _usualAccount = c.accountId;
+      _amount.text = formatMoney(c.amount, withCurrency: false);
+    }
     _initial = _snapshot;
+  }
+
+  /// Offered as one tap under the account field; never chosen for the owner.
+  String? _usualAccount;
+
+  /// Card digits read from a pasted bank message (remembered with the account on save).
+  String? _smsCard;
+
+  /// Fills the form from a bank message in the clipboard.
+  Future<void> _pasteSms() async {
+    final s = context.read<AppState>();
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    final m = parseBankSms(text);
+    if (!mounted) return;
+    if (m == null) {
+      showMessage('انسخ رسالة البنك أولاً ثم اضغط هنا. لم أجد مبلغاً في النص المنسوخ.');
+      return;
+    }
+    setState(() {
+      _amount.text = formatMoney(m.amount, withCurrency: false);
+      if (m.kind != null && m.kind != _kind) {
+        _kind = m.kind!;
+        _categoryId = null;
+      }
+      if (m.merchant.isNotEmpty) _note.text = m.merchant;
+      _smsCard = m.last4;
+      final known = m.last4 == null ? null : s.prefs['card_${m.last4}'];
+      if (s.account(known) != null) _usualAccount = known;
+      // The category used last time with the same name.
+      if (m.merchant.isNotEmpty && _categoryId == null) {
+        final before = s.txns
+            .where((t) => t.kind == _kind && t.categoryId != null && foldAr(t.note) == foldAr(m.merchant))
+            .firstOrNull;
+        if (before != null && s.category(before.categoryId) != null) _categoryId = before.categoryId;
+      }
+      _error = null;
+    });
+    showMessage('قُرئت الرسالة: ${formatMoney(m.amount)}. راجع الحساب والتصنيف ثم احفظ.');
+  }
+
+  void _typeOperator(String op) {
+    final t = _amount.text;
+    if (t.isEmpty || RegExp(r'[-+×÷]$').hasMatch(t)) return;
+    _amount.text = '$t$op';
+    cursorToEnd(_amount);
+    setState(() {});
   }
 
   late String _initial;
@@ -57,7 +128,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount';
   // A new entry counts as changed only once something was typed (switching
   // between expense/income/transfer alone is not an edit).
-  bool get _dirty => widget.existing == null
+  bool get _dirty => widget.existing == null && widget.quick == null && widget.copyOf == null
       ? _amount.text.trim().isNotEmpty ||
             _note.text.trim().isNotEmpty ||
             _othersPart.text.trim().isNotEmpty ||
@@ -149,22 +220,17 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     } else {
       await s.saveTxn(txn);
     }
+    if (_smsCard != null && s.prefs['card_$_smsCard'] != _accountId) await s.setPref('card_$_smsCard', _accountId);
+    hapticOk();
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Deletes at once; the bar that follows offers «تراجع».
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('حذف العملية؟'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    await context.read<AppState>().deleteTxn(widget.existing!.id);
+    final s = context.read<AppState>();
+    final t = widget.existing!;
+    await s.deleteTxn(t.id);
+    showUndo('حُذفت العملية', () => s.restoreTxn(t.id));
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -211,6 +277,16 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         appBar: AppBar(
           title: Text(widget.existing == null ? 'عملية جديدة' : 'تعديل العملية'),
           actions: [
+            if (widget.existing == null)
+              IconButton(tooltip: 'لصق رسالة البنك', icon: const Icon(Icons.sms_outlined), onPressed: _pasteSms),
+            if (widget.existing != null)
+              IconButton(
+                tooltip: 'تكرار العملية',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: () =>
+                    Navigator.of(context)
+                        .pushReplacement(MaterialPageRoute(builder: (_) => AddTxnScreen(copyOf: widget.existing))),
+              ),
             if (widget.existing != null)
               IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _delete),
           ],
@@ -235,19 +311,54 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             TextField(
               controller: _amount,
               onTap: () => cursorToEnd(_amount),
-              autofocus: widget.existing == null,
+              autofocus: widget.existing == null && widget.quick?.amount == null && widget.copyOf == null,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: Theme.of(context).textTheme.headlineMedium,
-              decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+              decoration: InputDecoration(
+                labelText: 'المبلغ',
+                suffixText: 'ر.س',
+                helperText: isCalculation(_amount.text)
+                    ? (amountNow == null ? 'أكمل العملية الحسابية' : '= ${formatMoney(amountNow, mask: false)}')
+                    : null,
+              ),
               onChanged: (_) => setState(() {}),
             ),
-            const SizedBox(height: 16),
+            // A small calculator: 35+12.5 or 120÷3 is worked out on save.
+            Row(
+              children: [
+                for (final op in const ['+', '−', '×', '÷'])
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8, top: 4),
+                    child: ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(op, style: const TextStyle(fontSize: 18)),
+                      onPressed: () => _typeOperator(op),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              key: ValueKey('account-$_accountId'),
               initialValue: _accountId,
               decoration: InputDecoration(labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب'),
               items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
               onChanged: (v) => setState(() => _accountId = v),
             ),
+            if (_accountId == null && s.account(_usualAccount) != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.touch_app_outlined, size: 18),
+                    label: Text(
+                      '${_smsCard != null ? 'بطاقة $_smsCard' : 'المعتاد'}: ${s.account(_usualAccount)!.name}',
+                    ),
+                    onPressed: () => setState(() => _accountId = _usualAccount),
+                  ),
+                ),
+              ),
             if (_kind == TxnKind.transfer) ...[
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(

@@ -1,0 +1,273 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/models.dart';
+import 'package:my_finance/main.dart' show appTheme;
+import 'package:my_finance/services/sync.dart';
+import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/freelance.dart';
+import 'package:my_finance/state/insights.dart';
+import 'package:my_finance/state/prefs.dart';
+import 'package:my_finance/ui/add_txn_screen.dart';
+import 'package:my_finance/ui/change_log_screen.dart';
+import 'package:my_finance/ui/feedback.dart';
+import 'package:my_finance/ui/freelance_screen.dart';
+import 'package:my_finance/ui/home_layout_screen.dart';
+import 'package:my_finance/ui/home_screen.dart';
+import 'package:my_finance/ui/more_screen.dart';
+import 'package:my_finance/ui/reports_screen.dart';
+import 'package:my_finance/ui/tools_screens.dart';
+import 'package:my_finance/ui/txns_screen.dart';
+import 'package:my_finance/util/format.dart';
+import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _NoSync extends SyncService {
+  _NoSync(super.state);
+  @override
+  bool get configured => false;
+  @override
+  Future<void> sync() async {}
+}
+
+/// The new screens build with the real Arabic typeface on a phone-sized
+/// screen. With SHOTS=1 and --update-goldens each one is also saved as a
+/// picture in test/shots/ to be looked at.
+void main() {
+  sqfliteFfiInit();
+  final shots = Platform.environment['SHOTS'] == '1';
+
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
+    final plex = FontLoader('Plex');
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      final bytes = await File('assets/fonts/IBMPlexSansArabic-$w.ttf').readAsBytes();
+      plex.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await plex.load();
+    final root = Platform.environment['FLUTTER_ROOT'];
+    final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    if (root != null && icons.existsSync()) {
+      final loader = FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())));
+      await loader.load();
+    }
+  });
+
+  Future<AppState> seeded() async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    final s = AppState(db);
+    await s.load();
+    final acc = s.accounts.first.id;
+    final now = DateTime.now();
+    final exp = s.categoriesOf(TxnKind.expense);
+    final inc = s.categoriesOf(TxnKind.income).first.id;
+    await s.saveTxn(Txn(id: 'i1', kind: TxnKind.income, amount: 850000, accountId: acc, categoryId: inc, date: now));
+    for (var i = 0; i < 4; i++) {
+      await s.saveTxn(
+        Txn(
+          id: 'c$i',
+          kind: TxnKind.expense,
+          amount: 1850,
+          accountId: acc,
+          categoryId: exp.first.id,
+          date: now.subtract(Duration(days: i)),
+          note: 'قهوة',
+        ),
+      );
+    }
+    await s.saveTxn(
+      Txn(
+        id: 'g1',
+        kind: TxnKind.expense,
+        amount: 43275,
+        accountId: acc,
+        categoryId: exp[1].id,
+        date: now,
+        note: 'بنده',
+      ),
+    );
+    // Three quieter months, so this month's groceries stand out.
+    for (var m = 1; m <= 3; m++) {
+      await s.saveTxn(
+        Txn(
+          id: 'old$m',
+          kind: TxnKind.expense,
+          amount: 12000,
+          accountId: acc,
+          categoryId: exp[1].id,
+          date: DateTime(now.year, now.month - m, 10),
+        ),
+      );
+    }
+    await s.saveDebt(
+      Debt(id: 'd1', direction: DebtDirection.iOwe, person: 'سعد', amount: 90000, mode: DebtMode.free, startDate: now),
+      const [],
+      accountId: acc,
+    );
+    await s.addPayment(s.debt('d1')!, 10000, acc, now, '');
+    await s.saveFreelance(
+      total: 100000,
+      accountId: acc,
+      incomeCategoryId: s.freelanceIncomeCategory!,
+      date: now,
+      note: 'شركة النور',
+      first: 30000,
+      firstName: 'المكتب',
+      second: 20000,
+      secondName: 'خالد',
+    );
+    await s.saveRecurring(
+      Recurring(
+        id: 'r1',
+        kind: TxnKind.expense,
+        amount: 4500,
+        accountId: acc,
+        categoryId: exp.first.id,
+        note: 'اشتراك',
+        frequency: Frequency.monthly,
+        startDate: now.add(const Duration(days: 40)),
+        nextDate: now.add(const Duration(days: 40)),
+      ),
+    );
+    return s;
+  }
+
+  Future<void> show(WidgetTester tester, AppState s, Widget page, {String? name, bool dark = false}) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: s),
+          ChangeNotifierProvider<SyncService>.value(value: _NoSync(s)),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          scaffoldMessengerKey: messengerKey,
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: appTheme(dark ? Brightness.dark : Brightness.light),
+          home: page,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.takeException(), isNull);
+    if (shots && name != null) {
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+    }
+  }
+
+  testWidgets('home: cards, forecast, quick chips, hidden amounts', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await show(tester, s!, const HomeScreen(), name: 'home');
+    expect(find.text('توقع نهاية الشهر'), findsOneWidget);
+    expect(find.textContaining('قهوة'), findsWidgets);
+    await tester.tap(find.byTooltip('إخفاء المبالغ'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(amountsHidden, isTrue);
+    expect(find.text('••••'), findsWidgets);
+    await tester.runAsync(() => s.setHideAmounts(false));
+    await tester.pump();
+    await tester.runAsync(() => s.setHomeHidden({HomeCard.forecast}));
+    await tester.pump();
+    expect(find.text('توقع نهاية الشهر'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home in the dark theme', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await show(tester, s!, const HomeScreen(), name: 'home_dark', dark: true);
+  });
+
+  testWidgets('more, appearance, tabs and home layout', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await show(tester, s!, const MoreScreen(), name: 'more');
+    expect(find.text('التقارير'), findsOneWidget);
+    await show(tester, s, const AppearanceScreen(), name: 'appearance');
+    await show(tester, s, const TabsScreen(), name: 'tabs');
+    await show(tester, s, const HomeLayoutScreen(), name: 'home_layout');
+  });
+
+  testWidgets('tools: integrity, zakat, reconcile, error log', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await show(tester, s!, const IntegrityScreen(), name: 'integrity');
+    expect(find.textContaining('كل شيء سليم'), findsOneWidget);
+    await show(tester, s, const ZakatScreen(), name: 'zakat');
+    await show(tester, s, const ReconcileScreen(), name: 'reconcile');
+    await show(tester, s, const ErrorLogScreen());
+  });
+
+  testWidgets('add form: calculator and a quick transaction', (tester) async {
+    final s = await tester.runAsync(seeded);
+    final q = s!.quickTxns().first;
+    await show(tester, s, AddTxnScreen(quick: q), name: 'add_quick');
+    expect(find.textContaining('المعتاد'), findsOneWidget);
+    await show(tester, s, const AddTxnScreen());
+    await tester.enterText(find.byType(TextField).first, '35');
+    await tester.tap(find.text('+'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '35+12.5');
+    await tester.pump();
+    expect(find.textContaining('47.5'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lists with the Arabic typeface', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await show(tester, s!, const TxnsScreen(), name: 'txns');
+    await show(tester, s, const FreelanceScreen(), name: 'freelance');
+    expect(find.textContaining('العملاء هذا الشهر'), findsOneWidget);
+    await show(tester, s, const ReportsScreen(), name: 'reports');
+    await tester.runAsync(() => s.deleteTxn('g1'));
+    await tester.runAsync(() => s.db.txnChanges());
+    await show(tester, s, const ChangeLogScreen(), name: 'change_log');
+  });
+
+  test('delete can be undone; search and checks', () async {
+    final s = await seeded();
+    final before = s.totalBalance;
+    await s.deleteTxn('g1');
+    expect(s.totalBalance, before + 43275);
+    await s.restoreTxn('g1');
+    expect(s.totalBalance, before);
+    expect(s.txns.any((t) => t.id == 'g1'), isTrue);
+
+    await s.deleteRecurring('r1');
+    expect(s.recurring, isEmpty);
+    await s.restoreRow('recurring', 'r1');
+    expect(s.recurring.single.id, 'r1');
+    expect(s.yearlyCost(s.recurring.single), 54000);
+
+    expect(s.checkRecords(), isEmpty);
+    expect(s.unusualSpending().single.usual, 12000);
+    final f = s.monthForecast();
+    expect(f.endBalance, s.monthOutlook().balanceAfter - f.perDay * f.daysLeft);
+    final q = s.quickTxns().first;
+    expect(q.note, 'قهوة');
+    expect(q.amount, 1850);
+    expect(s.clientTotals(s.freelanceReceipts).first.client, 'شركة النور');
+    expect(s.accountBalanceAt(s.accounts.first.id, DateTime.now()), s.balanceOf(s.accounts.first.id));
+
+    await s.setNavTabs([NavTab.txns, NavTab.reports]);
+    expect(s.navTabs, [NavTab.txns, NavTab.reports]);
+    await s.load();
+    expect(s.navTabs, [NavTab.txns, NavTab.reports]);
+    expect(s.homeOrder.length, HomeCard.values.length);
+  });
+
+  test('a debt paid beyond its amount is reported', () async {
+    final s = await seeded();
+    await s.addPayment(s.debt('d1')!, 95000, s.accounts.first.id, DateTime.now(), '');
+    expect(s.checkRecords().single.title, 'دين سُدد أكثر من قيمته');
+  });
+}

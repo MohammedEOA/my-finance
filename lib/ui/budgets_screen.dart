@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'feedback.dart';
 import 'widgets.dart';
 
 class BudgetsScreen extends StatelessWidget {
@@ -176,7 +177,10 @@ class _BudgetFormState extends State<_BudgetForm> {
                 if (widget.existing != null)
                   TextButton.icon(
                     onPressed: () async {
-                      await context.read<AppState>().deleteBudget(widget.existing!.id);
+                      final s = context.read<AppState>();
+                      final id = widget.existing!.id;
+                      await s.deleteBudget(id);
+                      showUndo('حُذفت الميزانية', () => s.restoreRow('budgets', id));
                       if (context.mounted) Navigator.pop(context);
                     },
                     icon: const Icon(Icons.delete_outline),

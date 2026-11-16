@@ -61,7 +61,7 @@ class Reminders {
         dues.add((d.dueDate!, s.remainingOf(d), 'الدين'));
       }
       for (final (date, amount, label) in dues) {
-        final body = '$label: ${formatMoney(amount)}';
+        final body = '$label: ${formatMoney(amount, mask: false)}';
         items.add((
           key: '${d.id}-$date-before',
           when: DateTime(date.year, date.month, date.day - 1, 9),
@@ -110,7 +110,8 @@ class Reminders {
     // A bill already covered by its category's expenses needs no reminder.
     for (final r in s.allRecurring.where((r) => r.active && r.confirm && !(r.fromCategory && s.billLeft(r) == 0))) {
       final name = r.note.isNotEmpty ? r.note : (s.category(r.categoryId)?.name ?? 'فاتورة');
-      final body = '${formatMoney(r.fromCategory ? s.billLeft(r) : r.amount)} · افتح التطبيق واضغط «تم» بعد السداد';
+      final body =
+          '${formatMoney(r.fromCategory ? s.billLeft(r) : r.amount, mask: false)} · افتح التطبيق واضغط «تم» بعد السداد';
       final d = r.dueDate;
       if (d.isBefore(today)) {
         // Overdue and not postponed: remind every morning until handled.

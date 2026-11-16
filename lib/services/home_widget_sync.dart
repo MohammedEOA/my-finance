@@ -12,8 +12,8 @@ class HomeWidgetSync {
   Future<void> update(AppState s) async {
     final month = s.txnsInMonth(DateTime.now());
     final space = s.currentSpace.name;
-    final balance = formatMoney(s.totalBalance);
-    final spent = 'مصروف ${formatMonth(DateTime.now())}: ${formatMoney(s.sumOf(month, TxnKind.expense))}';
+    final balance = formatMoney(s.totalBalance, mask: false);
+    final spent = 'مصروف ${formatMonth(DateTime.now())}: ${formatMoney(s.sumOf(month, TxnKind.expense), mask: false)}';
     final key = '$space|$balance|$spent';
     if (key == _last) return;
     _last = key;

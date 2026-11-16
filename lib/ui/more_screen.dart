@@ -7,6 +7,9 @@ import '../services/export.dart';
 import '../services/sync.dart';
 import '../services/updater.dart';
 import '../state/app_state.dart';
+import '../state/insights.dart';
+import '../state/prefs.dart';
+import '../util/error_log.dart';
 import '../util/format.dart';
 import 'account_screen.dart';
 import 'accounts_screen.dart';
@@ -17,9 +20,14 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 import 'reports_screen.dart';
+import 'debts_screen.dart';
+import 'freelance_screen.dart';
+import 'purchases_screen.dart';
+import 'tools_screens.dart';
+import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.7.10';
+const appVersion = '0.8.0';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -29,10 +37,31 @@ class MoreScreen extends StatelessWidget {
     final sync = context.watch<SyncService>();
     final s = context.watch<AppState>();
     void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    final findings = s.checkRecords().length;
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد')),
       body: ListView(
         children: [
+          // Screens that are not in the bottom bar are reached from here.
+          for (final t in NavTab.values.where((t) => !s.navTabs.contains(t)))
+            ListTile(
+              leading: Icon(switch (t) {
+                NavTab.txns => Icons.list_alt_outlined,
+                NavTab.debts => Icons.handshake_outlined,
+                NavTab.purchases => Icons.shopping_basket_outlined,
+                NavTab.freelance => Icons.laptop_outlined,
+                NavTab.reports => Icons.bar_chart,
+              }),
+              title: Text(t.label),
+              subtitle: t == NavTab.reports ? const Text('الدخل والمصروف والديون ورسوم الشهور') : null,
+              onTap: () => open(switch (t) {
+                NavTab.txns => const TxnsScreen(),
+                NavTab.debts => const DebtsScreen(),
+                NavTab.purchases => const PurchasesScreen(),
+                NavTab.freelance => const FreelanceScreen(),
+                NavTab.reports => const ReportsScreen(),
+              }),
+            ),
           ListTile(
             leading: const Icon(Icons.account_balance_wallet_outlined),
             title: const Text('الحسابات'),
@@ -84,12 +113,6 @@ class MoreScreen extends StatelessWidget {
             onTap: () => open(const ChangeLogScreen()),
           ),
           ListTile(
-            leading: const Icon(Icons.bar_chart),
-            title: const Text('التقارير'),
-            subtitle: const Text('الدخل والمصروف حسب التصنيف لكل شهر'),
-            onTap: () => open(const ReportsScreen()),
-          ),
-          ListTile(
             leading: const Icon(Icons.pie_chart_outline),
             title: const Text('الميزانيات'),
             subtitle: const Text('حد شهري لكل تصنيف مع تنبيه عند الاقتراب'),
@@ -101,7 +124,31 @@ class MoreScreen extends StatelessWidget {
             subtitle: const Text('حدّد هدفاً وتابع تقدّمك'),
             onTap: () => open(const GoalsScreen()),
           ),
+          ListTile(
+            leading: const Icon(Icons.fact_check_outlined),
+            title: const Text('مطابقة كشف البنك'),
+            subtitle: const Text('قارن رصيد حساب بالبنك واعثر على العملية الناقصة'),
+            onTap: () => open(const ReconcileScreen()),
+          ),
+          ListTile(
+            leading: Badge(isLabelVisible: findings > 0, label: Text('$findings'), child: const Icon(Icons.rule)),
+            title: const Text('فحص سلامة الأرقام'),
+            subtitle: Text(findings == 0 ? 'كل السجلات سليمة' : '$findings ملاحظة تحتاج مراجعة'),
+            onTap: () => open(const IntegrityScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.volunteer_activism_outlined),
+            title: const Text('حاسبة الزكاة'),
+            subtitle: const Text('من أرصدتك وديونك، مع تذكير بالموعد'),
+            onTap: () => open(const ZakatScreen()),
+          ),
           const Divider(),
+          ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('المظهر والخصوصية'),
+            subtitle: const Text('فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ'),
+            onTap: () => open(const AppearanceScreen()),
+          ),
           ListTile(
             leading: const Icon(Icons.table_chart_outlined),
             title: const Text('استيراد وتصدير Excel'),
@@ -170,6 +217,15 @@ class MoreScreen extends StatelessWidget {
             title: const Text('المساحة العائلية'),
             subtitle: const Text('حسابات ومصروفات مشتركة مع العائلة'),
             onTap: () => open(const FamilyScreen()),
+          ),
+          ValueListenableBuilder<List<ErrorEntry>>(
+            valueListenable: ErrorLog.entries,
+            builder: (context, list, _) => ListTile(
+              leading: const Icon(Icons.bug_report_outlined),
+              title: const Text('سجل الأخطاء'),
+              subtitle: Text(list.isEmpty ? 'لا أخطاء مسجلة' : '${list.length} خطأ مسجل، انسخه وأرسله عند المشكلة'),
+              onTap: () => open(const ErrorLogScreen()),
+            ),
           ),
           const AboutListTile(
             icon: Icon(Icons.info_outline),

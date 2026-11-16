@@ -3,10 +3,17 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+/// The eye button on the home screen: hides every amount on screen.
+bool amountsHidden = false;
+
 final _money = NumberFormat('#,##0.##', 'en');
 
 /// Amounts are stored as halalas (1 SAR = 100 halalas) to avoid rounding errors.
-String formatMoney(int halalas, {bool withCurrency = true}) {
+///
+/// While [amountsHidden] is on, amounts shown on screen are replaced by dots;
+/// pass `mask: false` for text that leaves the screen (exports, messages).
+String formatMoney(int halalas, {bool withCurrency = true, bool mask = true}) {
+  if (amountsHidden && mask && withCurrency) return '••••';
   final text = _money.format(halalas / 100);
   return withCurrency ? '$text ر.س' : text;
 }
@@ -19,9 +26,45 @@ int? parseMoney(String input) {
     s = s.replaceAll(arabic[i], '$i');
   }
   s = s.replaceAll('٫', '.').replaceAll('٬', '').replaceAll(',', '');
-  final value = double.tryParse(s);
-  if (value == null || value <= 0) return null;
+  final value = double.tryParse(s) ?? _calc(s);
+  if (value == null || value <= 0 || value.isNaN || value.isInfinite) return null;
   return (value * 100).round();
+}
+
+/// True when [input] is a sum to work out ("35+12.5"), not a plain number.
+bool isCalculation(String input) => RegExp(r'\d\s*[-+*/×÷−xX]\s*\d').hasMatch(input);
+
+/// Works out "35+12.5", "120÷3" or "3×18.5−10" (× and ÷ before + and −).
+double? _calc(String input) {
+  final s = input
+      .replaceAll('×', '*')
+      .replaceAll(RegExp('[xX]'), '*')
+      .replaceAll('÷', '/')
+      .replaceAll('−', '-')
+      .replaceAll(' ', '');
+  if (!RegExp(r'^\d+(\.\d+)?([-+*/]\d+(\.\d+)?)+$').hasMatch(s)) return null;
+  final nums = RegExp(r'\d+(\.\d+)?').allMatches(s).map((m) => double.parse(m.group(0)!)).toList();
+  final ops = RegExp(r'[-+*/]').allMatches(s).map((m) => m.group(0)!).toList();
+  final terms = <double>[nums.first];
+  final signs = <String>[];
+  for (var i = 0; i < ops.length; i++) {
+    final n = nums[i + 1];
+    switch (ops[i]) {
+      case '*':
+        terms[terms.length - 1] *= n;
+      case '/':
+        if (n == 0) return null;
+        terms[terms.length - 1] /= n;
+      default:
+        signs.add(ops[i]);
+        terms.add(n);
+    }
+  }
+  var total = terms.first;
+  for (var i = 0; i < signs.length; i++) {
+    total += signs[i] == '+' ? terms[i + 1] : -terms[i + 1];
+  }
+  return total;
 }
 
 final _day = DateFormat('yyyy-MM-dd');

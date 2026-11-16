@@ -11,7 +11,10 @@ class UpdateInfo {
   final int build;
   final String version;
   final String url;
-  const UpdateInfo(this.build, this.version, this.url);
+
+  /// What changed, one line per item (may be empty).
+  final String notes;
+  const UpdateInfo(this.build, this.version, this.url, [this.notes = '']);
 }
 
 /// Checks the public releases repository for a newer build than this one.
@@ -44,8 +47,9 @@ class Updater {
       if (build == null || apk == null) return null;
       final title = '${j['name'] ?? ''}';
       final version = RegExp(r'^[\d.]+').firstMatch(title)?.group(0) ?? '';
-      return UpdateInfo(build, version, '${apk['browser_download_url']}');
-    } catch (_) {
+      return UpdateInfo(build, version, '${apk['browser_download_url']}', '${j['body'] ?? ''}'.trim());
+    } catch (e) {
+      debugPrint('update check failed: $e');
       return null;
     } finally {
       client.close(force: true);

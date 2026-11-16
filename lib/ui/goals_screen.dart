@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'pickers.dart';
+import 'feedback.dart';
 import 'widgets.dart';
 
 class GoalsScreen extends StatelessWidget {
@@ -266,7 +267,10 @@ class _GoalFormState extends State<_GoalForm> {
                 if (widget.existing != null)
                   TextButton.icon(
                     onPressed: () async {
-                      await context.read<AppState>().deleteGoal(widget.existing!.id);
+                      final s = context.read<AppState>();
+                      final id = widget.existing!.id;
+                      await s.deleteGoal(id);
+                      showUndo('حُذف الهدف', () => s.restoreRow('goals', id));
                       if (context.mounted) Navigator.pop(context);
                     },
                     icon: const Icon(Icons.delete_outline),

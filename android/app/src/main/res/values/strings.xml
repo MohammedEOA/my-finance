@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">رصيدك وإضافة سريعة للمصروف والدخل</string>
+    <string name="shortcut_expense">مصروف جديد</string>
+    <string name="shortcut_income">دخل جديد</string>
+    <string name="shortcut_shop">قائمة التسوق</string>
+    <string name="tile_expense">مصروف جديد</string>
 </resources>

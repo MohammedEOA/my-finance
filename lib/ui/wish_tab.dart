@@ -6,6 +6,7 @@ import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
+import 'feedback.dart';
 import 'widgets.dart';
 
 /// One-off purchases to remember (not recorded as spent until bought).
@@ -205,7 +206,12 @@ class _WishFormState extends State<_WishForm> {
                     tooltip: 'حذف',
                     onPressed: () async {
                       Navigator.pop(context);
-                      await s.deleteWish(widget.w!.id);
+                      final id = widget.w!.id;
+                      await s.deleteWish(id);
+                      showUndo('حُذف «${widget.w!.name}»', () async {
+                        await s.restoreRow('wishlist', id);
+                        await s.restoreTxn('wish-$id');
+                      });
                     },
                   ),
               ],

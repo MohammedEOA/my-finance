@@ -425,6 +425,14 @@ class AppDatabase {
   Future<void> _softDelete(String table, String id) =>
       db.update(table, {'deleted': 1, 'updated_at': nowIso(), 'dirty': 1}, where: 'id = ?', whereArgs: [id]);
 
+  /// Undoes [_softDelete].
+  Future<void> restoreRow(String table, String id) => db.update(
+    table,
+    {'deleted': 0, 'updated_at': nowIso(), 'dirty': 1},
+    where: 'id = ? AND deleted = 1',
+    whereArgs: [id],
+  );
+
   // ---------- spaces & meta ----------
   Future<String?> getMeta(String key) async {
     final r = await db.query('meta', where: 'key = ?', whereArgs: [key]);
@@ -554,6 +562,14 @@ class AppDatabase {
     if (old != null) await _logTxn(id, 'delete', old, null);
     await _softDelete('transactions', id);
   }
+
+  /// Undoes a deletion. Nothing happens when the row is not deleted.
+  Future<void> restoreTxn(String id) => db.update(
+    'transactions',
+    {'deleted': 0, 'updated_at': nowIso(), 'dirty': 1},
+    where: 'id = ? AND deleted = 1',
+    whereArgs: [id],
+  );
 
   static const _txnFields = ['kind', 'amount', 'account_id', 'to_account_id', 'category_id', 'date', 'note', 'debt_id'];
 

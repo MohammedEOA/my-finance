@@ -5,7 +5,10 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
+import '../services/export.dart';
+import '../util/error_log.dart';
 import 'debt_detail_screen.dart';
+import 'feedback.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
 
@@ -30,9 +33,21 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     final weekly = s.freelanceWeekly;
     final owed = s.freelanceOwed;
     int sum(int Function(FreelanceReceipt) f) => list.fold(0, (a, r) => a + f(r));
+    final clients = s.clientTotals(list);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('العمل الحر'), actions: const [SpaceSwitcher()]),
+      appBar: AppBar(
+        title: const Text('العمل الحر'),
+        actions: [
+          if (weekly.isNotEmpty)
+            IconButton(
+              tooltip: 'كشف حساب $weekly (PDF)',
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              onPressed: () => _statement(context),
+            ),
+          const SpaceSwitcher(),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'add-freelance',
         onPressed: () => openFreelanceForm(context, null),
@@ -104,12 +119,38 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
               ),
             ),
           ),
+          if (clients.any((c) => c.client.isNotEmpty))
+            Card(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: ExpansionTile(
+                shape: const Border(),
+                leading: const Icon(Icons.groups_outlined),
+                title: Text('العملاء هذا الشهر (${clients.where((c) => c.client.isNotEmpty).length})'),
+                children: [
+                  for (final c in clients)
+                    ListTile(
+                      dense: true,
+                      title: Text(c.client.isEmpty ? 'بدون عميل' : c.client),
+                      subtitle: Text('${c.count} استلام · حصتي ${formatMoney(c.mine)}'),
+                      trailing: AmountText(c.total),
+                    ),
+                  ListTile(
+                    dense: true,
+                    title: const Text('كل الفترات'),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ClientsScreen())),
+                  ),
+                ],
+              ),
+            ),
           if (list.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
+            Padding(
+              padding: const EdgeInsets.all(24),
               child: EmptyHint(
                 icon: Icons.laptop,
-                text: 'لا يوجد استلام في هذا الشهر.\nاضغط «استلام مبلغ» لتسجيل ما وصلك وتوزيعه.',
+                text: 'لا يوجد استلام في هذا الشهر.\nسجّل ما وصلك ووزّعه بينك وبين الجهات.',
+                action: 'استلام مبلغ',
+                onAction: () => openFreelanceForm(context, null),
               ),
             )
           else
@@ -137,6 +178,27 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
         ],
       ),
     );
+  }
+
+  /// A PDF of what was held for and paid to the first party in a period.
+  Future<void> _statement(BuildContext context) async {
+    final s = context.read<AppState>();
+    final now = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: now,
+      initialDateRange: DateTimeRange(start: now.subtract(const Duration(days: 6)), end: now),
+      helpText: 'فترة الكشف',
+      saveText: 'إنشاء',
+    );
+    if (range == null) return;
+    try {
+      await Exporter(s).shareFreelanceStatement(range.start, range.end);
+    } catch (e, st) {
+      logError('statement', e, st);
+      showMessage('تعذّر إنشاء الكشف: $e');
+    }
   }
 
   Widget _line(String label, int v, {TxnKind? kind, bool bold = false}) => Padding(
@@ -465,8 +527,25 @@ class _FreelanceFormState extends State<FreelanceForm> {
           ),
           TextField(
             controller: _note,
-            decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+            decoration: const InputDecoration(
+              labelText: 'العميل أو ملاحظة (اختياري)',
+              helperText: 'اكتب اسم العميل ليُجمع ما استلمته منه في «العملاء»',
+            ),
           ),
+          if (context.read<AppState>().freelanceClients.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  for (final c in context.read<AppState>().freelanceClients.take(8))
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ActionChip(label: Text(c), onPressed: () => setState(() => _note.text = c)),
+                    ),
+                ],
+              ),
+            ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -476,6 +555,45 @@ class _FreelanceFormState extends State<FreelanceForm> {
           FilledButton(onPressed: _save, child: const Text('حفظ')),
         ],
       ),
+    );
+  }
+}
+
+/// What each client brought in, over all time or one year.
+class ClientsScreen extends StatelessWidget {
+  const ClientsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final all = s.freelanceReceipts;
+    final year = DateTime.now().year;
+    final totals = s.clientTotals(all);
+    final thisYear = {for (final c in s.clientTotals(all.where((r) => r.date.year == year))) foldAr(c.client): c};
+    return Scaffold(
+      appBar: AppBar(title: const Text('عملاء العمل الحر')),
+      body: totals.isEmpty
+          ? const Center(
+              child: EmptyHint(icon: Icons.groups_outlined, text: 'اكتب اسم العميل عند تسجيل الاستلام ليظهر هنا.'),
+            )
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                for (final c in totals)
+                  ListTile(
+                    leading: CircleAvatar(child: Text(c.client.isEmpty ? '؟' : c.client.characters.first)),
+                    title: Text(c.client.isEmpty ? 'بدون عميل' : c.client),
+                    subtitle: Text(
+                      [
+                        '${c.count} استلام',
+                        'حصتي ${formatMoney(c.mine)}',
+                        if (thisYear[foldAr(c.client)] case final y?) 'في $year: ${formatMoney(y.total)}',
+                      ].join(' · '),
+                    ),
+                    trailing: AmountText(c.total),
+                  ),
+              ],
+            ),
     );
   }
 }

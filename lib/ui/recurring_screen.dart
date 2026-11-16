@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/insights.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
+import 'feedback.dart';
 import 'widgets.dart';
 
 class RecurringScreen extends StatelessWidget {
@@ -64,6 +66,7 @@ class RecurringList extends StatelessWidget {
               subtitle: Text(
                 r.active
                     ? '${frequencyLabels[r.frequency]} · القادم ${formatShortDate(r.nextDate)}'
+                          '${r.kind == TxnKind.expense && r.frequency != Frequency.yearly ? '\nفي السنة ${formatMoney(s.yearlyCost(r))}' : ''}'
                           '${r.timesLeft != null ? ' · متبقي ${r.timesLeft} من المرات' : ''}'
                     : '${frequencyLabels[r.frequency]} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
               ),
@@ -310,7 +313,10 @@ class _RecurringFormState extends State<RecurringForm> {
                 tooltip: 'حذف',
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () async {
-                  await context.read<AppState>().deleteRecurring(widget.existing!.id);
+                  final s = context.read<AppState>();
+                  final id = widget.existing!.id;
+                  await s.deleteRecurring(id);
+                  showUndo('حُذفت العملية المتكررة', () => s.restoreRow('recurring', id));
                   if (context.mounted) Navigator.pop(context);
                 },
               ),

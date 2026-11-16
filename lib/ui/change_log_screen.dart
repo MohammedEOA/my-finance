@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'feedback.dart';
 import 'widgets.dart';
 
 /// Every transaction that was edited or deleted, newest first.
@@ -83,6 +84,23 @@ class _ChangeTile extends StatelessWidget {
         children: [
           Text([acc(b.accountId), 'عملية ${formatShortDate(b.date)}', if (b.note.isNotEmpty) b.note].join(' · ')),
           for (final d in diffs) Text(d),
+          // A deleted record can come back as long as what it belongs to still exists.
+          if (c.deleted &&
+              !s.allTxns.any((t) => t.id == c.txnId) &&
+              s.account(b.accountId) != null &&
+              (b.debtId == null || s.debt(b.debtId) != null))
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+                onPressed: () async {
+                  await s.restoreTxn(c.txnId);
+                  showMessage('رجعت العملية كما كانت');
+                },
+                icon: const Icon(Icons.restore, size: 18),
+                label: const Text('استرجاع'),
+              ),
+            ),
           Text(
             '${c.deleted ? 'حُذفت' : 'عُدّلت'} ${formatShortDate(c.at)} · ${formatTime(c.at)}',
             style: small?.copyWith(color: c.deleted ? theme.colorScheme.error : theme.colorScheme.outline),
