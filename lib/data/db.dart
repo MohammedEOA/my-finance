@@ -43,7 +43,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 14,
+        version: 15,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -60,6 +60,7 @@ class AppDatabase {
           await _createV12Schema(db);
           await _createV13Schema(db);
           await _createV14Schema(db);
+          await _createV15Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -78,6 +79,7 @@ class AppDatabase {
           if (from < 12) await _createV12Schema(db);
           if (from < 13) await _createV13Schema(db);
           if (from < 14) await _createV14Schema(db);
+          if (from < 15) await _createV15Schema(db);
         },
       ),
     );
@@ -309,6 +311,11 @@ class AppDatabase {
         bought_by TEXT NOT NULL DEFAULT '',
         $tail)''');
     await db.execute('ALTER TABLE debts ADD COLUMN plan TEXT');
+  }
+
+  /// Bills paid by the expenses recorded in their category.
+  static Future<void> _createV15Schema(Database db) async {
+    await db.execute('ALTER TABLE recurring ADD COLUMN from_category INTEGER NOT NULL DEFAULT 0');
   }
 
   /// Default cash account and categories for a new space.

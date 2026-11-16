@@ -20,6 +20,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   TxnKind? _kind;
   String? _accountId;
+  String? _categoryId;
   String _query = '';
 
   @override
@@ -29,6 +30,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
     final list = s.txnsInMonth(_month).where((t) {
       if (_kind != null && t.kind != _kind) return false;
       if (_accountId != null && t.accountId != _accountId && t.toAccountId != _accountId) return false;
+      if (_categoryId != null && t.categoryId != _categoryId) return false;
       if (q.isEmpty) return true;
       final cat = s.category(t.categoryId)?.name ?? '';
       final person = s.debt(t.debtId)?.person ?? '';
@@ -125,6 +127,28 @@ class _TxnsScreenState extends State<TxnsScreen> {
                           for (final a in s.accounts) DropdownMenuItem(value: a.id, child: Text(a.name)),
                         ],
                         onChanged: (v) => setState(() => _accountId = v),
+                      ),
+                      const SizedBox(width: 12),
+                      DropdownButton<String?>(
+                        value: _categoryId,
+                        hint: const Text('كل التصنيفات'),
+                        underline: const SizedBox(),
+                        items: [
+                          const DropdownMenuItem(value: null, child: Text('كل التصنيفات')),
+                          for (final c in [...s.categoriesOf(TxnKind.expense), ...s.categoriesOf(TxnKind.income)])
+                            DropdownMenuItem(
+                              value: c.id,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(iconFor(c.icon), color: Color(c.color), size: 18),
+                                  const SizedBox(width: 6),
+                                  Text(c.name),
+                                ],
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _categoryId = v),
                       ),
                     ],
                   ),

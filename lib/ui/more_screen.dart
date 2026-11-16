@@ -14,8 +14,9 @@ import 'categories_screen.dart';
 import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
+import 'reports_screen.dart';
 
-const appVersion = '0.7.6';
+const appVersion = '0.7.7';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -61,6 +62,12 @@ class MoreScreen extends StatelessWidget {
               );
               if (ok == true) await s.setSimpleMode(true);
             },
+          ),
+          ListTile(
+            leading: const Icon(Icons.bar_chart),
+            title: const Text('التقارير'),
+            subtitle: const Text('الدخل والمصروف حسب التصنيف لكل شهر'),
+            onTap: () => open(const ReportsScreen()),
           ),
           ListTile(
             leading: const Icon(Icons.pie_chart_outline),

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/freelance.dart';
 import '../util/format.dart';
 import 'widgets.dart';
 
@@ -99,12 +100,27 @@ class MonthOutlookCard extends StatelessWidget {
                 AmountText(s.totalBalance),
               ],
             ),
-            Row(
-              children: [
-                const Expanded(child: Text('مدفوعات متبقية (مع المتأخرات)')),
-                AmountText(o.dueOut, kind: TxnKind.expense),
-              ],
-            ),
+            if (o.billsOut > 0)
+              Row(
+                children: [
+                  const Expanded(child: Text('فواتير متبقية (مع المتأخرات)')),
+                  AmountText(o.billsOut, kind: TxnKind.expense),
+                ],
+              ),
+            if (o.dueOut > 0)
+              Row(
+                children: [
+                  const Expanded(child: Text('عمليات متكررة قادمة')),
+                  AmountText(o.dueOut, kind: TxnKind.expense),
+                ],
+              ),
+            if (o.freelanceOut > 0)
+              Row(
+                children: [
+                  Expanded(child: Text('مستحق لـ${s.freelanceWeekly} (العمل الحر)')),
+                  AmountText(o.freelanceOut, kind: TxnKind.expense),
+                ],
+              ),
             if (o.debtsOut > 0)
               Row(
                 children: [
@@ -163,6 +179,7 @@ class _RecurringFormState extends State<RecurringForm> {
   late DateTime _start;
   late bool _active;
   late bool _confirm;
+  late bool _fromCategory;
   String? _error;
 
   @override
@@ -174,6 +191,7 @@ class _RecurringFormState extends State<RecurringForm> {
     _start = e?.nextDate ?? DateTime.now();
     _active = e?.active ?? true;
     _confirm = e?.confirm ?? true;
+    _fromCategory = e?.fromCategory ?? false;
     _categoryId = e?.categoryId;
     _accountId = e?.accountId;
     _toAccountId = e?.toAccountId;
@@ -187,7 +205,7 @@ class _RecurringFormState extends State<RecurringForm> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm|${_times.text}';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm|$_fromCategory|${_times.text}';
   bool get _dirty => widget.existing == null
       ? _amount.text.trim().isNotEmpty || _note.text.trim().isNotEmpty || _times.text.trim().isNotEmpty
       : _snapshot != _initial;
@@ -222,6 +240,7 @@ class _RecurringFormState extends State<RecurringForm> {
       nextDate: _start,
       active: _active,
       confirm: _confirm,
+      fromCategory: _confirm && _kind == TxnKind.expense && _fromCategory,
       snoozeDate: e != null && dayString(e.nextDate) == dayString(_start) ? e.snoozeDate : null,
       partial: e?.partial ?? 0,
       arrears: e?.arrears ?? 0,
@@ -394,6 +413,14 @@ class _RecurringFormState extends State<RecurringForm> {
               value: _confirm,
               onChanged: (v) => setState(() => _confirm = v),
             ),
+            if (_confirm && _kind == TxnKind.expense)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('مصروفات هذا التصنيف تُحسب سداداً لها'),
+                subtitle: const Text('كل مصروف تسجّله في نفس التصنيف من موعدها حتى الموعد التالي يُخصم منها تلقائياً'),
+                value: _fromCategory,
+                onChanged: (v) => setState(() => _fromCategory = v),
+              ),
             if (startsPast && _confirm)
               Text(
                 'التاريخ في الماضي: يُعتبر آخر موعد فائت هو المستحق الآن، دون احتساب ما قبله.',
@@ -478,7 +505,8 @@ class BillTile extends StatelessWidget {
                       : ''}',
                   style: late ? const TextStyle(color: expenseColor) : null,
                 ),
-                if (r.partial > 0) Text('دُفع ${formatMoney(r.partial)} · الباقي ${formatMoney(r.remaining)}'),
+                if (r.amount - s.billLeft(r) > 0)
+                  Text('دُفع ${formatMoney(r.amount - s.billLeft(r))} · الباقي ${formatMoney(s.billLeft(r))}'),
                 if (r.arrears > 0)
                   Text(
                     'متأخرات سابقة: ${formatMoney(r.arrears)}',
@@ -486,7 +514,7 @@ class BillTile extends StatelessWidget {
                   ),
               ],
             ),
-            trailing: AmountText(r.remaining, kind: r.kind),
+            trailing: AmountText(s.billLeft(r), kind: r.kind),
             onTap: onEdit,
           ),
           Padding(
@@ -536,7 +564,7 @@ class BillTile extends StatelessWidget {
   Future<void> _pay(BuildContext context, Recurring r, _PayMode mode) async {
     final s = context.read<AppState>();
     final suggested = switch (mode) {
-      _PayMode.full => r.remaining,
+      _PayMode.full => s.billLeft(r),
       _PayMode.partial => 0,
       _PayMode.arrears => r.arrears,
     };
@@ -560,7 +588,7 @@ class BillTile extends StatelessWidget {
                 if (mode == _PayMode.partial)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('المطلوب ${formatMoney(r.remaining)}. ما لم يُدفع حتى الموعد القادم يُحسب متأخرات.'),
+                    child: Text('المطلوب ${formatMoney(s.billLeft(r))}. ما لم يُدفع حتى الموعد القادم يُحسب متأخرات.'),
                   ),
                 TextField(
                   controller: amount,
@@ -616,7 +644,7 @@ class BillTile extends StatelessWidget {
         );
       case _PayMode.partial:
         await s.payBillPartly(r, value, paidOn: date, accountId: accountId);
-        final left = r.remaining - value;
+        final left = s.billLeft(r) - value;
         messenger.showSnackBar(
           SnackBar(content: Text(left > 0 ? 'تم. الباقي ${formatMoney(left)}' : 'تم سداد المبلغ كاملاً')),
         );

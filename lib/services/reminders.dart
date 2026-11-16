@@ -107,9 +107,10 @@ class Reminders {
     }
 
     final today = DateTime(now.year, now.month, now.day);
-    for (final r in s.allRecurring.where((r) => r.active && r.confirm)) {
+    // A bill already covered by its category's expenses needs no reminder.
+    for (final r in s.allRecurring.where((r) => r.active && r.confirm && !(r.fromCategory && s.billLeft(r) == 0))) {
       final name = r.note.isNotEmpty ? r.note : (s.category(r.categoryId)?.name ?? 'فاتورة');
-      final body = '${formatMoney(r.amount)} · افتح التطبيق واضغط «تم» بعد السداد';
+      final body = '${formatMoney(r.fromCategory ? s.billLeft(r) : r.amount)} · افتح التطبيق واضغط «تم» بعد السداد';
       final d = r.dueDate;
       if (d.isBefore(today)) {
         // Overdue and not postponed: remind every morning until handled.

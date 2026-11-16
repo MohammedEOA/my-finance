@@ -7,6 +7,7 @@ import '../data/db.dart';
 import '../data/models.dart';
 import '../data/purchases.dart';
 import '../util/format.dart';
+import 'freelance.dart';
 
 /// All read-only calculations over one space's data. Balances are always
 /// recomputed from transactions, so a balance can never drift out of sync.
@@ -668,7 +669,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final today = DateTime.now();
     final end = DateTime(today.year, today.month, today.day);
     var created = 0;
-    for (final r in await _db.recurring()) {
+    final all = await _db.recurring();
+    // Bills paid by their category's expenses need the transactions (not loaded yet at start).
+    final txnsNow = all.any((r) => r.fromCategory && r.confirm) ? await _db.transactions() : const <Txn>[];
+    for (final r in all) {
       if (!r.active) continue;
       if (r.confirm) {
         // An unpaid occurrence becomes arrears once the next one arrives.
@@ -679,7 +683,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
           if (following.isAfter(end)) break;
           if (b.endDate != null && following.isAfter(b.endDate!)) break; // the last one waits to be paid
           if (b.snoozeDate != null && !b.snoozeDate!.isBefore(following)) break;
-          b = b.copyWith(arrears: b.arrears + b.remaining, partial: 0, nextDate: following, clearSnooze: true);
+          final left = (b.remaining - coveredByCategory(b, txnsNow)).clamp(0, b.amount);
+          b = b.copyWith(arrears: b.arrears + left, partial: 0, nextDate: following, clearSnooze: true);
         }
         if (!identical(b, r)) await _db.saveRecurring(b, r.spaceId);
         continue;
@@ -709,12 +714,38 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return created;
   }
 
+  /// Expenses recorded in [r]'s category (not through the bill itself) from
+  /// the current occurrence's date until the next one. Only for bills marked
+  /// [Recurring.fromCategory].
+  int coveredByCategory(Recurring r, [List<Txn>? source]) {
+    if (!r.fromCategory || r.kind != TxnKind.expense || r.categoryId == null) return 0;
+    final from = DateTime(r.nextDate.year, r.nextDate.month, r.nextDate.day);
+    final to = r.after(from);
+    return (source ?? _allTxns)
+        .where(
+          (t) =>
+              t.kind == TxnKind.expense &&
+              t.categoryId == r.categoryId &&
+              (r.spaceId.isEmpty || t.spaceId == r.spaceId) &&
+              !t.id.startsWith('r-${r.id}-') &&
+              !t.date.isBefore(from) &&
+              t.date.isBefore(to),
+        )
+        .fold(0, (a, t) => a + t.amount);
+  }
+
+  /// Still owed for the current occurrence after partial payments and, for
+  /// bills paid through their category, the expenses recorded there.
+  int billLeft(Recurring r) => (r.remaining - coveredByCategory(r)).clamp(0, r.amount);
+
   /// Bills waiting for the owner's confirmation: with arrears, overdue, or due
   /// within [days]. Most urgent first.
   List<Recurring> billsDue({int days = 3}) {
     final now = DateTime.now();
     final limit = DateTime(now.year, now.month, now.day + days);
-    return recurring.where((r) => r.confirm && ((r.active && !r.dueDate.isAfter(limit)) || r.arrears > 0)).toList()
+    return recurring
+        .where((r) => r.confirm && ((r.active && !r.dueDate.isAfter(limit) && billLeft(r) > 0) || r.arrears > 0))
+        .toList()
       ..sort(compareBills);
   }
 
@@ -747,7 +778,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// The next date follows the original schedule, not the day it was paid.
   Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
     final base = 'r-${r.id}-${dayString(r.nextDate)}';
-    await _billTxn(r, r.partial == 0 ? base : '$base-final', amount ?? r.remaining, paidOn, accountId);
+    await _billTxn(r, r.partial == 0 ? base : '$base-final', amount ?? billLeft(r), paidOn, accountId);
     await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true, partial: 0), r.spaceId);
     await _afterLocalChange();
   }
@@ -755,7 +786,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Pays part of the current occurrence. What stays unpaid when the next
   /// occurrence arrives becomes arrears.
   Future<void> payBillPartly(Recurring r, int amount, {DateTime? paidOn, String? accountId}) async {
-    if (amount >= r.remaining) return markBillPaid(r, amount: amount, paidOn: paidOn, accountId: accountId);
+    if (amount >= billLeft(r)) return markBillPaid(r, amount: amount, paidOn: paidOn, accountId: accountId);
     final id = 'r-${r.id}-${dayString(r.nextDate)}-p${DateTime.now().millisecondsSinceEpoch}';
     await _billTxn(r, id, amount, paidOn, accountId);
     await _db.saveRecurring(r.copyWith(partial: r.partial + amount), r.spaceId);
@@ -785,41 +816,52 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// What the rest of this month still holds: recurring payments not yet made
   /// (including arrears), expected recurring income, and the balance after both.
-  ({int dueOut, int dueIn, int debtsOut, int debtsIn, int balanceAfter}) monthOutlook() {
+  ({int billsOut, int dueOut, int dueIn, int debtsOut, int debtsIn, int freelanceOut, int balanceAfter})
+  monthOutlook() {
     final now = DateTime.now();
     final monthEnd = DateTime(now.year, now.month + 1, 0);
-    var dueOut = 0, dueIn = 0;
+    var billsOut = 0, dueOut = 0, dueIn = 0;
     for (final r in recurring.where((r) => r.active && r.kind != TxnKind.transfer)) {
       var owed = r.arrears;
       var d = r.nextDate;
       var first = true;
       var guard = 0;
       while (!d.isAfter(monthEnd) && (r.endDate == null || !d.isAfter(r.endDate!)) && guard++ < 60) {
-        owed += first ? r.remaining : r.amount;
+        owed += first ? billLeft(r) : r.amount;
         first = false;
         d = r.after(d);
       }
-      if (r.kind == TxnKind.expense) {
+      if (r.kind == TxnKind.expense && r.confirm) {
+        billsOut += owed;
+      } else if (r.kind == TxnKind.expense) {
         dueOut += owed;
       } else {
         dueIn += owed;
       }
     }
-    var debtsOut = 0, debtsIn = 0;
+    var debtsOut = 0, debtsIn = 0, freelanceOut = 0;
+    final weekly = freelanceWeekly;
     for (final d in debts) {
       final due = dueOnDebtBy(d, monthEnd);
       if (d.direction == DebtDirection.iOwe) {
-        debtsOut += due;
+        // What is held for the freelance weekly party is owed in full, date or not.
+        if (weekly.isNotEmpty && d.person == weekly) {
+          freelanceOut += remainingOf(d);
+        } else {
+          debtsOut += due;
+        }
       } else {
         debtsIn += due;
       }
     }
     return (
+      billsOut: billsOut,
       dueOut: dueOut,
       dueIn: dueIn,
       debtsOut: debtsOut,
       debtsIn: debtsIn,
-      balanceAfter: totalBalance - dueOut + dueIn - debtsOut + debtsIn,
+      freelanceOut: freelanceOut,
+      balanceAfter: totalBalance - billsOut - dueOut + dueIn - debtsOut + debtsIn - freelanceOut,
     );
   }
 
@@ -1689,11 +1731,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Saves a debt. When [accountId] is given, the money is recorded as leaving
   /// (lent) or entering (borrowed) that account on the start date.
   /// Adds [amount] to an existing debt and records when (shown in its history).
-  Future<void> addToDebt(Debt d, int amount, String accountId, DateTime date, String note) async {
+  Future<void> addToDebt(Debt d, int amount, String accountId, DateTime date, String note, {String? id}) async {
     await _db.saveDebtRow(d.copyWith(amount: d.amount + amount), currentSpaceId);
     await _db.saveTxn(
       Txn(
-        id: 'add-${d.id}-${DateTime.now().microsecondsSinceEpoch}',
+        id: id ?? 'add-${d.id}-${DateTime.now().microsecondsSinceEpoch}',
         kind: d.openingKind,
         amount: amount,
         accountId: accountId,
@@ -1707,9 +1749,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   /// Undoes one addition to a debt.
-  Future<void> removeDebtIncrease(Debt d, Txn t) async {
+  /// [amount] overrides the debt's new total.
+  Future<void> removeDebtIncrease(Debt d, Txn t, {int? amount}) async {
     await _db.deleteTxn(t.id);
-    await _db.saveDebtRow(d.copyWith(amount: d.amount - t.amount), currentSpaceId);
+    await _db.saveDebtRow(d.copyWith(amount: amount ?? d.amount - t.amount), currentSpaceId);
     await _afterLocalChange();
   }
 
@@ -1803,7 +1846,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return true;
   }
 
-  Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId}) async {
+  Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId, String? openingId}) async {
     await _db.saveDebt(d, schedule, currentSpaceId);
     final existing = openingTxnOf(d);
     if (accountId == null) {
@@ -1811,7 +1854,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     } else {
       await _db.saveTxn(
         Txn(
-          id: existing?.id ?? newId(),
+          id: existing?.id ?? openingId ?? newId(),
           kind: d.openingKind,
           amount: d.amount - increasesOf(d).fold<int>(0, (a, t) => a + t.amount),
           accountId: accountId,

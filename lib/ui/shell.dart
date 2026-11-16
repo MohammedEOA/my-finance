@@ -18,7 +18,7 @@ import 'debts_screen.dart';
 import 'home_screen.dart';
 import 'more_screen.dart';
 import 'purchases_screen.dart';
-import 'reports_screen.dart';
+import 'freelance_screen.dart';
 import 'txns_screen.dart';
 
 class Shell extends StatefulWidget {
@@ -92,7 +92,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
-  static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), PurchasesScreen(), ReportsScreen(), MoreScreen()];
+  static const _pages = [HomeScreen(), TxnsScreen(), DebtsScreen(), PurchasesScreen(), FreelanceScreen(), MoreScreen()];
 
   @override
   Widget build(BuildContext context) {
@@ -101,8 +101,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (mode.$3) return PurchasesScreen.simple();
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),
-      // The transactions, debts and purchases tabs have their own add buttons.
-      floatingActionButton: _index == 1 || _index == 2 || _index == 3
+      // The transactions, debts, purchases and freelance tabs have their own add buttons.
+      floatingActionButton: _index >= 1 && _index <= 4
           ? null
           : FloatingActionButton(
               heroTag: 'add-txn',
@@ -131,9 +131,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             label: 'المشتريات',
           ),
           NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart),
-            label: 'التقارير',
+            icon: Icon(Icons.laptop_outlined),
+            selectedIcon: Icon(Icons.laptop),
+            label: 'العمل الحر',
           ),
           NavigationDestination(icon: Icon(Icons.more_horiz), label: 'المزيد'),
         ],

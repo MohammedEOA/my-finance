@@ -5,6 +5,7 @@ import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/services/export.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/util/format.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -208,7 +209,7 @@ void main() {
       ),
     );
     final o = s.monthOutlook();
-    expect(o.dueOut, 20000);
+    expect(o.billsOut, 20000);
     expect(o.balanceAfter, 500000 - 20000);
   });
 
@@ -347,5 +348,99 @@ void main() {
     expect(after('t2'), start + 7000);
     expect(after('t3'), start + 6500);
     expect(after('t3'), s.balanceOf(a.id));
+  });
+
+  test('freelance: weekly party is held as owed, second party paid at once', () async {
+    final bank = s.accounts.first.id;
+    await s.saveAccount(
+      Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 50000, color: 0xFF000000),
+    );
+    final incCat = s.freelanceIncomeCategory!;
+    final expCat = s.categoriesOf(TxnKind.expense).first.id;
+    final start = s.balanceOf(bank);
+    await s.saveFreelance(
+      total: 100000,
+      accountId: bank,
+      incomeCategoryId: incCat,
+      date: DateTime.now(),
+      first: 30000,
+      firstName: 'المكتب',
+      second: 20000,
+      secondName: 'خالد',
+      secondAccountId: 'cash2',
+      secondCategoryId: expCat,
+    );
+    final r = s.freelanceReceipts.single;
+    expect(r.total, 100000);
+    expect(r.mine, 50000);
+    expect(r.firstPart, 30000);
+    expect(r.secondName, 'خالد');
+    expect(s.balanceOf(bank), start + 100000);
+    expect(s.balanceOf('cash2'), 30000);
+    expect(s.freelanceWeekly, 'المكتب');
+    expect(s.freelanceOwed, 30000);
+    expect(s.monthOutlook().freelanceOut, 30000);
+    // A second receipt adds to the same weekly debt.
+    await s.saveFreelance(
+      total: 50000,
+      accountId: bank,
+      incomeCategoryId: incCat,
+      date: DateTime.now(),
+      first: 10000,
+      firstName: 'المكتب',
+    );
+    expect(s.freelanceOwed, 40000);
+    expect(s.debts.where((d) => d.person == 'المكتب'), hasLength(1));
+    await s.payFreelanceWeekly(40000, bank, DateTime.now());
+    expect(s.freelanceOwed, 0);
+    expect(s.balanceOf(bank), start + 150000 - 40000);
+    // Editing replaces the records; deleting removes them all.
+    await s.saveFreelance(
+      id: r.id,
+      total: 90000,
+      accountId: bank,
+      incomeCategoryId: incCat,
+      date: DateTime.now(),
+      first: 30000,
+      firstName: 'المكتب',
+    );
+    expect(s.freelanceReceipts, hasLength(2));
+    expect(s.balanceOf('cash2'), 50000);
+    for (final x in s.freelanceReceipts) {
+      await s.deleteFreelance(x.id);
+    }
+    expect(s.freelanceReceipts, isEmpty);
+    expect(s.balanceOf(bank), start - 40000);
+  });
+
+  test('a monthly allowance is paid by the expenses recorded in its category', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, 1);
+    await s.saveRecurring(
+      Recurring(
+        id: 'm1',
+        kind: TxnKind.expense,
+        amount: 100000,
+        accountId: acc,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+        fromCategory: true,
+      ),
+    );
+    final r = s.recurring.single;
+    expect(s.billLeft(r), 100000);
+    await s.saveTxn(Txn(id: 'e1', kind: TxnKind.expense, amount: 30000, accountId: acc, categoryId: cat, date: due));
+    expect(s.billLeft(s.recurring.single), 70000);
+    expect(s.monthOutlook().billsOut, 70000);
+    await s.saveTxn(Txn(id: 'e2', kind: TxnKind.expense, amount: 90000, accountId: acc, categoryId: cat, date: due));
+    expect(s.billLeft(s.recurring.single), 0);
+    expect(s.billsDue(), isEmpty);
+    await s.deleteTxn('e2');
+    expect(s.billLeft(s.recurring.single), 70000);
   });
 }

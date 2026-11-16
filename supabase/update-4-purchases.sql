@@ -139,3 +139,6 @@ begin
 end $$;
 revoke all on function public.rename_space(text, text) from public, anon;
 grant execute on function public.rename_space(text, text) to authenticated;
+
+-- v0.7.7: a bill paid by the expenses recorded in its category.
+alter table public.recurring add column if not exists from_category int not null default 0;

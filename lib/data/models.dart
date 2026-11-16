@@ -365,6 +365,10 @@ class Recurring {
   /// Date of the last occurrence when it repeats a set number of times (null = no end).
   final DateTime? endDate;
 
+  /// Expenses recorded in the bill's category count as payments toward it
+  /// (a monthly allowance spent bit by bit).
+  final bool fromCategory;
+
   /// Occurrences still to come, counting the current one (null = no end).
   int? get timesLeft {
     if (endDate == null) return null;
@@ -413,6 +417,7 @@ class Recurring {
     this.partial = 0,
     this.arrears = 0,
     this.endDate,
+    this.fromCategory = false,
   });
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -433,6 +438,7 @@ class Recurring {
     partial: (m['partial'] as int?) ?? 0,
     arrears: (m['arrears'] as int?) ?? 0,
     endDate: m['end_date'] == null ? null : DateTime.parse(m['end_date'] as String),
+    fromCategory: ((m['from_category'] as int?) ?? 0) == 1,
   );
 
   Map<String, Object?> toMap() => {
@@ -452,6 +458,7 @@ class Recurring {
     'partial': partial,
     'arrears': arrears,
     'end_date': endDate == null ? null : dayString(endDate!),
+    'from_category': fromCategory ? 1 : 0,
   };
 
   Recurring copyWith({
@@ -481,6 +488,7 @@ class Recurring {
     partial: partial ?? this.partial,
     arrears: arrears ?? this.arrears,
     endDate: clearEnd ? null : (endDate ?? this.endDate),
+    fromCategory: fromCategory,
   );
 
   /// The occurrence after [d], keeping the original day of month where possible.
