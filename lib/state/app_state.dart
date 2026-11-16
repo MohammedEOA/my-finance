@@ -8,6 +8,7 @@ import '../data/models.dart';
 import '../data/purchases.dart';
 import '../util/format.dart';
 import 'freelance.dart';
+import 'reports.dart';
 
 /// All read-only calculations over one space's data. Balances are always
 /// recomputed from transactions, so a balance can never drift out of sync.
@@ -419,6 +420,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _filter();
     loaded = true;
     notifyListeners();
+    try {
+      await recordOutlook();
+    } catch (_) {}
     await _notifyRequests();
     await onChanged?.call(this);
   }

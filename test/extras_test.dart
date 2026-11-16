@@ -6,6 +6,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/services/export.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
+import 'package:my_finance/state/reports.dart';
 import 'package:my_finance/util/format.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -495,5 +496,50 @@ void main() {
     Recurring r(String id) => s.recurring.firstWhere((x) => x.id == id);
     expect(s.billLeft(r('early')), 0);
     expect(s.billLeft(r('late')), 40000);
+  });
+
+  test('reports: repayments, debts over time and the saved outlook', () async {
+    final acc = s.accounts.first.id;
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month - 2, 5);
+    await s.saveDebt(
+      Debt(
+        id: 'd1',
+        direction: DebtDirection.iOwe,
+        person: 'سعد',
+        amount: 90000,
+        mode: DebtMode.free,
+        startDate: start,
+      ),
+      const [],
+      accountId: acc,
+    );
+    await s.addPayment(s.debt('d1')!, 30000, acc, DateTime(now.year, now.month - 1, 10), '');
+    await s.addPayment(s.debt('d1')!, 20000, acc, now, '');
+    expect(s.debtRepayments(s.txnsInMonth(now)).single.amount, 20000);
+    expect(s.repaymentsByPerson(s.txns).single.value, 50000);
+    expect(s.debtsAt(DateTime(now.year, now.month - 2, 4)).$1, 0);
+    expect(s.debtsAt(DateTime(now.year, now.month - 2, 20)).$1, 90000);
+    expect(s.debtsAt(DateTime(now.year, now.month - 1, 20)).$1, 60000);
+    expect(s.debtsAt(now).$1, 40000);
+    final dates = s.trendDates(TrendPeriod.all);
+    expect(dates.length, 3);
+    expect(s.balanceAt(now), s.totalBalance);
+    final h = await s.outlookHistory();
+    expect(h[dayString(now)], s.monthOutlook().balanceAfter);
+    expect(s.outlookSeries([now], h).single, s.monthOutlook().balanceAfter);
+  });
+
+  test('freelance income added from the add button shows in the freelance list', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.freelanceIncomeCategory!;
+    await s.saveTxn(
+      Txn(id: 'p1', kind: TxnKind.income, amount: 7000, accountId: acc, categoryId: cat, date: DateTime.now()),
+    );
+    final r = s.freelanceReceipts.single;
+    expect(r.total, 7000);
+    expect(r.mine, 7000);
+    await s.deleteFreelance(r.id);
+    expect(s.txns, isEmpty);
   });
 }

@@ -71,3 +71,20 @@ jobs:
           body: "نزّل ملف my-finance.apk وثبّته على جوالك."
           files: my-finance.apk
           make_latest: true
+
+      # In-app updates: the APK is also published to a public repository that
+      # the app checks. Skipped until the RELEASES_TOKEN secret is added.
+      - name: Publish for in-app updates
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, skipping"; exit 0; fi
+          ver=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]*).*/\1/')
+          notes="نسخة $ver من تطبيق مالي"
+          for i in 1 2 3; do
+            gh release create "build-${{ github.run_number }}" my-finance.apk \
+              --repo MohammedEOA/my-finance-releases \
+              --title "$ver (${{ github.run_number }})" --notes "$notes" --latest && exit 0
+            sleep 20
+          done
+          exit 1

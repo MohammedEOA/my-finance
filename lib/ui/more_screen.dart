@@ -5,6 +5,7 @@ import '../services/purchases_excel.dart';
 
 import '../services/export.dart';
 import '../services/sync.dart';
+import '../services/updater.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'account_screen.dart';
@@ -16,8 +17,9 @@ import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 import 'reports_screen.dart';
+import 'update_screen.dart';
 
-const appVersion = '0.7.8';
+const appVersion = '0.7.9';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -63,6 +65,17 @@ class MoreScreen extends StatelessWidget {
               );
               if (ok == true) await s.setSimpleMode(true);
             },
+          ),
+          ValueListenableBuilder<UpdateInfo?>(
+            valueListenable: Updater.available,
+            builder: (context, u, _) => ListTile(
+              leading: Badge(isLabelVisible: u != null, child: const Icon(Icons.system_update_outlined)),
+              title: const Text('تحديث التطبيق'),
+              subtitle: Text(
+                u == null ? 'النسخة $appVersion · تحقق من وجود نسخة جديدة' : 'نسخة جديدة متاحة، اضغط للتحديث',
+              ),
+              onTap: () => open(const UpdateScreen()),
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.history),

@@ -61,7 +61,13 @@ extension Freelance on AppState {
       }
       parts.putIfAbsent(k, () => {})[role] = t;
     }
+    // Income recorded from the add button in the freelance category counts too.
+    final cat = freelanceIncomeCategory;
     final out = [
+      if (cat != null)
+        for (final t in txns)
+          if (t.kind == TxnKind.income && t.categoryId == cat && !t.id.startsWith('fl-'))
+            FreelanceReceipt('txn:${t.id}', income: t),
       for (final e in parts.entries)
         FreelanceReceipt(
           e.key,
@@ -117,9 +123,8 @@ extension Freelance on AppState {
   }
 
   String? get freelanceIncomeCategory {
-    for (final r in freelanceReceipts) {
-      final c = r.income?.categoryId;
-      if (c != null && category(c) != null) return c;
+    for (final t in txns) {
+      if (t.id.startsWith('fl-') && t.kind == TxnKind.income && category(t.categoryId) != null) return t.categoryId;
     }
     final inc = categoriesOf(TxnKind.income);
     return (inc.where((c) => c.icon == 'freelance').firstOrNull ?? inc.where((c) => c.name.contains('حر')).firstOrNull)

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/freelance.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
 import 'widgets.dart';
@@ -123,7 +124,21 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       note: _note.text.trim(),
       receipt: _receipt,
     );
-    if (others != null) {
+    if (others != null && _categoryId != null && _categoryId == s.freelanceIncomeCategory) {
+      // Freelance income goes through the freelance tab's records, so it shows there.
+      await s.saveFreelance(
+        total: amount,
+        accountId: _accountId!,
+        incomeCategoryId: _categoryId!,
+        date: _date,
+        note: _note.text.trim(),
+        first: others,
+        firstName: s.freelanceWeekly.isNotEmpty ? s.freelanceWeekly : (s.category(_categoryId)?.name ?? 'العمل الحر'),
+        second: second ?? 0,
+        secondName: _parties == 2 ? _secondName.text : '',
+        secondAccountId: _parties == 2 ? _secondAccount : null,
+      );
+    } else if (others != null) {
       await s.saveSharedIncome(
         txn,
         others,
@@ -171,6 +186,10 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         ? s.transferFeeFor(_accountId, _toAccountId, amountNow)
         : null;
     final catName = s.category(_categoryId)?.name ?? 'التصنيف';
+    // Freelance income: the first part is held for the weekly party.
+    final debtName = _categoryId != null && _categoryId == s.freelanceIncomeCategory && s.freelanceWeekly.isNotEmpty
+        ? s.freelanceWeekly
+        : catName;
     final accounts = s.accounts.where((a) => !a.archived || a.id == _accountId || a.id == _toAccountId).toList();
     final cats = _kind == TxnKind.transfer ? <Category>[] : s.categoriesOf(_kind);
 
@@ -291,8 +310,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   onTap: () => cursorToEnd(_othersPart),
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
-                    labelText: _parties == 1 ? 'المبلغ الذي لغيري' : 'الجهة الأولى: «$catName»',
-                    helperText: 'يُسجَّل ديناً عليك باسم «$catName»',
+                    labelText: _parties == 1 ? 'المبلغ الذي لغيري' : 'الجهة الأولى: «$debtName»',
+                    helperText: 'يُسجَّل ديناً عليك باسم «$debtName»',
                     suffixText: 'ر.س',
                   ),
                   onChanged: (_) => setState(() {}),

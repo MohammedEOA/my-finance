@@ -10,6 +10,7 @@ import '../data/models.dart';
 import '../services/auto_backup.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
+import '../services/updater.dart';
 import '../state/app_state.dart';
 
 import 'add_txn_screen.dart';
@@ -20,6 +21,7 @@ import 'more_screen.dart';
 import 'purchases_screen.dart';
 import 'freelance_screen.dart';
 import 'txns_screen.dart';
+import 'update_screen.dart';
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -41,7 +43,23 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
     Reminders.tapped.addListener(_fromNotification);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _fromNotification());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fromNotification();
+      _checkUpdate();
+    });
+  }
+
+  /// Tells the owner once about each new version (checked every few hours).
+  void _checkUpdate() {
+    final s = context.read<AppState>();
+    Updater.check(
+      s.db,
+      notify: (u) => s.onAlert?.call(
+        'تحديث جديد لتطبيق مالي',
+        'النسخة ${u.version.isEmpty ? u.build : u.version} جاهزة. اضغط للتحديث من داخل التطبيق.',
+        'update',
+      ),
+    );
   }
 
   /// A tapped notification opens the tab it is about.
@@ -60,6 +78,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         setState(() => _index = 1);
       case 'budget':
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BudgetsScreen()));
+      case 'update':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const UpdateScreen()));
     }
   }
 
@@ -89,6 +109,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       SystemChannels.textInput.invokeMethod('TextInput.hide');
       context.read<SyncService>().sync();
       AutoBackup.runDaily(context.read<AppState>().db);
+      _checkUpdate();
     }
   }
 

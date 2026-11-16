@@ -151,12 +151,29 @@ class _TxnsScreenState extends State<TxnsScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('الدخل: '),
-                      AmountText(s.sumOf(list, TxnKind.income), kind: TxnKind.income),
-                      const Spacer(),
-                      const Text('المصروف: '),
-                      AmountText(s.sumOf(list, TxnKind.expense), kind: TxnKind.expense),
+                      Flexible(
+                        child: FittedBox(
+                          child: Row(
+                            children: [
+                              const Text('الدخل: '),
+                              AmountText(s.sumOf(list, TxnKind.income), kind: TxnKind.income),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: FittedBox(
+                          child: Row(
+                            children: [
+                              const Text('المصروف: '),
+                              AmountText(s.sumOf(list, TxnKind.expense), kind: TxnKind.expense),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
