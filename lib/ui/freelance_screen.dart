@@ -54,10 +54,19 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('مستحق لـ$weekly الآن', style: theme.textTheme.titleSmall),
+                          Text(
+                            owed >= 0 ? 'مستحق لـ$weekly الآن' : 'لك عند $weekly الآن',
+                            style: theme.textTheme.titleSmall,
+                          ),
                           const SizedBox(height: 4),
-                          AmountText(owed, style: theme.textTheme.headlineSmall),
-                          Text('يُسدَّد مرة في الأسبوع', style: theme.textTheme.bodySmall),
+                          AmountText(
+                            owed.abs(),
+                            style: theme.textTheme.headlineSmall?.copyWith(color: owed < 0 ? incomeColor : null),
+                          ),
+                          Text(
+                            owed >= 0 ? 'يُسدَّد مرة في الأسبوع' : 'يُخصم مما تحتفظ به له في المرات القادمة',
+                            style: theme.textTheme.bodySmall,
+                          ),
                         ],
                       ),
                     ),
@@ -115,6 +124,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 subtitle: Text(
                   [
                     'حصتي ${formatMoney(r.mine)}',
+                    if (r.receivedByFirst) 'استلمه ${s.debt(r.firstDebtId)?.person ?? 'الجهة الأولى'}',
                     if (r.firstPart > 0) '${s.debt(r.first!.debtId)?.person ?? 'الأولى'} ${formatMoney(r.firstPart)}',
                     if (r.secondPart > 0)
                       '${r.secondName.isEmpty ? 'الثانية' : r.secondName} ${formatMoney(r.secondPart)}'
@@ -211,6 +221,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
   final _secondName = TextEditingController();
   final _note = TextEditingController();
   String? _account, _secondAccount, _incomeCat;
+  bool _withFirst = false; // the first party received the money, not me
   late DateTime _date;
   String? _error;
 
@@ -221,7 +232,8 @@ class _FreelanceFormState extends State<FreelanceForm> {
     final r = widget.existing;
     _date = r?.date ?? DateTime.now();
     _incomeCat = r?.income?.categoryId ?? s.freelanceIncomeCategory;
-    _firstName.text = (r?.first == null ? null : s.debt(r!.first!.debtId)?.person) ?? s.freelanceWeekly;
+    _firstName.text = s.debt(r?.firstDebtId)?.person ?? s.freelanceWeekly;
+    _withFirst = r?.receivedByFirst ?? false;
     if (r != null) {
       _total.text = formatMoney(r.total, withCurrency: false);
       _account = r.accountId;
@@ -256,8 +268,12 @@ class _FreelanceFormState extends State<FreelanceForm> {
     String? error;
     if (total == null) {
       error = 'اكتب المبلغ المستلم';
-    } else if (_account == null) {
+    } else if (!_withFirst && _account == null) {
       error = 'اختر الحساب الذي وصل إليه المبلغ';
+    } else if (_withFirst && _firstName.text.trim().isEmpty) {
+      error = 'اكتب اسم الجهة الأولى';
+    } else if (_withFirst && (first ?? 0) == 0 && s.personDebt(_firstName.text.trim()) == null) {
+      error = 'لا يوجد حساب سابق مع «${_firstName.text.trim()}». اكتب مبلغها أولاً.';
     } else if (_incomeCat == null) {
       error = 'اختر تصنيف الدخل';
     } else if (first == null || second == null) {
@@ -275,10 +291,18 @@ class _FreelanceFormState extends State<FreelanceForm> {
       setState(() => _error = error);
       return;
     }
+    // Nothing reaches my accounts when the first party has the money: the
+    // records settle against their debt in one account and net to zero.
+    final through = _withFirst
+        ? (_secondAccount ??
+              s.activeAccounts.where((a) => a.type == AccountType.cash).firstOrNull?.id ??
+              s.activeAccounts.first.id)
+        : _account!;
     await s.saveFreelance(
       id: widget.existing?.id,
       total: total!,
-      accountId: _account!,
+      accountId: through,
+      receivedByFirst: _withFirst,
       incomeCategoryId: _incomeCat!,
       date: _date,
       note: _note.text.trim(),
@@ -342,13 +366,24 @@ class _FreelanceFormState extends State<FreelanceForm> {
             decoration: const InputDecoration(labelText: 'المبلغ المستلم', suffixText: 'ر.س'),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _account,
-            decoration: const InputDecoration(labelText: 'وصل إلى حساب'),
-            items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-            onChanged: (v) => setState(() => _account = v),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('استلمه الجهة الأولى (لم يصلني شيء)'),
+            subtitle: Text(
+              _withFirst
+                  ? 'حصتك وما تدفعه للجهة الثانية يُخصمان مما عليك لـ«${_firstName.text.trim()}»، وقد يصبح لك عندها'
+                  : 'وصل المبلغ إلى حسابك',
+            ),
+            value: _withFirst,
+            onChanged: (v) => setState(() => _withFirst = v),
           ),
+          if (!_withFirst)
+            DropdownButtonFormField<String>(
+              initialValue: _account,
+              decoration: const InputDecoration(labelText: 'وصل إلى حساب'),
+              items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+              onChanged: (v) => setState(() => _account = v),
+            ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: _incomeCat,
@@ -362,7 +397,11 @@ class _FreelanceFormState extends State<FreelanceForm> {
             controller: _firstName,
             decoration: const InputDecoration(labelText: 'الاسم'),
           ),
-          money(_first, 'مبلغها', helper: 'يبقى معك ويُضاف لما هو مستحق لها حتى السداد'),
+          money(
+            _first,
+            'مبلغها',
+            helper: _withFirst ? 'أخذته من المبلغ مباشرة' : 'يبقى معك ويُضاف لما هو مستحق لها حتى السداد',
+          ),
           const SizedBox(height: 20),
           Text('الجهة الثانية (تأخذ مباشرة)', style: theme.textTheme.titleSmall),
           TextField(

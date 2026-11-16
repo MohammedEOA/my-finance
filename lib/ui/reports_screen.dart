@@ -54,46 +54,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
         children: [
           MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
-          Row(
-            children: [
-              Expanded(
-                child: _Box(label: 'الدخل', value: income, kind: TxnKind.income),
-              ),
-              Expanded(
-                child: _Box(label: 'المصروف', value: expense, kind: TxnKind.expense),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _Box(label: 'سداد الديون', value: repaid, kind: TxnKind.expense),
-              ),
-              Expanded(
-                child: _Box(label: 'الصافي بعد السداد', value: income - expense - repaid),
-              ),
-            ],
-          ),
-          if (income > 0 || expense > 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (income > 0)
-                    Chip(
-                      avatar: const Icon(Icons.savings_outlined, size: 18),
-                      label: Text('ادّخرت ${((income - expense - repaid) * 100 / income).round()}٪ من دخلك'),
-                    ),
-                  if (expense > 0)
-                    Chip(
-                      avatar: const Icon(Icons.today_outlined, size: 18),
-                      label: Text('متوسط الصرف اليومي ${formatMoney(expense ~/ days)}'),
-                    ),
-                ],
-              ),
-            ),
+          _MonthSummary(income: income, expense: expense, repaid: repaid, days: days),
           const SizedBox(height: 8),
           _Insights(month: _month),
           Text('المصروفات وسداد الديون', style: theme.textTheme.titleMedium),
@@ -198,26 +159,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
   static const _debtColors = [0xFF795548, 0xFF8D6E63, 0xFFA1887F, 0xFF6D4C41, 0xFFBCAAA4];
 }
 
-class _Box extends StatelessWidget {
-  final String label;
-  final int value;
-  final TxnKind? kind;
-  const _Box({required this.label, required this.value, this.kind});
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-          FittedBox(child: AmountText(value, kind: kind)),
-        ],
-      ),
-    ),
-  );
-}
-
 class _SixMonths extends StatelessWidget {
   final DateTime end;
   const _SixMonths({required this.end});
@@ -239,29 +180,43 @@ class _SixMonths extends StatelessWidget {
       return const EmptyHint(icon: Icons.bar_chart, text: 'لا توجد بيانات كافية بعد');
     }
     final short = DateFormat('MMM', 'ar');
+    final step = niceStep(maxY, 4);
     return Column(
       children: [
         SizedBox(
           height: 220,
           child: BarChart(
             BarChartData(
-              maxY: maxY * 1.15,
-              gridData: const FlGridData(show: false),
+              maxY: (maxY / step).ceil() * step,
+              gridData: FlGridData(
+                drawVerticalLine: false,
+                horizontalInterval: step,
+                getDrawingHorizontalLine: (_) =>
+                    FlLine(color: Theme.of(context).colorScheme.outlineVariant, strokeWidth: 0.5),
+              ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
-                leftTitles: const AxisTitles(),
+                leftTitles: _amountAxis(context, step),
                 rightTitles: const AxisTitles(),
                 topTitles: const AxisTitles(),
                 bottomTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    getTitlesWidget: (v, _) =>
-                        Text(short.format(months[v.toInt()]), style: Theme.of(context).textTheme.bodySmall),
+                    reservedSize: 26,
+                    getTitlesWidget: (v, meta) => SideTitleWidget(
+                      meta: meta,
+                      child: Text(
+                        short.format(months[v.toInt()]),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10),
+                      ),
+                    ),
                   ),
                 ),
               ),
               barTouchData: BarTouchData(
                 touchTooltipData: BarTouchTooltipData(
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
                   getTooltipItem: (g, i, rod, j) =>
                       BarTooltipItem(formatMoney((rod.toY * 100).round()), const TextStyle(color: Colors.white)),
                 ),
@@ -399,11 +354,17 @@ class _Trend extends StatelessWidget {
     final all = [for (final s in series) ...s.values];
     var minY = all.reduce((a, b) => a < b ? a : b) / 100;
     var maxY = all.reduce((a, b) => a > b ? a : b) / 100;
-    final pad = ((maxY - minY).abs() * 0.1).clamp(1, double.infinity);
-    minY -= pad;
-    maxY += pad;
-    final label = period == TrendPeriod.month ? DateFormat('d', 'ar') : DateFormat('MMM yy', 'ar');
-    final step = (dates.length / 6).ceil().clamp(1, 1000);
+    final yStep = niceStep(maxY - minY == 0 ? maxY.abs() + 100 : maxY - minY, 4);
+    minY = (minY / yStep).floor() * yStep;
+    maxY = (maxY / yStep).ceil() * yStep;
+    if (minY == maxY) maxY += yStep;
+    final label = switch (period) {
+      TrendPeriod.month => DateFormat('d', 'ar'),
+      TrendPeriod.year => DateFormat('MMM', 'ar'),
+      TrendPeriod.all => DateFormat('M/yy', 'ar'),
+    };
+    // At most 4 labels, counted back from the latest so the last one always shows.
+    final step = ((dates.length - 1) / 3).ceil().clamp(1, 1000);
     return Column(
       children: [
         SizedBox(
@@ -414,29 +375,37 @@ class _Trend extends StatelessWidget {
               maxY: maxY,
               gridData: FlGridData(
                 drawVerticalLine: false,
+                horizontalInterval: yStep,
                 getDrawingHorizontalLine: (_) => FlLine(color: theme.colorScheme.outlineVariant, strokeWidth: 0.5),
               ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
-                leftTitles: const AxisTitles(),
+                leftTitles: _amountAxis(context, yStep),
                 rightTitles: const AxisTitles(),
                 topTitles: const AxisTitles(),
                 bottomTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
                     interval: 1,
-                    getTitlesWidget: (v, _) {
+                    reservedSize: 26,
+                    getTitlesWidget: (v, meta) {
                       final i = v.toInt();
-                      if (v != i || i < 0 || i >= dates.length || (i % step != 0 && i != dates.length - 1)) {
+                      if (v != i || i < 0 || i >= dates.length || (dates.length - 1 - i) % step != 0) {
                         return const SizedBox();
                       }
-                      return Text(label.format(dates[i]), style: theme.textTheme.bodySmall);
+                      return SideTitleWidget(
+                        meta: meta,
+                        fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
+                        child: Text(label.format(dates[i]), style: theme.textTheme.bodySmall?.copyWith(fontSize: 10)),
+                      );
                     },
                   ),
                 ),
               ),
               lineTouchData: LineTouchData(
                 touchTooltipData: LineTouchTooltipData(
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
                   getTooltipItems: (spots) => [
                     for (final sp in spots)
                       LineTooltipItem(
@@ -577,6 +546,87 @@ class _OutlookTrendState extends State<_OutlookTrend> {
           },
         ),
       ],
+    );
+  }
+}
+
+/// Amounts on the side of a chart, shortened (5k, 1.2M).
+AxisTitles _amountAxis(BuildContext context, double step) => AxisTitles(
+  sideTitles: SideTitles(
+    showTitles: true,
+    reservedSize: 40,
+    interval: step,
+    getTitlesWidget: (v, meta) => SideTitleWidget(
+      meta: meta,
+      child: Text(formatCompact(v), style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10)),
+    ),
+  ),
+);
+
+/// The month in plain words: what came in, what went out, and the difference.
+class _MonthSummary extends StatelessWidget {
+  final int income, expense, repaid, days;
+  const _MonthSummary({required this.income, required this.expense, required this.repaid, required this.days});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final net = income - expense - repaid;
+    Widget row(String label, int v, {TxnKind? kind, String sign = '', bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: bold ? theme.textTheme.titleMedium : null)),
+          if (sign.isNotEmpty) Text(sign, style: TextStyle(color: kind == TxnKind.income ? incomeColor : expenseColor)),
+          AmountText(v, kind: kind, style: bold ? theme.textTheme.titleMedium : null),
+        ],
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row('الدخل', income, kind: TxnKind.income, sign: '+ '),
+            row('المصروف', expense, kind: TxnKind.expense, sign: '− '),
+            row('سداد الديون', repaid, kind: TxnKind.expense, sign: '− '),
+            const Divider(),
+            Row(
+              children: [
+                Expanded(child: Text('الفرق هذا الشهر', style: theme.textTheme.titleMedium)),
+                AmountText(
+                  net,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: net > 0 ? incomeColor : (net < 0 ? expenseColor : null),
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              net >= 0 ? 'هذا ما زاد من مالك خلال الشهر.' : 'هذا ما نقص من مالك خلال الشهر.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              children: [
+                if (income > 0)
+                  Text('ادّخرت ${(net * 100 / income).round()}٪ من دخلك', style: theme.textTheme.bodySmall),
+                if (expense > 0)
+                  Text('متوسط الصرف اليومي ${formatMoney(expense ~/ days)}', style: theme.textTheme.bodySmall),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'يختلف عن «يتبقى معك» في الرئيسية: ذاك رصيدك الآن بعد خصم ما بقي عليك دفعه حتى نهاية الشهر، '
+              'وهذا ما دخل وخرج خلال الشهر نفسه.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -121,3 +121,30 @@ String foldAr(String s) => s
 
 /// True when [text] contains [query], ignoring the differences [foldAr] ignores.
 bool matchesAr(String text, String query) => foldAr(text).contains(foldAr(query));
+
+/// Short amount for chart axes: 950, 5.4k, 1.2M (in riyals).
+String formatCompact(num sar) {
+  final a = sar.abs();
+  final sign = sar < 0 ? '-' : '';
+  String trim(double v) => v >= 100 || v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
+  if (a >= 1000000) return '$sign${trim(a / 1000000)}M';
+  if (a >= 1000) return '$sign${trim(a / 1000)}k';
+  return '$sign${a.round()}';
+}
+
+/// A round step that splits [range] into about [parts] pieces (1, 2 or 5 × 10ⁿ).
+double niceStep(double range, [int parts = 4]) {
+  if (range <= 0) return 1;
+  final raw = range / parts;
+  var mag = 1.0;
+  while (mag * 10 <= raw) {
+    mag *= 10;
+  }
+  while (mag > raw) {
+    mag /= 10;
+  }
+  for (final m in [1, 2, 5, 10]) {
+    if (mag * m >= raw) return mag * m;
+  }
+  return mag * 10;
+}

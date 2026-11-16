@@ -542,4 +542,50 @@ void main() {
     await s.deleteFreelance(r.id);
     expect(s.txns, isEmpty);
   });
+
+  test('freelance: the first party received the money; my share is taken off what I owe them', () async {
+    final bank = s.accounts.first.id;
+    await s.saveAccount(
+      Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 50000, color: 0xFF000000),
+    );
+    final cat = s.freelanceIncomeCategory!;
+    final start = s.balanceOf(bank);
+    // Earlier I kept 10,000 for the office.
+    await s.saveFreelance(
+      total: 20000,
+      accountId: bank,
+      incomeCategoryId: cat,
+      date: DateTime.now(),
+      first: 10000,
+      firstName: 'المكتب',
+    );
+    expect(s.freelanceOwed, 10000);
+    // Now the office got 100,000: 30,000 is theirs, 20,000 I paid Khalid in cash, 50,000 is mine.
+    await s.saveFreelance(
+      total: 100000,
+      accountId: bank,
+      incomeCategoryId: cat,
+      date: DateTime.now(),
+      first: 30000,
+      firstName: 'المكتب',
+      second: 20000,
+      secondName: 'خالد',
+      secondAccountId: 'cash2',
+      receivedByFirst: true,
+    );
+    expect(s.freelanceOwed, 10000 - 50000 - 20000, reason: 'they now owe me');
+    expect(s.balanceOf(bank), start + 20000, reason: 'nothing new reached the bank');
+    expect(s.balanceOf('cash2'), 30000);
+    expect(s.monthOutlook().freelanceOut, -60000);
+    final r = s.freelanceReceipts.firstWhere((x) => x.receivedByFirst);
+    expect(r.total, 100000);
+    expect(r.mine, 50000);
+    expect(r.firstPart, 30000);
+    expect(r.secondName, 'خالد');
+    expect(s.sumOf(s.txnsInMonth(DateTime.now()), TxnKind.income), 10000 + 50000);
+    await s.deleteFreelance(r.id);
+    expect(s.freelanceOwed, 10000);
+    expect(s.balanceOf('cash2'), 50000);
+    expect(s.balanceOf(bank), start + 20000);
+  });
 }

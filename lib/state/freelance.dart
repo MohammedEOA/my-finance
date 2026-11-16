@@ -13,6 +13,12 @@ import 'app_state.dart';
 ///   party's part, a debt in their name that arrives with the money and is
 ///   paid in the same operation, from any account;
 /// * `fl-<k>-2`: older receipts (v0.7.7) kept the second part as an expense.
+///
+/// When the first party received the money themselves, my share and their
+/// part go through `pay-<debt>-flr-<k>` (settled against what I owe them,
+/// so nothing moves in my accounts) and the second party, paid from my
+/// account, is `pay-<debt>-flr2-<k>` on the same debt (its note holds the
+/// name). What I owe them can then go below zero: they owe me.
 class FreelanceReceipt {
   final String id;
   final Txn? income;
@@ -20,6 +26,8 @@ class FreelanceReceipt {
   final Txn? secondIn;
   final Txn? secondPay;
   final Txn? legacySecond;
+  final Txn? settle;
+  final Txn? secondSettle;
   final String secondName;
   const FreelanceReceipt(
     this.id, {
@@ -28,21 +36,29 @@ class FreelanceReceipt {
     this.secondIn,
     this.secondPay,
     this.legacySecond,
+    this.settle,
+    this.secondSettle,
     this.secondName = '',
   });
 
-  Txn get anchor => (income ?? first ?? secondIn ?? secondPay ?? legacySecond)!;
+  /// The first party received the money; I got nothing in my accounts.
+  bool get receivedByFirst => settle != null || secondSettle != null;
+
+  Txn get anchor => (income ?? first ?? settle ?? secondIn ?? secondPay ?? secondSettle ?? legacySecond)!;
   DateTime get date => anchor.date;
   String get accountId => anchor.accountId;
   String get note => income?.note ?? '';
   int get firstPart => first?.amount ?? 0;
-  int get secondPart => secondIn?.amount ?? legacySecond?.amount ?? 0;
+  int get secondPart => secondIn?.amount ?? secondSettle?.amount ?? legacySecond?.amount ?? 0;
   int get mine => (income?.amount ?? 0) - (legacySecond?.amount ?? 0);
   int get total => mine + firstPart + secondPart;
-  String? get secondAccountId => secondPay?.accountId ?? legacySecond?.accountId;
+  String? get secondAccountId => secondPay?.accountId ?? secondSettle?.accountId ?? legacySecond?.accountId;
+
+  /// The first party's debt this receipt touched.
+  String? get firstDebtId => first?.debtId ?? settle?.debtId ?? secondSettle?.debtId;
 }
 
-final _keyRe = RegExp(r'(?:^fl-|-fl2?-)([0-9a-f]+)(-2)?$');
+final _keyRe = RegExp(r'(?:^fl-|-fl(?:2|r|r2)?-)([0-9a-f]+)(-2)?$');
 
 extension Freelance on AppState {
   List<FreelanceReceipt> get freelanceReceipts {
@@ -54,6 +70,10 @@ extension Freelance on AppState {
       final String role;
       if (t.id.startsWith('fl-')) {
         role = m.group(2) != null ? 'legacy' : 'income';
+      } else if (t.id.contains('-flr2-')) {
+        role = 'secondSettle';
+      } else if (t.id.contains('-flr-')) {
+        role = 'settle';
       } else if (t.id.contains('-fl2-')) {
         role = t.id.startsWith('pay-') ? 'pay' : 'in';
       } else {
@@ -76,7 +96,10 @@ extension Freelance on AppState {
           secondIn: e.value['in'],
           secondPay: e.value['pay'],
           legacySecond: e.value['legacy'],
-          secondName: debt(e.value['in']?.debtId)?.person ?? e.value['legacy']?.note ?? '',
+          settle: e.value['settle'],
+          secondSettle: e.value['secondSettle'],
+          secondName:
+              debt(e.value['in']?.debtId)?.person ?? e.value['secondSettle']?.note ?? e.value['legacy']?.note ?? '',
         ),
     ];
     out.sort((a, b) => b.date.compareTo(a.date));
@@ -86,7 +109,7 @@ extension Freelance on AppState {
   /// The first party (paid weekly): whoever got the latest first part.
   String get freelanceWeekly {
     for (final r in freelanceReceipts) {
-      final d = debt(r.first?.debtId);
+      final d = debt(r.firstDebtId);
       if (d != null) return d.person;
     }
     return '';
@@ -113,13 +136,14 @@ extension Freelance on AppState {
   /// The weekly party's debt.
   Debt? freelanceDebt([String? name]) => personDebt(name ?? freelanceWeekly);
 
-  /// Held for the weekly party and not yet paid to them.
+  /// Held for the weekly party and not yet paid to them. Below zero when
+  /// they hold more of mine than I hold of theirs (they owe me).
   int get freelanceOwed {
     final who = freelanceWeekly;
     if (who.isEmpty) return 0;
     return debts
         .where((d) => d.direction == DebtDirection.iOwe && d.person == who)
-        .fold(0, (a, d) => a + remainingOf(d));
+        .fold(0, (a, d) => a + d.amount - paidOf(d));
   }
 
   String? get freelanceIncomeCategory {
@@ -204,12 +228,28 @@ extension Freelance on AppState {
     int second = 0,
     String secondName = '',
     String? secondAccountId,
+    bool receivedByFirst = false,
   }) async {
     // An edit replaces the old records (deleted rows can't be reused by id).
     if (id != null) await deleteFreelance(id);
     final key = newId();
     final day = DateTime(date.year, date.month, date.day);
     final mine = total - first - second;
+    if (receivedByFirst) {
+      return _savedWithFirst(
+        key,
+        day,
+        accountId,
+        incomeCategoryId,
+        note,
+        mine,
+        first,
+        firstName.trim(),
+        second,
+        secondName.trim(),
+        secondAccountId ?? accountId,
+      );
+    }
     if (mine > 0) {
       await saveTxn(
         Txn(
@@ -232,9 +272,75 @@ extension Freelance on AppState {
     }
   }
 
+  /// The first party has the whole amount: my share and their part are
+  /// settled against what I owe them in [accountId] (it nets to zero there),
+  /// and what I paid the second party from [secondAccountId] is charged to
+  /// them too.
+  Future<void> _savedWithFirst(
+    String key,
+    DateTime day,
+    String accountId,
+    String incomeCategoryId,
+    String note,
+    int mine,
+    int first,
+    String firstName,
+    int second,
+    String secondName,
+    String secondAccountId,
+  ) async {
+    final from = 'استلمه $firstName ${formatShortDate(day)}';
+    if (mine > 0) {
+      await saveTxn(
+        Txn(
+          id: 'fl-$key',
+          kind: TxnKind.income,
+          amount: mine,
+          accountId: accountId,
+          categoryId: incomeCategoryId,
+          date: day,
+          note: note.isEmpty ? from : note,
+        ),
+      );
+    }
+    var d = personDebt(firstName);
+    if (first > 0) {
+      d = await holdFor(firstName, first, accountId, day, 'fl-$key', from);
+    }
+    if (d == null) throw StateError('no debt for $firstName');
+    if (mine + first > 0) {
+      await saveTxn(
+        Txn(
+          id: 'pay-${d.id}-flr-$key',
+          kind: d.paymentKind,
+          amount: mine + first,
+          accountId: accountId,
+          date: day,
+          note: 'حصتي عند $firstName',
+          debtId: d.id,
+        ),
+      );
+    }
+    if (second > 0) {
+      await saveTxn(
+        Txn(
+          id: 'pay-${d.id}-flr2-$key',
+          kind: d.paymentKind,
+          amount: second,
+          accountId: secondAccountId,
+          date: day,
+          note: secondName,
+          debtId: d.id,
+        ),
+      );
+    }
+  }
+
   Future<void> deleteFreelance(String id) async {
     final r = freelanceReceipts.where((x) => x.id == id).firstOrNull;
     if (r == null) return;
+    if (r.settle != null) await deleteTxn(r.settle!.id);
+    if (r.secondSettle != null) await deleteTxn(r.secondSettle!.id);
     if (r.first != null) await releaseHold(r.first!);
     if (r.secondIn != null) {
       await releaseHold(r.secondIn!, r.secondPay);

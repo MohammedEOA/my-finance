@@ -15,6 +15,7 @@ extension Reports on AppState {
       if (t.kind == TxnKind.debtOut &&
           debt(t.debtId)?.direction == DebtDirection.iOwe &&
           !t.id.contains('-fl2-') &&
+          !t.id.contains('-flr') &&
           !t.id.contains('-in2-'))
         t,
   ];

@@ -878,7 +878,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       if (d.direction == DebtDirection.iOwe) {
         // What is held for the freelance weekly party is owed in full, date or not.
         if (weekly.isNotEmpty && d.person == weekly) {
-          freelanceOut += remainingOf(d);
+          freelanceOut += d.amount - paidOf(d); // below zero: they hold some of mine
         } else {
           debtsOut += due;
         }

@@ -19,7 +19,7 @@ import 'lock_gate.dart';
 import 'reports_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.7.9';
+const appVersion = '0.7.10';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});

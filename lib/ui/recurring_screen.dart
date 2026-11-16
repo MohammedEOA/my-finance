@@ -114,11 +114,17 @@ class MonthOutlookCard extends StatelessWidget {
                   AmountText(o.dueOut, kind: TxnKind.expense),
                 ],
               ),
-            if (o.freelanceOut > 0)
+            if (o.freelanceOut != 0)
               Row(
                 children: [
-                  Expanded(child: Text('مستحق لـ${s.freelanceWeekly} (العمل الحر)')),
-                  AmountText(o.freelanceOut, kind: TxnKind.expense),
+                  Expanded(
+                    child: Text(
+                      o.freelanceOut > 0
+                          ? 'مستحق لـ${s.freelanceWeekly} (العمل الحر)'
+                          : 'لك عند ${s.freelanceWeekly} (العمل الحر)',
+                    ),
+                  ),
+                  AmountText(o.freelanceOut.abs(), kind: o.freelanceOut > 0 ? TxnKind.expense : TxnKind.income),
                 ],
               ),
             if (o.debtsOut > 0)
