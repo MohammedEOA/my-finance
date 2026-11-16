@@ -39,6 +39,7 @@ String formatDayHeader(DateTime d) {
 
 String formatMonth(DateTime d) => DateFormat('MMMM y', 'ar').format(d);
 String formatShortDate(DateTime d) => DateFormat('d MMMM y', 'ar').format(d);
+String formatTime(DateTime d) => DateFormat('h:mm a', 'ar').format(d);
 
 final _rnd = Random.secure();
 

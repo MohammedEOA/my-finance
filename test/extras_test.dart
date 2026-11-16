@@ -231,7 +231,7 @@ void main() {
     await s.saveTxn(
       Txn(id: 't1', kind: TxnKind.transfer, amount: 50001, accountId: 'b1', toAccountId: 'b2', date: DateTime.now()),
     );
-    expect(s.balanceOf('b1'), 100000 - 50001 - 115);
+    expect(s.balanceOf('b1'), 100000 - 50001 - 58);
     await s.saveTxn(
       Txn(
         id: 't1',
@@ -282,7 +282,6 @@ void main() {
 
   test('income for two parties: the second is paid out from another account', () async {
     final cat = s.categoriesOf(TxnKind.income).first;
-    final exp = s.categoriesOf(TxnKind.expense).first;
     final bank = s.accounts.first.id;
     await s.saveAccount(
       Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 50000, color: 0xFF000000),
@@ -291,28 +290,28 @@ void main() {
       Txn(id: 'i1', kind: TxnKind.income, amount: 100000, accountId: bank, categoryId: cat.id, date: DateTime.now()),
       30000,
       secondPart: 20000,
-      secondCategoryId: exp.id,
+      secondName: 'خالد',
       secondAccountId: 'cash2',
     );
-    expect(s.sumOf(s.txns, TxnKind.income), 70000);
-    expect(s.sumOf(s.txns, TxnKind.expense), 20000);
-    expect(s.txns.firstWhere((x) => x.kind == TxnKind.expense).categoryId, exp.id);
+    expect(s.sumOf(s.txns, TxnKind.income), 50000, reason: 'only my share is income');
+    expect(s.sumOf(s.txns, TxnKind.expense), 0, reason: 'the second party is not an expense');
     expect(s.balanceOf(bank), 100000, reason: 'the whole income arrived in the bank');
     expect(s.balanceOf('cash2'), 30000);
-    expect(s.remainingOf(s.debts.single), 30000);
+    final k = s.debts.firstWhere((d) => d.person == 'خالد');
+    expect(s.remainingOf(k), 0, reason: 'a debt settled in the same operation');
+    expect(s.remainingOf(s.debts.firstWhere((d) => d.person == cat.name)), 30000);
   });
 
   test('two parties with nothing for the first records no debt', () async {
     final cat = s.categoriesOf(TxnKind.income).first;
-    final exp = s.categoriesOf(TxnKind.expense).first;
     final bank = s.accounts.first.id;
     await s.saveSharedIncome(
       Txn(id: 'i1', kind: TxnKind.income, amount: 100000, accountId: bank, categoryId: cat.id, date: DateTime.now()),
       0,
       secondPart: 25000,
-      secondCategoryId: exp.id,
+      secondName: 'خالد',
     );
-    expect(s.debts, isEmpty);
+    expect(s.debts.where((d) => d.person == cat.name), isEmpty);
     expect(s.balanceOf(bank), 75000);
   });
 
@@ -356,7 +355,6 @@ void main() {
       Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 50000, color: 0xFF000000),
     );
     final incCat = s.freelanceIncomeCategory!;
-    final expCat = s.categoriesOf(TxnKind.expense).first.id;
     final start = s.balanceOf(bank);
     await s.saveFreelance(
       total: 100000,
@@ -368,13 +366,16 @@ void main() {
       second: 20000,
       secondName: 'خالد',
       secondAccountId: 'cash2',
-      secondCategoryId: expCat,
     );
     final r = s.freelanceReceipts.single;
     expect(r.total, 100000);
     expect(r.mine, 50000);
     expect(r.firstPart, 30000);
     expect(r.secondName, 'خالد');
+    expect(r.secondPart, 20000);
+    expect(s.sumOf(s.txns, TxnKind.income), 50000);
+    expect(s.sumOf(s.txns, TxnKind.expense), 0);
+    expect(s.freelanceSecondNames, ['خالد']);
     expect(s.balanceOf(bank), start + 100000);
     expect(s.balanceOf('cash2'), 30000);
     expect(s.freelanceWeekly, 'المكتب');
@@ -442,5 +443,57 @@ void main() {
     expect(s.billsDue(), isEmpty);
     await s.deleteTxn('e2');
     expect(s.billLeft(s.recurring.single), 70000);
+  });
+
+  test('bank transfer fees follow the bank fee table', () async {
+    expect(s.transferFeeFor('x', 'y', 1), isNull);
+    await s.saveAccount(Account(id: 'b1', name: 'أ', type: AccountType.bank, openingBalance: 0, color: 0));
+    await s.saveAccount(Account(id: 'b2', name: 'ب', type: AccountType.bank, openingBalance: 0, color: 0));
+    expect(s.transferFeeFor('b1', 'b2', 250000), 58);
+    expect(s.transferFeeFor('b1', 'b2', 250001), 115);
+    expect(s.transferFeeFor('b1', 'b2', 2000000), 115);
+    expect(s.transferFeeFor('b1', 'b2', 2000001), 575);
+  });
+
+  test('edited and deleted transactions are kept in a log', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final t = Txn(id: 'x1', kind: TxnKind.expense, amount: 1000, accountId: acc, categoryId: cat, date: DateTime.now());
+    await s.saveTxn(t);
+    expect(s.txns.single.createdAt, isNotNull);
+    await s.saveTxn(Txn(id: 'x1', kind: TxnKind.expense, amount: 2500, accountId: acc, categoryId: cat, date: t.date));
+    await s.saveTxn(Txn(id: 'x1', kind: TxnKind.expense, amount: 2500, accountId: acc, categoryId: cat, date: t.date));
+    await s.deleteTxn('x1');
+    final log = await s.db.txnChanges();
+    expect(log, hasLength(2));
+    expect(log.where((c) => c.deleted).single.before.amount, 2500);
+    final edit = log.where((c) => !c.deleted).single;
+    expect(edit.before.amount, 1000);
+    expect(edit.after!.amount, 2500);
+  });
+
+  test('two bills paid from one category: the one due first is covered first', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final d1 = DateTime(now.year, now.month, 1), d2 = DateTime(now.year, now.month, 2);
+    Recurring bill(String id, DateTime d, int amount) => Recurring(
+      id: id,
+      kind: TxnKind.expense,
+      amount: amount,
+      accountId: acc,
+      categoryId: cat,
+      frequency: Frequency.monthly,
+      startDate: d,
+      nextDate: d,
+      confirm: true,
+      fromCategory: true,
+    );
+    await s.saveRecurring(bill('late', d2, 50000));
+    await s.saveRecurring(bill('early', d1, 30000));
+    await s.saveTxn(Txn(id: 'e1', kind: TxnKind.expense, amount: 40000, accountId: acc, categoryId: cat, date: d2));
+    Recurring r(String id) => s.recurring.firstWhere((x) => x.id == id);
+    expect(s.billLeft(r('early')), 0);
+    expect(s.billLeft(r('late')), 40000);
   });
 }

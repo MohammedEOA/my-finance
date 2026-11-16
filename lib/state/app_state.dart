@@ -683,7 +683,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
           if (following.isAfter(end)) break;
           if (b.endDate != null && following.isAfter(b.endDate!)) break; // the last one waits to be paid
           if (b.snoozeDate != null && !b.snoozeDate!.isBefore(following)) break;
-          final left = (b.remaining - coveredByCategory(b, txnsNow)).clamp(0, b.amount);
+          final left = (b.remaining - coveredByCategory(b, txnsNow, all)).clamp(0, b.amount);
           b = b.copyWith(arrears: b.arrears + left, partial: 0, nextDate: following, clearSnooze: true);
         }
         if (!identical(b, r)) await _db.saveRecurring(b, r.spaceId);
@@ -716,22 +716,50 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Expenses recorded in [r]'s category (not through the bill itself) from
   /// the current occurrence's date until the next one. Only for bills marked
-  /// [Recurring.fromCategory].
-  int coveredByCategory(Recurring r, [List<Txn>? source]) {
+  /// [Recurring.fromCategory]. When several such bills share a category, the
+  /// one due first takes the expenses until it is covered, then the next.
+  int coveredByCategory(Recurring r, [List<Txn>? source, List<Recurring>? bills]) {
     if (!r.fromCategory || r.kind != TxnKind.expense || r.categoryId == null) return 0;
-    final from = DateTime(r.nextDate.year, r.nextDate.month, r.nextDate.day);
-    final to = r.after(from);
-    return (source ?? _allTxns)
-        .where(
-          (t) =>
-              t.kind == TxnKind.expense &&
-              t.categoryId == r.categoryId &&
-              (r.spaceId.isEmpty || t.spaceId == r.spaceId) &&
-              !t.id.startsWith('r-${r.id}-') &&
-              !t.date.isBefore(from) &&
-              t.date.isBefore(to),
-        )
-        .fold(0, (a, t) => a + t.amount);
+    bool same(Recurring b) =>
+        b.fromCategory &&
+        b.confirm &&
+        b.active &&
+        b.kind == TxnKind.expense &&
+        b.categoryId == r.categoryId &&
+        b.spaceId == r.spaceId;
+    final siblings = [
+      r,
+      for (final b in bills ?? _allRecurring)
+        if (b.id != r.id && same(b)) b,
+    ]..sort((a, b) => a.nextDate != b.nextDate ? a.nextDate.compareTo(b.nextDate) : a.id.compareTo(b.id));
+    final own = [for (final b in siblings) 'r-${b.id}-'];
+    final pool =
+        (source ?? _allTxns)
+            .where(
+              (t) =>
+                  t.kind == TxnKind.expense &&
+                  t.categoryId == r.categoryId &&
+                  (r.spaceId.isEmpty || t.spaceId == r.spaceId) &&
+                  !own.any(t.id.startsWith),
+            )
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
+    final left = {for (final t in pool) t.id: t.amount};
+    for (final b in siblings) {
+      final from = DateTime(b.nextDate.year, b.nextDate.month, b.nextDate.day);
+      final to = b.after(from);
+      var need = b.remaining, took = 0;
+      for (final t in pool) {
+        if (need <= 0) break;
+        if (t.date.isBefore(from) || !t.date.isBefore(to)) continue;
+        final take = left[t.id]! < need ? left[t.id]! : need;
+        left[t.id] = left[t.id]! - take;
+        need -= take;
+        took += take;
+      }
+      if (b.id == r.id) return took;
+    }
+    return 0;
   }
 
   /// Still owed for the current occurrence after partial payments and, for
@@ -1566,12 +1594,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   // ---------------- transfer fees ----------------
 
-  /// Bank transfer fee: 0.58 SAR up to 500 SAR, 1.15 SAR above. None when cash is involved.
+  /// Bank transfer fee: 0.58 SAR up to 2,500, 1.15 up to 20,000, 5.75 above. None when cash is involved.
   int? transferFeeFor(String? fromId, String? toId, int amount) {
     final from = account(fromId), to = account(toId);
     if (from == null || to == null) return null;
     if (from.type == AccountType.cash || to.type == AccountType.cash) return null;
-    return amount <= 50000 ? 58 : 115;
+    return amount <= 250000
+        ? 58
+        : amount <= 2000000
+        ? 115
+        : 575;
   }
 
   /// Keeps the fee expense of a transfer in step with it (id `fee-<transfer id>`).
@@ -1612,23 +1644,24 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Records income of which only [mine] is the owner's; the rest becomes a
   /// debt owed to a person named after the category (e.g. "العمل الحر").
   ///
-  /// A second party ([secondPart]) is paid out in the same operation: the
-  /// income keeps that part, and it leaves again as an expense in
-  /// [secondCategoryId] from [secondAccountId] (e.g. cash).
+  /// A second party ([secondPart], named [secondName]) is paid in the same
+  /// operation from [secondAccountId] (e.g. cash): their part arrives with
+  /// the income as a debt in their name and is settled at once.
   Future<void> saveSharedIncome(
     Txn income,
     int othersPart, {
     int secondPart = 0,
-    String? secondCategoryId,
+    String secondName = '',
     String? secondAccountId,
   }) async {
-    final kept = income.amount - othersPart; // mine + the second party's part
-    if (kept > 0) {
+    final second = secondName.trim().isEmpty ? 0 : secondPart;
+    final mine = income.amount - othersPart - second;
+    if (mine > 0) {
       await saveTxn(
         Txn(
           id: income.id,
           kind: income.kind,
-          amount: kept,
+          amount: mine,
           accountId: income.accountId,
           categoryId: income.categoryId,
           date: income.date,
@@ -1637,18 +1670,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
         ),
       );
     }
-    if (secondPart > 0 && secondCategoryId != null) {
+    if (second > 0) {
       final from = category(income.categoryId)?.name ?? '';
-      await saveTxn(
-        Txn(
-          id: newId(),
-          kind: TxnKind.expense,
-          amount: secondPart,
-          accountId: secondAccountId ?? income.accountId,
-          categoryId: secondCategoryId,
-          date: income.date,
-          note: income.note.isNotEmpty ? income.note : (from.isEmpty ? 'من دخل مشترك' : 'من دخل «$from»'),
-        ),
+      await passThrough(
+        secondName.trim(),
+        second,
+        income.accountId,
+        secondAccountId ?? income.accountId,
+        income.date,
+        'in2-${income.id}',
+        income.note.isNotEmpty ? income.note : (from.isEmpty ? 'من دخل مشترك' : 'من دخل «$from»'),
       );
     }
     if (othersPart <= 0) return;

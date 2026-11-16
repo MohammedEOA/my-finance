@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -43,7 +45,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 15,
+        version: 16,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -61,6 +63,7 @@ class AppDatabase {
           await _createV13Schema(db);
           await _createV14Schema(db);
           await _createV15Schema(db);
+          await _createV16Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -80,6 +83,7 @@ class AppDatabase {
           if (from < 13) await _createV13Schema(db);
           if (from < 14) await _createV14Schema(db);
           if (from < 15) await _createV15Schema(db);
+          if (from < 16) await _createV16Schema(db);
         },
       ),
     );
@@ -318,6 +322,18 @@ class AppDatabase {
     await db.execute('ALTER TABLE recurring ADD COLUMN from_category INTEGER NOT NULL DEFAULT 0');
   }
 
+  /// History of edited and deleted transactions on this phone (not synced).
+  static Future<void> _createV16Schema(Database db) async {
+    await db.execute('''
+      CREATE TABLE txn_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        txn_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        at TEXT NOT NULL,
+        before TEXT,
+        after TEXT)''');
+  }
+
   /// Default cash account and categories for a new space.
   static Future<void> seedSpace(DatabaseExecutor db, String spaceId) async {
     final now = nowIso();
@@ -469,6 +485,7 @@ class AppDatabase {
       await tx.delete(t);
     }
     await tx.delete('meta');
+    await tx.delete('txn_log');
     await tx.delete('spaces');
     await tx.insert('spaces', {'id': personalSpace, 'name': 'شخصي', 'kind': 'personal'});
     await seedSpace(tx, personalSpace);
@@ -523,8 +540,68 @@ class AppDatabase {
     where: 'deleted = 0',
     orderBy: 'date DESC, created_at DESC',
   )).map(Txn.fromMap).toList();
-  Future<void> saveTxn(Txn t, String spaceId) => _upsert('transactions', t.toMap(), spaceId);
-  Future<void> deleteTxn(String id) => _softDelete('transactions', id);
+  Future<void> saveTxn(Txn t, String spaceId) async {
+    final old = await _liveTxnRow(t.id);
+    final row = t.toMap();
+    if (old != null && _txnFields.any((k) => '${old[k] ?? ''}' != '${row[k] ?? ''}')) {
+      await _logTxn(t.id, 'edit', old, row);
+    }
+    await _upsert('transactions', row, spaceId);
+  }
+
+  Future<void> deleteTxn(String id) async {
+    final old = await _liveTxnRow(id);
+    if (old != null) await _logTxn(id, 'delete', old, null);
+    await _softDelete('transactions', id);
+  }
+
+  static const _txnFields = ['kind', 'amount', 'account_id', 'to_account_id', 'category_id', 'date', 'note', 'debt_id'];
+
+  Future<Map<String, Object?>?> _liveTxnRow(String id) async {
+    final r = await db.query('transactions', where: 'id = ? AND deleted = 0', whereArgs: [id]);
+    return r.isEmpty ? null : r.first;
+  }
+
+  Future<void> _logTxn(String id, String action, Map<String, Object?> before, Map<String, Object?>? after) =>
+      db.insert('txn_log', {
+        'txn_id': id,
+        'action': action,
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'before': jsonEncode(before),
+        'after': after == null ? null : jsonEncode(after),
+      });
+
+  /// Edits and deletions, newest first. Deletions made before the log existed
+  /// (or that arrived from another phone) come from the deleted rows.
+  Future<List<TxnChange>> txnChanges() async {
+    final out = <TxnChange>[];
+    for (final r in await db.query('txn_log', orderBy: 'id DESC')) {
+      Txn? parse(Object? s) => s == null ? null : Txn.fromMap(jsonDecode(s as String) as Map<String, Object?>);
+      out.add(
+        TxnChange(
+          txnId: r['txn_id'] as String,
+          deleted: r['action'] == 'delete',
+          at: DateTime.parse(r['at'] as String).toLocal(),
+          before: parse(r['before'])!,
+          after: parse(r['after']),
+        ),
+      );
+    }
+    final logged = {for (final c in out.where((c) => c.deleted)) c.txnId};
+    for (final r in await db.query('transactions', where: 'deleted = 1')) {
+      if (logged.contains(r['id'])) continue;
+      out.add(
+        TxnChange(
+          txnId: r['id'] as String,
+          deleted: true,
+          at: DateTime.parse(r['updated_at'] as String).toLocal(),
+          before: Txn.fromMap(r),
+        ),
+      );
+    }
+    out.sort((a, b) => b.at.compareTo(a.at));
+    return out;
+  }
 
   // ---------- debts ----------
   Future<List<Debt>> debts() async => (await db.query(
@@ -558,6 +635,9 @@ class AppDatabase {
   Future<void> deleteDebt(String id) async {
     final now = nowIso();
     final gone = {'deleted': 1, 'updated_at': now, 'dirty': 1};
+    for (final r in await db.query('transactions', where: 'debt_id = ? AND deleted = 0', whereArgs: [id])) {
+      await _logTxn(r['id'] as String, 'delete', r, null);
+    }
     await db.update('transactions', gone, where: 'debt_id = ?', whereArgs: [id]);
     await db.update('installments', gone, where: 'debt_id = ?', whereArgs: [id]);
     await _softDelete('debts', id);

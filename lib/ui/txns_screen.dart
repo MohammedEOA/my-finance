@@ -37,11 +37,6 @@ class _TxnsScreenState extends State<TxnsScreen> {
       return matchesAr(t.note, q) || matchesAr(cat, q) || matchesAr(person, q);
     }).toList();
 
-    final groups = <String, List<Txn>>{};
-    for (final t in list) {
-      groups.putIfAbsent(dateKey(t.date), () => []).add(t);
-    }
-
     final due = s.billsDue().length;
     return DefaultTabController(
       length: 2,
@@ -173,18 +168,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
                         )
                       : ListView(
                           padding: const EdgeInsets.only(bottom: 120),
-                          children: [
-                            for (final g in groups.entries) ...[
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                                child: Text(
-                                  formatDayHeader(parseDateKey(g.key)),
-                                  style: Theme.of(context).textTheme.labelLarge,
-                                ),
-                              ),
-                              for (final t in g.value) TxnTile(t),
-                            ],
-                          ],
+                          children: [for (final t in list) TxnTile(t)],
                         ),
                 ),
               ],

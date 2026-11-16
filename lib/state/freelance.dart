@@ -5,43 +5,76 @@ import 'app_state.dart';
 /// One amount received from freelance work and where it went.
 ///
 /// It is kept as ordinary records so it counts everywhere in the app:
-/// * `fl-<id>`: income into the receiving account (my share plus the second
-///   party's part, which leaves again right away);
-/// * `add-<debt>-fl-<id>` (or `open-<debt>-fl-<id>` when it started the
-///   debt): the first party's part, added to what is owed to them (a debt in
-///   their name, paid once a week);
-/// * `fl-<id>-2`: the second party's part, an expense paid at once from any
-///   account (its note holds their name).
+/// * `fl-<k>`: my share, income into the receiving account;
+/// * `add-<debt>-fl-<k>` (or `open-<debt>-fl-<k>` when it started the debt):
+///   the first party's part, held for them (a debt in their name, paid once a
+///   week);
+/// * `add-<debt>-fl2-<k>` / `open-…` and `pay-<debt>-fl2-<k>`: the second
+///   party's part, a debt in their name that arrives with the money and is
+///   paid in the same operation, from any account;
+/// * `fl-<k>-2`: older receipts (v0.7.7) kept the second part as an expense.
 class FreelanceReceipt {
   final String id;
-  final Txn income;
+  final Txn? income;
   final Txn? first;
-  final Txn? second;
-  const FreelanceReceipt(this.id, this.income, this.first, this.second);
+  final Txn? secondIn;
+  final Txn? secondPay;
+  final Txn? legacySecond;
+  final String secondName;
+  const FreelanceReceipt(
+    this.id, {
+    this.income,
+    this.first,
+    this.secondIn,
+    this.secondPay,
+    this.legacySecond,
+    this.secondName = '',
+  });
 
-  DateTime get date => income.date;
+  Txn get anchor => (income ?? first ?? secondIn ?? secondPay ?? legacySecond)!;
+  DateTime get date => anchor.date;
+  String get accountId => anchor.accountId;
+  String get note => income?.note ?? '';
   int get firstPart => first?.amount ?? 0;
-  int get secondPart => second?.amount ?? 0;
-  int get total => income.amount + firstPart;
-  int get mine => income.amount - secondPart;
-  String get secondName => second?.note ?? '';
+  int get secondPart => secondIn?.amount ?? legacySecond?.amount ?? 0;
+  int get mine => (income?.amount ?? 0) - (legacySecond?.amount ?? 0);
+  int get total => mine + firstPart + secondPart;
+  String? get secondAccountId => secondPay?.accountId ?? legacySecond?.accountId;
 }
 
-extension Freelance on AppState {
-  static const prefix = 'fl-';
+final _keyRe = RegExp(r'(?:^fl-|-fl2?-)([0-9a-f]+)(-2)?$');
 
+extension Freelance on AppState {
   List<FreelanceReceipt> get freelanceReceipts {
-    final byId = {for (final t in txns) t.id: t};
-    final firsts = <String, Txn>{};
+    final parts = <String, Map<String, Txn>>{};
     for (final t in txns) {
-      final k = t.id.indexOf('-fl-');
-      if (t.debtId != null && t.kind == TxnKind.debtIn && k > 0) firsts[t.id.substring(k + 4)] = t;
+      final m = _keyRe.firstMatch(t.id);
+      if (m == null) continue;
+      final k = m.group(1)!;
+      final String role;
+      if (t.id.startsWith('fl-')) {
+        role = m.group(2) != null ? 'legacy' : 'income';
+      } else if (t.id.contains('-fl2-')) {
+        role = t.id.startsWith('pay-') ? 'pay' : 'in';
+      } else {
+        role = 'first';
+      }
+      parts.putIfAbsent(k, () => {})[role] = t;
     }
-    return [
-      for (final t in txns)
-        if (t.id.startsWith(prefix) && t.kind == TxnKind.income)
-          FreelanceReceipt(t.id.substring(3), t, firsts[t.id.substring(3)], byId['${t.id}-2']),
+    final out = [
+      for (final e in parts.entries)
+        FreelanceReceipt(
+          e.key,
+          income: e.value['income'],
+          first: e.value['first'],
+          secondIn: e.value['in'],
+          secondPay: e.value['pay'],
+          legacySecond: e.value['legacy'],
+          secondName: debt(e.value['in']?.debtId)?.person ?? e.value['legacy']?.note ?? '',
+        ),
     ];
+    out.sort((a, b) => b.date.compareTo(a.date));
+    return out;
   }
 
   /// The first party (paid weekly): whoever got the latest first part.
@@ -63,14 +96,16 @@ extension Freelance on AppState {
     return out;
   }
 
-  /// The weekly party's debt (the latest one in their name).
-  Debt? freelanceDebt([String? name]) {
-    final who = name ?? freelanceWeekly;
-    if (who.isEmpty) return null;
-    final list = debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who).toList()
+  /// The latest debt owed to [name].
+  Debt? personDebt(String name) {
+    if (name.isEmpty) return null;
+    final list = debts.where((d) => d.direction == DebtDirection.iOwe && d.person == name).toList()
       ..sort((a, b) => b.startDate.compareTo(a.startDate));
     return list.firstOrNull;
   }
+
+  /// The weekly party's debt.
+  Debt? freelanceDebt([String? name]) => personDebt(name ?? freelanceWeekly);
 
   /// Held for the weekly party and not yet paid to them.
   int get freelanceOwed {
@@ -82,23 +117,76 @@ extension Freelance on AppState {
   }
 
   String? get freelanceIncomeCategory {
-    final last = freelanceReceipts.firstOrNull?.income.categoryId;
-    if (last != null && category(last) != null) return last;
+    for (final r in freelanceReceipts) {
+      final c = r.income?.categoryId;
+      if (c != null && category(c) != null) return c;
+    }
     final inc = categoriesOf(TxnKind.income);
     return (inc.where((c) => c.icon == 'freelance').firstOrNull ?? inc.where((c) => c.name.contains('حر')).firstOrNull)
         ?.id;
   }
 
-  String? get freelanceSecondCategory {
-    for (final r in freelanceReceipts) {
-      final c = r.second?.categoryId;
-      if (c != null && category(c) != null) return c;
+  /// Adds [amount] to what is owed to [name] (one debt per person, reopened
+  /// when needed); the money arrives in [accountId]. Ids end with [tag].
+  /// Returns the debt.
+  Future<Debt> holdFor(String name, int amount, String accountId, DateTime day, String tag, String note) async {
+    final d = personDebt(name);
+    if (d != null) {
+      await addToDebt(d, amount, accountId, day, note, id: 'add-${d.id}-$tag');
+      return debt(d.id)!;
     }
-    return null;
+    final nd = Debt(
+      id: newId(),
+      direction: DebtDirection.iOwe,
+      person: name,
+      amount: amount,
+      mode: DebtMode.lump,
+      startDate: day,
+      note: note,
+    );
+    await saveDebt(nd, const [], accountId: accountId, openingId: 'open-${nd.id}-$tag');
+    return debt(nd.id)!;
   }
 
-  /// Records (or replaces) a receipt. [first] goes to [firstName] and is paid
-  /// later; [second] is paid now to [secondName] from [secondAccountId].
+  /// Money that passes through: it arrives in [inAccount] for [name] and is
+  /// paid to them at once from [outAccount] (a debt opened and settled).
+  Future<void> passThrough(
+    String name,
+    int amount,
+    String inAccount,
+    String outAccount,
+    DateTime day,
+    String tag,
+    String note,
+  ) async {
+    final d = await holdFor(name, amount, inAccount, day, tag, note);
+    await saveTxn(
+      Txn(
+        id: 'pay-${d.id}-$tag',
+        kind: d.paymentKind,
+        amount: amount,
+        accountId: outAccount,
+        date: day,
+        note: note,
+        debtId: d.id,
+      ),
+    );
+  }
+
+  /// Undoes one addition made by [holdFor] (and its payment, if any).
+  Future<void> releaseHold(Txn added, [Txn? payment]) async {
+    if (payment != null) await deleteTxn(payment.id);
+    final d = debt(added.debtId);
+    if (d == null) return deleteTxn(added.id);
+    final paid = paidOf(d);
+    if (d.amount <= added.amount && paid == 0) return deleteDebt(d.id);
+    // Payments already made stay; the total never drops below them.
+    final left = d.amount - added.amount;
+    await removeDebtIncrease(d, added, amount: left < paid ? paid : left);
+  }
+
+  /// Records (or replaces) a receipt. [first] is held for [firstName] and paid
+  /// weekly; [second] is paid now to [secondName] from [secondAccountId].
   Future<void> saveFreelance({
     String? id,
     required int total,
@@ -111,79 +199,45 @@ extension Freelance on AppState {
     int second = 0,
     String secondName = '',
     String? secondAccountId,
-    String? secondCategoryId,
   }) async {
     // An edit replaces the old records (deleted rows can't be reused by id).
     if (id != null) await deleteFreelance(id);
     final key = newId();
     final day = DateTime(date.year, date.month, date.day);
-    await saveTxn(
-      Txn(
-        id: '$prefix$key',
-        kind: TxnKind.income,
-        amount: total - first,
-        accountId: accountId,
-        categoryId: incomeCategoryId,
-        date: day,
-        note: note,
-      ),
-    );
-    if (second > 0 && secondCategoryId != null) {
+    final mine = total - first - second;
+    if (mine > 0) {
       await saveTxn(
         Txn(
-          id: '$prefix$key-2',
-          kind: TxnKind.expense,
-          amount: second,
-          accountId: secondAccountId ?? accountId,
-          categoryId: secondCategoryId,
+          id: 'fl-$key',
+          kind: TxnKind.income,
+          amount: mine,
+          accountId: accountId,
+          categoryId: incomeCategoryId,
           date: day,
-          note: secondName.trim(),
+          note: note,
         ),
       );
     }
+    final from = 'من استلام ${formatShortDate(day)}';
     if (first > 0 && firstName.trim().isNotEmpty) {
-      final d = freelanceDebt(firstName.trim());
-      final note = 'من استلام ${formatShortDate(day)}';
-      if (d == null) {
-        final id = newId();
-        await saveDebt(
-          Debt(
-            id: id,
-            direction: DebtDirection.iOwe,
-            person: firstName.trim(),
-            amount: first,
-            mode: DebtMode.lump,
-            startDate: day,
-            note: 'العمل الحر: يُسدَّد أسبوعياً',
-          ),
-          const [],
-          accountId: accountId,
-          openingId: 'open-$id-fl-$key',
-        );
-      } else {
-        await addToDebt(d, first, accountId, day, note, id: 'add-${d.id}-fl-$key');
-      }
+      await holdFor(firstName.trim(), first, accountId, day, 'fl-$key', from);
+    }
+    if (second > 0 && secondName.trim().isNotEmpty) {
+      await passThrough(secondName.trim(), second, accountId, secondAccountId ?? accountId, day, 'fl2-$key', from);
     }
   }
 
   Future<void> deleteFreelance(String id) async {
     final r = freelanceReceipts.where((x) => x.id == id).firstOrNull;
     if (r == null) return;
-    if (r.first != null) {
-      final d = debt(r.first!.debtId);
-      final paid = d == null ? 0 : paidOf(d);
-      if (d != null && d.amount <= r.first!.amount && paid == 0) {
-        await deleteDebt(d.id);
-      } else if (d != null) {
-        // Weekly payments already made stay; the total never drops below them.
-        final left = d.amount - r.first!.amount;
-        await removeDebtIncrease(d, r.first!, amount: left < paid ? paid : left);
-      } else {
-        await deleteTxn(r.first!.id);
-      }
+    if (r.first != null) await releaseHold(r.first!);
+    if (r.secondIn != null) {
+      await releaseHold(r.secondIn!, r.secondPay);
+    } else if (r.secondPay != null) {
+      await deleteTxn(r.secondPay!.id);
     }
-    if (r.second != null) await deleteTxn(r.second!.id);
-    await deleteTxn(r.income.id);
+    if (r.legacySecond != null) await deleteTxn(r.legacySecond!.id);
+    if (r.income != null) await deleteTxn(r.income!.id);
   }
 
   /// Pays the weekly party what is held for them.

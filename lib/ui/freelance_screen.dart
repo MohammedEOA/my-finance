@@ -118,8 +118,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (r.firstPart > 0) '${s.debt(r.first!.debtId)?.person ?? 'الأولى'} ${formatMoney(r.firstPart)}',
                     if (r.secondPart > 0)
                       '${r.secondName.isEmpty ? 'الثانية' : r.secondName} ${formatMoney(r.secondPart)}'
-                          ' من ${s.account(r.second!.accountId)?.name ?? ''}',
-                    if (r.income.note.isNotEmpty) r.income.note,
+                          ' من ${s.account(r.secondAccountId)?.name ?? ''}',
+                    if (r.note.isNotEmpty) r.note,
                   ].join(' · '),
                 ),
                 onTap: () => openFreelanceForm(context, r),
@@ -210,7 +210,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
   final _second = TextEditingController();
   final _secondName = TextEditingController();
   final _note = TextEditingController();
-  String? _account, _secondAccount, _incomeCat, _secondCat;
+  String? _account, _secondAccount, _incomeCat;
   late DateTime _date;
   String? _error;
 
@@ -220,18 +220,17 @@ class _FreelanceFormState extends State<FreelanceForm> {
     final s = context.read<AppState>();
     final r = widget.existing;
     _date = r?.date ?? DateTime.now();
-    _incomeCat = r?.income.categoryId ?? s.freelanceIncomeCategory;
-    _secondCat = r?.second?.categoryId ?? s.freelanceSecondCategory;
+    _incomeCat = r?.income?.categoryId ?? s.freelanceIncomeCategory;
     _firstName.text = (r?.first == null ? null : s.debt(r!.first!.debtId)?.person) ?? s.freelanceWeekly;
     if (r != null) {
       _total.text = formatMoney(r.total, withCurrency: false);
-      _account = r.income.accountId;
-      _note.text = r.income.note;
+      _account = r.accountId;
+      _note.text = r.note;
       if (r.firstPart > 0) _first.text = formatMoney(r.firstPart, withCurrency: false);
-      if (r.second != null) {
+      if (r.secondPart > 0) {
         _second.text = formatMoney(r.secondPart, withCurrency: false);
         _secondName.text = r.secondName;
-        _secondAccount = r.second!.accountId;
+        _secondAccount = r.secondAccountId;
       }
     }
   }
@@ -269,8 +268,8 @@ class _FreelanceFormState extends State<FreelanceForm> {
       error = 'اكتب اسم الجهة الأولى';
     } else if (second > 0 && _secondAccount == null) {
       error = 'اختر الحساب الذي صُرف منه للجهة الثانية';
-    } else if (second > 0 && _secondCat == null) {
-      error = 'اختر تصنيف مصروف الجهة الثانية';
+    } else if (second > 0 && _secondName.text.trim().isEmpty) {
+      error = 'اكتب اسم الجهة الثانية';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -288,7 +287,6 @@ class _FreelanceFormState extends State<FreelanceForm> {
       second: second!,
       secondName: _secondName.text,
       secondAccountId: _secondAccount,
-      secondCategoryId: _secondCat,
     );
     if (mounted) Navigator.of(context).pop();
   }
@@ -396,15 +394,6 @@ class _FreelanceFormState extends State<FreelanceForm> {
               decoration: const InputDecoration(labelText: 'صُرف لها من حساب'),
               items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
               onChanged: (v) => setState(() => _secondAccount = v),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _secondCat,
-              decoration: const InputDecoration(labelText: 'تصنيف المصروف'),
-              items: [
-                for (final c in s.categoriesOf(TxnKind.expense)) DropdownMenuItem(value: c.id, child: Text(c.name)),
-              ],
-              onChanged: (v) => setState(() => _secondCat = v),
             ),
           ],
           if (mine != null) ...[

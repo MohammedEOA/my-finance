@@ -32,7 +32,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   int _parties = 0;
   final _othersPart = TextEditingController();
   final _secondPart = TextEditingController();
-  String? _secondCat; // expense category of the second party
+  final _secondName = TextEditingController(); // the second party, paid at once
   String? _secondAccount; // account the second party is paid from
 
   @override
@@ -53,7 +53,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|$_secondCat|$_secondAccount';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount';
   // A new entry counts as changed only once something was typed (switching
   // between expense/income/transfer alone is not an edit).
   bool get _dirty => widget.existing == null
@@ -70,6 +70,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     _note.dispose();
     _othersPart.dispose();
     _secondPart.dispose();
+    _secondName.dispose();
     super.dispose();
   }
 
@@ -98,8 +99,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       } else if (_parties == 2) {
         if (others == null || second == null || second <= 0) {
           error = 'اكتب مبلغ الجهة الثانية';
-        } else if (_secondCat == null) {
-          error = 'اختر تصنيف الجهة الثانية';
+        } else if (_secondName.text.trim().isEmpty) {
+          error = 'اكتب اسم الجهة الثانية';
         } else if (_secondAccount == null) {
           error = 'اختر الحساب الذي صُرف منه للجهة الثانية';
         } else if (others + second > amount!) {
@@ -127,7 +128,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         txn,
         others,
         secondPart: second ?? 0,
-        secondCategoryId: _parties == 2 ? _secondCat : null,
+        secondName: _parties == 2 ? _secondName.text : '',
         secondAccountId: _parties == 2 ? _secondAccount : null,
       );
     } else {
@@ -305,19 +306,15 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
                     labelText: 'الجهة الثانية',
-                    helperText: 'تُصرف لها في نفس العملية كمصروف',
+                    helperText: 'تصل معك ديناً لها وتُسدَّد في نفس العملية',
                     suffixText: 'ر.س',
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _secondCat,
-                  decoration: const InputDecoration(labelText: 'تصنيف الجهة الثانية (مصروف)'),
-                  items: [
-                    for (final c in s.categoriesOf(TxnKind.expense)) DropdownMenuItem(value: c.id, child: Text(c.name)),
-                  ],
-                  onChanged: (v) => setState(() => _secondCat = v),
+                TextField(
+                  controller: _secondName,
+                  decoration: const InputDecoration(labelText: 'اسم الجهة الثانية'),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(

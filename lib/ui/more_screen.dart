@@ -11,12 +11,13 @@ import 'account_screen.dart';
 import 'accounts_screen.dart';
 import 'budgets_screen.dart';
 import 'categories_screen.dart';
+import 'change_log_screen.dart';
 import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
 import 'reports_screen.dart';
 
-const appVersion = '0.7.7';
+const appVersion = '0.7.8';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -62,6 +63,12 @@ class MoreScreen extends StatelessWidget {
               );
               if (ok == true) await s.setSimpleMode(true);
             },
+          ),
+          ListTile(
+            leading: const Icon(Icons.history),
+            title: const Text('سجل التعديلات والحذف'),
+            subtitle: const Text('كل عملية عُدّلت أو حُذفت ومتى'),
+            onTap: () => open(const ChangeLogScreen()),
           ),
           ListTile(
             leading: const Icon(Icons.bar_chart),

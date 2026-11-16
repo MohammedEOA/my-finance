@@ -103,6 +103,9 @@ class Txn {
   final String? debtId;
   final String? receipt; // storage path of the receipt photo
 
+  /// When it was first recorded (local time); gives the time of day.
+  final DateTime? createdAt;
+
   const Txn({
     this.spaceId = '',
     required this.id,
@@ -115,6 +118,7 @@ class Txn {
     this.note = '',
     this.debtId,
     this.receipt,
+    this.createdAt,
   });
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -129,6 +133,7 @@ class Txn {
     note: (m['note'] as String?) ?? '',
     debtId: m['debt_id'] as String?,
     receipt: m['receipt'] as String?,
+    createdAt: DateTime.tryParse((m['created_at'] as String?) ?? '')?.toLocal(),
   );
 
   Map<String, Object?> toMap() => {
@@ -549,4 +554,14 @@ class Goal {
     'icon': icon,
     'color': color,
   };
+}
+
+/// One edit or deletion of a transaction.
+class TxnChange {
+  final String txnId;
+  final bool deleted;
+  final DateTime at;
+  final Txn before;
+  final Txn? after;
+  const TxnChange({required this.txnId, required this.deleted, required this.at, required this.before, this.after});
 }
