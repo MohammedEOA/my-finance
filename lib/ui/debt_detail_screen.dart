@@ -177,7 +177,18 @@ class DebtDetailScreen extends StatelessWidget {
                       leading: const Icon(Icons.flag_outlined),
                       title: Text(formatShortDate(opening.date)),
                       subtitle: Text(opening.note.isEmpty ? 'بداية الدين' : opening.note),
-                      trailing: Text('+${formatMoney(opening.amount)}'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('+${formatMoney(opening.amount)}'),
+                          if (!opening.id.contains('-fl'))
+                            IconButton(
+                              tooltip: 'تعديل بداية الدين',
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => showPaymentSheet(context, d, entry: opening),
+                            ),
+                        ],
+                      ),
                     ),
                   for (final t in s.increasesOf(d))
                     ListTile(
@@ -188,11 +199,19 @@ class DebtDetailScreen extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text('+${formatMoney(t.amount)}'),
-                          IconButton(
-                            tooltip: 'حذف هذه الإضافة',
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => context.read<AppState>().removeDebtIncrease(d, t),
-                          ),
+                          // Freelance parts are changed from the freelance screen.
+                          if (!t.id.contains('-fl'))
+                            IconButton(
+                              tooltip: 'تعديل هذه الإضافة',
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => showPaymentSheet(context, d, entry: t),
+                            ),
+                          if (!t.id.contains('-fl'))
+                            IconButton(
+                              tooltip: 'حذف هذه الإضافة',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => context.read<AppState>().removeDebtIncrease(d, t),
+                            ),
                         ],
                       ),
                     ),
@@ -244,17 +263,19 @@ class DebtDetailScreen extends StatelessWidget {
   }
 }
 
-/// Adds a payment, or edits [payment] when given.
-Future<void> showPaymentSheet(BuildContext context, Debt d, {Txn? payment}) => showModalBottomSheet(
+/// Adds a payment, or edits [payment] when given, or edits one part of the
+/// debt itself ([entry]: its start or a later addition).
+Future<void> showPaymentSheet(BuildContext context, Debt d, {Txn? payment, Txn? entry}) => showModalBottomSheet(
   context: context,
   isScrollControlled: true,
-  builder: (_) => _PaymentForm(debt: d, payment: payment),
+  builder: (_) => _PaymentForm(debt: d, payment: payment ?? entry, entry: entry != null),
 );
 
 class _PaymentForm extends StatefulWidget {
   final Debt debt;
   final Txn? payment;
-  const _PaymentForm({required this.debt, this.payment});
+  final bool entry;
+  const _PaymentForm({required this.debt, this.payment, this.entry = false});
 
   @override
   State<_PaymentForm> createState() => _PaymentFormState();
@@ -291,15 +312,25 @@ class _PaymentFormState extends State<_PaymentForm> {
       setState(() => _error = 'اكتب مبلغاً صحيحاً');
       return;
     }
-    if (amount > remaining) {
-      setState(() => _error = 'المبلغ أكبر من المتبقي (${formatMoney(remaining)})');
-      return;
-    }
     if (_accountId == null) {
       setState(() => _error = 'اختر الحساب');
       return;
     }
     final p = widget.payment;
+    if (widget.entry && p != null) {
+      final paid = s.paidOf(widget.debt);
+      if (widget.debt.amount - p.amount + amount < paid) {
+        setState(() => _error = 'الدين يصبح أقل مما سُدد فعلاً (${formatMoney(paid)})');
+        return;
+      }
+      await s.editDebtEntry(widget.debt, p, amount, _accountId!, _date, _note.text.trim());
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    if (amount > remaining) {
+      setState(() => _error = 'المبلغ أكبر من المتبقي (${formatMoney(remaining)})');
+      return;
+    }
     if (p == null) {
       await s.addPayment(widget.debt, amount, _accountId!, _date, _note.text.trim());
     } else {
@@ -330,7 +361,9 @@ class _PaymentFormState extends State<_PaymentForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${widget.payment != null ? 'تعديل ' : ''}${owed ? 'تحصيل من' : 'سداد لـ'} ${widget.debt.person}',
+              widget.entry
+                  ? 'تعديل جزء من دين ${widget.debt.person}'
+                  : '${widget.payment != null ? 'تعديل ' : ''}${owed ? 'تحصيل من' : 'سداد لـ'} ${widget.debt.person}',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),
@@ -343,7 +376,8 @@ class _PaymentFormState extends State<_PaymentForm> {
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _accountId,
-              decoration: InputDecoration(labelText: owed ? 'استلمته في حساب' : 'دفعته من حساب'),
+              // A part of the debt moves money the other way from a payment.
+              decoration: InputDecoration(labelText: owed != widget.entry ? 'استلمته في حساب' : 'دفعته من حساب'),
               items: [
                 for (final a in s.accounts.where((a) => !a.archived || a.id == _accountId))
                   DropdownMenuItem(value: a.id, child: Text(a.name)),

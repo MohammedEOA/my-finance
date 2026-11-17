@@ -76,7 +76,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            owed >= 0 ? 'مستحق لـ$weekly الآن' : 'لك عند $weekly الآن',
+                            owed >= 0 ? 'مستحق ${forName(weekly)} الآن' : 'لك عند $weekly الآن',
                             style: theme.textTheme.titleSmall,
                           ),
                           const SizedBox(height: 4),
@@ -152,23 +152,23 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  _line('المستلم', sum((r) => r.total)),
-                  _line('حصتي', sum((r) => r.mine), kind: TxnKind.income, bold: true),
-                  _line(weekly.isEmpty ? 'الجهة الأولى' : weekly, sum((r) => r.firstPart)),
-                  _line('الجهة الثانية', sum((r) => r.secondPart)),
+                  _line('المستلم هذا الأسبوع', sum((r) => r.total), bold: true),
+                  _line('حصتي', sum((r) => r.mine), indent: true),
+                  _line('حصة ${weekly.isEmpty ? 'الجهة الأولى' : weekly}', sum((r) => r.firstPart), indent: true),
+                  if (sum((r) => r.secondPart) != 0) _line('حصة الجهة الثانية', sum((r) => r.secondPart), indent: true),
                   if (shown != null && weekly.isNotEmpty) ...[
-                    const Divider(),
-                    _line(
-                      shown.due >= 0 ? 'لـ$weekly من هذا الأسبوع' : 'لي عند $weekly من هذا الأسبوع',
-                      shown.due.abs(),
+                    const Divider(height: 24),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall),
                     ),
-                    _line('سُدد منه', shown.covered),
-                    _line(
-                      shown.left >= 0 ? 'المتبقي من هذا الأسبوع' : 'زيادة لي من هذا الأسبوع',
-                      shown.left.abs(),
-                      kind: shown.left > 0 ? TxnKind.expense : (shown.left < 0 ? TxnKind.income : null),
-                      bold: true,
-                    ),
+                    const SizedBox(height: 4),
+                    if (shown.held != 0) _line('حصته مما استلمتُه أنا', shown.held),
+                    if (shown.settled != 0) _line('حصتي مما استلمه هو (تُخصم)', shown.settled),
+                    if (shown.held != 0 && shown.settled != 0)
+                      _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
+                    _line('سددتُ له', shown.covered),
+                    _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),
                   ],
                 ],
               ),
@@ -265,8 +265,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     }
   }
 
-  Widget _line(String label, int v, {TxnKind? kind, bool bold = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
+  Widget _line(String label, int v, {TxnKind? kind, bool bold = false, bool indent = false}) => Padding(
+    padding: EdgeInsetsDirectional.only(top: 2, bottom: 2, start: indent ? 16 : 0),
     child: Row(
       children: [
         Expanded(
@@ -716,3 +716,6 @@ class ClientsScreen extends StatelessWidget {
     );
   }
 }
+
+/// «لـسعد» but «للمكتب».
+String forName(String n) => n.startsWith('ال') ? 'لل${n.substring(2)}' : 'لـ$n';

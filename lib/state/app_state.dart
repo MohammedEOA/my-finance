@@ -1897,6 +1897,30 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
+  /// Changes one part of a debt (its start or a later addition) on its own;
+  /// the debt's total follows the difference.
+  Future<void> editDebtEntry(Debt d, Txn t, int amount, String accountId, DateTime date, String note) async {
+    await _db.saveTxn(
+      Txn(
+        id: t.id,
+        kind: t.kind,
+        amount: amount,
+        accountId: accountId,
+        date: date,
+        note: note,
+        debtId: d.id,
+        receipt: t.receipt,
+      ),
+      currentSpaceId,
+    );
+    final opening = openingTxnOf(d);
+    await _db.saveDebtRow(
+      d.copyWith(amount: d.amount - t.amount + amount, startDate: opening?.id == t.id ? date : null),
+      currentSpaceId,
+    );
+    await _afterLocalChange();
+  }
+
   /// Undoes one addition to a debt.
   /// [amount] overrides the debt's new total.
   Future<void> removeDebtIncrease(Debt d, Txn t, {int? amount}) async {

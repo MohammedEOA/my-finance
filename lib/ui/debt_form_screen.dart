@@ -30,6 +30,9 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
   String? _accountId;
   String? _error;
 
+  /// The sum of later additions (kept as they are).
+  int _added = 0;
+
   @override
   void initState() {
     super.initState();
@@ -44,7 +47,9 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     _firstInstallment = DateTime(now.year, now.month + 1, now.day > 28 ? 28 : now.day);
     if (e != null) {
       _person.text = e.person;
-      _amount.text = formatMoney(e.amount, withCurrency: false);
+      // With later additions, this form changes only the start; each addition has its own edit.
+      _added = s.increasesOf(e).fold<int>(0, (a, t) => a + t.amount);
+      _amount.text = formatMoney(e.amount - _added, withCurrency: false);
       _note.text = e.note;
       final schedule = s.scheduleOf(e);
       if (schedule.isNotEmpty) {
@@ -65,7 +70,8 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
   Future<void> _save() async {
     final s = context.read<AppState>();
     final person = _person.text.trim();
-    final amount = parseMoney(_amount.text);
+    final start = parseMoney(_amount.text);
+    final amount = start == null ? null : start + _added;
     final count = _countValue;
     String? error;
     if (person.isEmpty) {
@@ -109,7 +115,8 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     final s = context.watch<AppState>();
     final owed = _direction == DebtDirection.owedToMe;
     final people = {for (final d in s.debts) d.person}.toList();
-    final amount = parseMoney(_amount.text);
+    final start = parseMoney(_amount.text);
+    final amount = start == null ? null : start + _added;
     final count = _countValue;
     final preview = _mode == DebtMode.scheduled && amount != null && count != null
         ? AppState.buildSchedule('', amount, count, _firstInstallment)
@@ -149,7 +156,15 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
             controller: _amount,
             onTap: () => cursorToEnd(_amount),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+            decoration: InputDecoration(
+              labelText: _added > 0 ? 'مبلغ بداية الدين' : 'المبلغ',
+              suffixText: 'ر.س',
+              helperText: _added > 0
+                  ? 'الإضافات اللاحقة (${formatMoney(_added)}) تبقى كما هي وتُعدّل من سجل الدين. '
+                        'الإجمالي: ${formatMoney((parseMoney(_amount.text) ?? 0) + _added)}'
+                  : null,
+              helperMaxLines: 3,
+            ),
             onChanged: (_) => setState(() {}),
           ),
           ListTile(

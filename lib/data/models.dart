@@ -197,14 +197,14 @@ class Debt {
     this.plan = const {},
   });
 
-  Debt copyWith({int? amount}) => Debt(
+  Debt copyWith({int? amount, DateTime? startDate}) => Debt(
     spaceId: spaceId,
     id: id,
     direction: direction,
     person: person,
     amount: amount ?? this.amount,
     mode: mode,
-    startDate: startDate,
+    startDate: startDate ?? this.startDate,
     dueDate: dueDate,
     note: note,
     payWeekday: payWeekday,
