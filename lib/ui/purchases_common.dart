@@ -14,7 +14,10 @@ class ExpenseInput {
   final String? categoryId;
   final DateTime date;
   final String note;
-  const ExpenseInput(this.amount, this.accountId, this.categoryId, this.date, this.note);
+
+  /// Sent by bank transfer: record the bank's fee too.
+  final bool fee;
+  const ExpenseInput(this.amount, this.accountId, this.categoryId, this.date, this.note, {this.fee = false});
 }
 
 /// Asks for one expense (amount, account, category, date). With [optional]
@@ -28,6 +31,7 @@ Future<ExpenseInput?> askExpense(
   bool optional = false,
   String? help,
   String? note,
+  bool askFee = false,
 }) => showModalBottomSheet<ExpenseInput>(
   context: context,
   isScrollControlled: true,
@@ -39,6 +43,7 @@ Future<ExpenseInput?> askExpense(
     optional: optional,
     help: help,
     note: note,
+    askFee: askFee,
   ),
 );
 
@@ -58,7 +63,11 @@ class _ExpenseSheet extends StatefulWidget {
     required this.optional,
     this.help,
     this.note,
+    this.askFee = false,
   });
+
+  /// Offer «بتحويل بنكي» when the account is not cash.
+  final bool askFee;
 
   @override
   State<_ExpenseSheet> createState() => _ExpenseSheetState();
@@ -73,6 +82,7 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
   String? _categoryId;
   DateTime _date = DateTime.now();
   String? _error;
+  bool _fee = false;
 
   @override
   void initState() {
@@ -93,7 +103,8 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
       setState(() => _error = 'اختر الحساب');
       return;
     }
-    Navigator.pop(context, ExpenseInput(v, _accountId, _categoryId, _date, _note.text.trim()));
+    final withFee = widget.askFee && _fee && context.read<AppState>().sendFeeFor(_accountId, 1) != null;
+    Navigator.pop(context, ExpenseInput(v, _accountId, _categoryId, _date, _note.text.trim(), fee: withFee));
   }
 
   @override
@@ -119,6 +130,7 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
                 labelText: widget.optional ? 'المبلغ (اتركه فارغاً إن لم تُرد تسجيله)' : 'المبلغ الإجمالي',
                 suffixText: 'ر.س',
               ),
+              onChanged: widget.askFee ? (_) => setState(() {}) : null,
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
@@ -156,6 +168,14 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
               controller: _note,
               decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
             ),
+            if (widget.askFee && s.sendFeeFor(_accountId, 1) != null) ...[
+              const SizedBox(height: 8),
+              FeeChip(
+                fee: s.sendFeeFor(_accountId, parseMoney(_amount.text) ?? 0),
+                selected: _fee,
+                onChanged: (v) => setState(() => _fee = v),
+              ),
+            ],
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

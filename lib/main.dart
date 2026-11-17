@@ -17,6 +17,7 @@ import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
 import 'state/app_state.dart';
 import 'state/prefs.dart';
+import 'state/requests.dart';
 import 'ui/feedback.dart';
 import 'util/error_log.dart';
 import 'ui/input_fixes.dart';
@@ -64,6 +65,7 @@ Future<void> main() async {
   };
   state.onAlert = (title, body, [payload]) {
     reminders.showNow(title, body, payload: payload).catchError((Object e) => logError('notify', e));
+    state.logNotif(title, body, payload).catchError((Object e) => logError('notif.log', e));
   };
   await state.runRecurring();
   await state.load();

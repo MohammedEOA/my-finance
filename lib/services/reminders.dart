@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/requests.dart';
 import '../util/format.dart';
 
 /// Local reminders for debt due dates: the day before and on the day, at 9 AM.
@@ -139,6 +140,24 @@ class Reminders {
       }
     }
 
+    // Family requests waiting too long: at the hour he chose, each day (next 3 days).
+    final hour = s.requestRemindHour;
+    if (hour != null) {
+      final spaces = {for (final sp in s.listSpaces) sp.id: sp.name};
+      for (var k = 0; k < 3; k++) {
+        final when = DateTime(today.year, today.month, today.day + k, hour);
+        final late = s.allRequests.where((i) => s.isLate(i, when)).toList();
+        if (late.isEmpty) continue;
+        final names = [for (final i in late) spaces.length > 1 ? '${i.name} (${spaces[i.spaceId] ?? ''})' : i.name];
+        items.add((
+          key: 'req-$k',
+          when: when,
+          title: 'طلبات عائلية متأخرة (${late.length})',
+          body: names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
+        ));
+      }
+    }
+
     final upcoming = items.where((i) => i.when.isAfter(now)).toList()..sort((a, b) => a.when.compareTo(b.when));
     // Android limits pending alarms per app; the nearest 50 are plenty.
     final chosen = upcoming.take(50).toList();
@@ -150,15 +169,17 @@ class Reminders {
       await _plugin.cancel(id: n);
     }
     final billIds = {for (final r in s.allRecurring) r.id};
+    String payloadOf(String key) =>
+        key.startsWith('req-') ? 'shop' : (billIds.any((id) => key.startsWith('$id-')) ? 'bill' : 'debt');
+    await s.setPlannedNotifs([for (final i in chosen) NotifEntry(i.title, i.body, i.when, payloadOf(i.key))]);
     for (var n = 0; n < chosen.length; n++) {
       final i = chosen[n];
-      final isBill = billIds.any((id) => i.key.startsWith('$id-'));
       await _plugin.zonedSchedule(
-        payload: isBill ? 'bill' : 'debt',
+        payload: payloadOf(i.key),
         id: n,
         title: i.title,
         body: i.body,
-        scheduledDate: tz.TZDateTime(tz.local, i.when.year, i.when.month, i.when.day, i.when.hour),
+        scheduledDate: tz.TZDateTime(tz.local, i.when.year, i.when.month, i.when.day, i.when.hour, i.when.minute),
         notificationDetails: _details,
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       );

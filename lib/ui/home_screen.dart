@@ -16,6 +16,8 @@ import 'reports_screen.dart';
 import 'accounts_screen.dart';
 import 'budgets_screen.dart';
 import 'car_tab.dart';
+import 'notif_log_screen.dart';
+import 'requests_ui.dart';
 import 'purchases_screen.dart';
 import 'goals_screen.dart';
 import 'recurring_screen.dart';
@@ -193,30 +195,7 @@ class HomeScreen extends StatelessWidget {
           for (final r in s.billsDue()) BillTile(r),
         ],
       ],
-      HomeCard.requests => [
-        if (s.requestsFromOthers.isNotEmpty) ...[
-          _SectionHeader(
-            title: 'طلبات مشتريات من العائلة',
-            action: 'القائمة',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PurchasesScreen())),
-          ),
-          Card(
-            child: Column(
-              children: [
-                for (final i in s.requestsFromOthers.take(8))
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.shopping_cart_outlined),
-                    title: Text(i.name),
-                    subtitle: Text('طلبه ${s.nameOf(i.requestedBy)}'),
-                  ),
-                if (s.requestsFromOthers.length > 8)
-                  ListTile(dense: true, title: Text('و${s.requestsFromOthers.length - 8} أصناف أخرى')),
-              ],
-            ),
-          ),
-        ],
-      ],
+      HomeCard.requests => [const FamilyRequestsCard()],
       HomeCard.car => [
         if (s.carAlerts.isNotEmpty) ...[
           _SectionHeader(
@@ -284,6 +263,11 @@ class HomeScreen extends StatelessWidget {
         title: const Text('مالي'),
         actions: [
           const _SyncBadge(),
+          IconButton(
+            tooltip: 'سجل الإشعارات',
+            icon: const Icon(Icons.notifications_none),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifLogScreen())),
+          ),
           IconButton(
             tooltip: s.hideAmounts ? 'إظهار المبالغ' : 'إخفاء المبالغ',
             icon: Icon(s.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined),

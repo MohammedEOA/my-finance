@@ -447,10 +447,11 @@ Future<void> _payPerson(BuildContext context, Debt d) async {
     title: '${owed ? 'تحصيل' : 'سداد'} مجمّع لـ ${d.person}',
     help: 'يتوزع المبلغ على الأقساط والديون من الأقرب تاريخاً. الإجمالي المتبقي ${formatMoney(total)}.',
     showCategory: false,
+    askFee: !owed,
   );
   if (r == null || r.accountId == null || !context.mounted) return;
   final amount = r.amount > total ? total : r.amount;
-  await s.payPerson(d.person, d.direction, amount, r.accountId!, r.date, r.note);
+  await s.payPerson(d.person, d.direction, amount, r.accountId!, r.date, r.note, fee: r.fee);
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

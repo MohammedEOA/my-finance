@@ -11,6 +11,7 @@ import '../util/format.dart';
 import 'freelance.dart';
 import 'insights.dart';
 import 'reports.dart';
+import 'requests.dart';
 
 /// All read-only calculations over one space's data. Balances are always
 /// recomputed from transactions, so a balance can never drift out of sync.
@@ -480,6 +481,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       logError('load', e, st);
     }
     await _notifyRequests();
+    await trackRequestTimes();
     await onChanged?.call(this);
   }
 
@@ -2098,8 +2100,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
     int amount,
     String accountId,
     DateTime date,
-    String note,
-  ) async {
+    String note, {
+    bool fee = false,
+  }) async {
     final items = <(Debt, DateTime, int)>[];
     for (final d in debtsWith(person, dir)) {
       if (d.mode == DebtMode.scheduled) {
@@ -2127,17 +2130,36 @@ class AppState extends ChangeNotifier with FinanceQueries {
       byId[d.id] = d;
       left -= take;
     }
+    String? firstId;
     for (final e in perDebt.entries) {
       final d = byId[e.key]!;
+      final id = newId();
+      firstId ??= id;
       await _db.saveTxn(
         Txn(
-          id: newId(),
+          id: id,
           kind: d.paymentKind,
           amount: e.value,
           accountId: accountId,
           date: date,
           note: note.isEmpty ? 'سداد مجمّع' : note,
           debtId: d.id,
+        ),
+        currentSpaceId,
+      );
+    }
+    // One transfer, one fee (by the whole amount sent), kept with the first payment.
+    final sendFee = fee && dir == DebtDirection.iOwe ? sendFeeFor(accountId, amount - left) : null;
+    if (firstId != null && sendFee != null) {
+      await _db.saveTxn(
+        Txn(
+          id: 'fee-$firstId',
+          kind: TxnKind.expense,
+          amount: sendFee,
+          accountId: accountId,
+          categoryId: await _feeCategoryId(),
+          date: date,
+          note: 'رسوم تحويل',
         ),
         currentSpaceId,
       );

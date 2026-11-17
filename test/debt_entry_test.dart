@@ -79,4 +79,28 @@ void main() {
     expect(s.category(s.txns.firstWhere((x) => x.id == 'fee-${pay.id}').categoryId)?.name, 'رسوم بنكية');
     expect(s.remainingOf(s.debt('d2')!), 30000, reason: 'the fee is not part of the debt');
   });
+  test('a payment spread over all debts of a person has one fee, by the whole amount', () async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    final s = AppState(db);
+    await s.load();
+    await s.saveAccount(Account(id: 'b', name: 'الراجحي', type: AccountType.bank, openingBalance: 900000, color: 0));
+    for (final id in ['x1', 'x2']) {
+      await s.saveDebt(
+        Debt(
+          id: id,
+          direction: DebtDirection.iOwe,
+          person: 'سعد',
+          amount: 200000,
+          mode: DebtMode.lump,
+          startDate: DateTime(2026, 11, 1),
+        ),
+        const [],
+      );
+    }
+    await s.payPerson('سعد', DebtDirection.iOwe, 300000, 'b', DateTime(2026, 11, 17), '', fee: true);
+    final fees = s.txns.where((t) => t.id.startsWith('fee-')).toList();
+    expect(fees.length, 1);
+    expect(fees.single.amount, 115, reason: '3,000 riyals sent at once');
+  });
 }

@@ -21,6 +21,10 @@ import 'package:my_finance/ui/freelance_screen.dart';
 import 'package:my_finance/ui/home_layout_screen.dart';
 import 'package:my_finance/ui/home_screen.dart';
 import 'package:my_finance/ui/more_screen.dart';
+import 'package:my_finance/ui/notif_log_screen.dart';
+import 'package:my_finance/ui/requests_ui.dart';
+import 'package:my_finance/state/requests.dart';
+import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/ui/reports_screen.dart';
 import 'package:my_finance/ui/tools_screens.dart';
 import 'package:my_finance/ui/txns_screen.dart';
@@ -256,6 +260,43 @@ void main() {
     expect(find.textContaining('حسب اختيارك السابق'), findsOneWidget);
     final chip = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, cat.name));
     expect(chip.selected, isTrue);
+  });
+
+  testWidgets('family requests from every space, late ones marked; the notification log', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await tester.runAsync(() async {
+      s!.whoAmI = () => 'mohamed';
+      await s.db.addSpace(const Space(id: 'f-1', name: 'بيتنا', kind: 'family'));
+      await s.db.addSpace(const Space(id: 'f-2', name: 'بيت أهلي', kind: 'family'));
+      await s.load();
+      await s.selectListSpace('f-1');
+      await s.saveShopItem(const ShopItem(id: 'r1', name: 'حليب', needed: true, requestedBy: 'sara', stdQty: 2));
+      await s.saveShopItem(const ShopItem(id: 'r2', name: 'خبز', needed: true, requestedBy: 'sara'));
+      await s.selectListSpace('f-2');
+      await s.saveShopItem(const ShopItem(id: 'r3', name: 'أرز', needed: true, requestedBy: 'ahmad'));
+      await s.setPeople({'sara': 'سارة', 'ahmad': 'أحمد'});
+      final old = DateTime.now().subtract(const Duration(days: 2)).toIso8601String();
+      await s.db.setMeta('req_first', '{"r1":"$old"}');
+      await s.trackRequestTimes();
+      await s.setRequestReminder(hour: 18, lateHours: 24);
+      await s.logNotif('طلب سارة 2 صنف', 'حليب، خبز', 'shop');
+    });
+    expect(s!.allRequests.length, 3);
+    expect(s.isLate(s.allRequests.firstWhere((i) => i.id == 'r1')), isTrue);
+    expect(s.isLate(s.allRequests.firstWhere((i) => i.id == 'r2')), isFalse);
+    await show(
+      tester,
+      s,
+      const Scaffold(body: SingleChildScrollView(child: FamilyRequestsCard())),
+      name: 'requests',
+    );
+    expect(find.text('بيتنا'), findsOneWidget);
+    expect(find.text('بيت أهلي'), findsOneWidget);
+    expect(find.textContaining('1 متأخر'), findsOneWidget);
+    await show(tester, s, const NotifLogScreen(), name: 'notif_log');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
+    expect(find.text('طلب سارة 2 صنف'), findsOneWidget);
   });
 
   testWidgets('lists with the Arabic typeface', (tester) async {
