@@ -390,7 +390,13 @@ Future<void> openFreelanceForm(BuildContext context, FreelanceReceipt? r) =>
 
 class FreelanceForm extends StatefulWidget {
   final FreelanceReceipt? existing;
-  const FreelanceForm({super.key, this.existing});
+
+  /// Filled in from the add screen when the freelance category is picked there.
+  final int? amount;
+  final String? accountId;
+  final DateTime? date;
+  final String? note;
+  const FreelanceForm({super.key, this.existing, this.amount, this.accountId, this.date, this.note});
 
   @override
   State<FreelanceForm> createState() => _FreelanceFormState();
@@ -417,6 +423,12 @@ class _FreelanceFormState extends State<FreelanceForm> {
     _incomeCat = r?.income?.categoryId ?? s.freelanceIncomeCategory;
     _firstName.text = s.debt(r?.firstDebtId)?.person ?? s.freelanceWeekly;
     _withFirst = r?.receivedByFirst ?? false;
+    if (r == null) {
+      if (widget.amount != null) _total.text = formatMoney(widget.amount!, withCurrency: false);
+      _account = widget.accountId;
+      if (widget.date != null) _date = widget.date!;
+      _note.text = widget.note ?? '';
+    }
     if (r != null) {
       _total.text = formatMoney(r.total, withCurrency: false);
       _account = r.accountId;

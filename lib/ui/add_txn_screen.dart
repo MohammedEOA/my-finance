@@ -11,7 +11,7 @@ import '../util/bank_sms.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
 import 'feedback.dart';
-import 'freelance_screen.dart' show weekLabel;
+import 'freelance_screen.dart' show FreelanceForm, weekLabel;
 import 'widgets.dart';
 
 class AddTxnScreen extends StatefulWidget {
@@ -329,6 +329,19 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// A new freelance income is recorded with the freelance tab's own form,
+  /// so both places give the same record.
+  void _toFreelanceForm(AppState s) {
+    if (widget.existing != null || widget.bankMessage != null || !_isFreelance(s)) return;
+    final amount = parseMoney(_amount.text);
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) =>
+            FreelanceForm(amount: amount, accountId: _accountId, date: _freelanceDate, note: _note.text.trim()),
+      ),
+    );
+  }
+
   bool _isFreelance(AppState s) => _kind == TxnKind.income && _freelanceCat(s);
 
   /// The freelance category, or one named after the weekly party.
@@ -509,10 +522,13 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                       avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
                       label: Text(c.name),
                       selected: _categoryId == c.id,
-                      onSelected: (_) => setState(() {
-                        _categoryId = c.id;
-                        _catFromSms = false;
-                      }),
+                      onSelected: (_) {
+                        setState(() {
+                          _categoryId = c.id;
+                          _catFromSms = false;
+                        });
+                        _toFreelanceForm(s);
+                      },
                     ),
                 ],
               ),
