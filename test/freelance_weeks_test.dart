@@ -1,0 +1,100 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/models.dart';
+import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/freelance.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+  setUpAll(() => initializeDateFormatting('ar'));
+
+  late AppState s;
+  late String bank, cat;
+  setUp(() async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    s = AppState(db);
+    await s.load();
+    bank = s.accounts.first.id;
+    cat = s.freelanceIncomeCategory!;
+  });
+
+  Future<void> receive(DateTime day, int first) => s.saveFreelance(
+    total: first * 2,
+    accountId: bank,
+    incomeCategoryId: cat,
+    date: day,
+    first: first,
+    firstName: 'المكتب',
+  );
+
+  test('a week runs Saturday to Thursday; Friday starts the next one', () {
+    final sat = DateTime(2026, 11, 14); // Saturday
+    expect(freelanceWeekOf(sat), sat);
+    expect(freelanceWeekOf(DateTime(2026, 11, 19, 22)), sat, reason: 'Thursday');
+    expect(freelanceWeekOf(DateTime(2026, 11, 20)), DateTime(2026, 11, 21), reason: 'Friday');
+    expect(freelanceWeekOf(DateTime(2026, 11, 16)), sat, reason: 'Monday');
+  });
+
+  test('each week has its own total; payments by week, arrears or amount', () async {
+    final now = DateTime.now();
+    final thisWeek = freelanceWeekOf(now);
+    final w1 = thisWeek.subtract(const Duration(days: 14)), w2 = thisWeek.subtract(const Duration(days: 7));
+    await receive(w1, 10000);
+    await receive(w1.add(const Duration(days: 2)), 5000);
+    await receive(w2, 20000);
+    await receive(thisWeek, 30000);
+    var weeks = s.freelanceWeeks();
+    expect([for (final w in weeks) w.left], [15000, 20000, 30000]);
+    expect(s.freelanceOwed, 65000);
+
+    // Paying this week only touches this week.
+    await s.payFreelanceWeek(30000, bank, now, week: thisWeek);
+    weeks = s.freelanceWeeks();
+    expect([for (final w in weeks) w.left], [15000, 20000, 0]);
+
+    // Arrears before this week: the oldest first.
+    await s.payFreelanceWeek(20000, bank, now, arrearsBefore: thisWeek);
+    weeks = s.freelanceWeeks();
+    expect([for (final w in weeks) w.left], [0, 15000, 0]);
+
+    // An amount for a week that is more than the week: the rest goes to the weeks before it.
+    await receive(thisWeek, 4000);
+    await s.payFreelanceWeek(10000, bank, now, week: thisWeek);
+    weeks = s.freelanceWeeks();
+    expect([for (final w in weeks) w.left], [0, 9000, 0]);
+    expect(s.freelanceOwed, 9000);
+  });
+
+  test('a loan from the same person due in a later month is not freelance money', () async {
+    final now = DateTime.now();
+    await s.saveDebt(
+      Debt(
+        id: 'loan',
+        direction: DebtDirection.iOwe,
+        person: 'المكتب',
+        amount: 200000,
+        mode: DebtMode.lump,
+        startDate: now,
+        dueDate: DateTime(now.year, now.month + 2, 1),
+      ),
+      const [],
+      accountId: bank,
+    );
+    await receive(now, 30000);
+    expect(s.debts.where((d) => d.person == 'المكتب'), hasLength(1), reason: 'held on the same debt');
+    expect(s.freelanceOwed, 30000);
+    final o = s.monthOutlook();
+    expect(o.freelanceOut, 30000);
+    expect(o.debtsOut, 0, reason: 'the loan is due later');
+
+    // Paying the loan (not from the freelance tab) does not change the weeks.
+    await s.addPayment(s.debt('loan')!, 50000, bank, now, 'قسط');
+    expect(s.freelanceOwed, 30000);
+    await s.payFreelanceWeekly(30000, bank, now);
+    expect(s.freelanceOwed, 0);
+    expect(s.nonFreelanceLeft()['loan'], 150000);
+  });
+}

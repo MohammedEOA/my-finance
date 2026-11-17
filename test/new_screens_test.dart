@@ -8,6 +8,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/main.dart' show appTheme;
+import 'package:my_finance/services/bank_inbox.dart';
 import 'package:my_finance/services/sync.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
@@ -23,6 +24,7 @@ import 'package:my_finance/ui/more_screen.dart';
 import 'package:my_finance/ui/reports_screen.dart';
 import 'package:my_finance/ui/tools_screens.dart';
 import 'package:my_finance/ui/txns_screen.dart';
+import 'package:my_finance/util/bank_sms.dart';
 import 'package:my_finance/util/format.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -222,11 +224,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a caught ATM message becomes a transfer to cash on its date', (tester) async {
+    final s = await tester.runAsync(seeded);
+    final bank = s!.accounts.first;
+    await tester.runAsync(() async {
+      await s.saveAccount(
+        Account(id: 'rajhi', name: 'الراجحي', type: AccountType.bank, openingBalance: 500000, color: 0xFF1565C0),
+      );
+      await s.setPref('card_4321', 'rajhi');
+    });
+    final when = DateTime.now().subtract(const Duration(days: 1));
+    final body = 'سحب صراف آلي\nبطاقة:4321;مدى\nمبلغ:SAR 300\nفي:${dayString(when).substring(2)} 14:20';
+    final msg = BankMessage('m1', 'AlRajhiBank', body, DateTime.now(), parseBankSms(body));
+    await show(tester, s, AddTxnScreen(bankMessage: msg), name: 'add_sms');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('الراجحي'), findsWidgets);
+    expect(find.textContaining('من رسالة البنك'), findsOneWidget);
+    expect(find.text(bank.name), findsWidgets, reason: 'the only cash account receives it');
+    expect(find.text(formatShortDate(when)), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('lists with the Arabic typeface', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const TxnsScreen(), name: 'txns');
     await show(tester, s, const FreelanceScreen(), name: 'freelance');
-    expect(find.textContaining('العملاء هذا الشهر'), findsOneWidget);
+    expect(find.textContaining('العملاء هذا الأسبوع'), findsOneWidget);
     await show(tester, s, const ReportsScreen(), name: 'reports');
     await tester.runAsync(() => s.deleteTxn('g1'));
     await tester.runAsync(() => s.db.txnChanges());

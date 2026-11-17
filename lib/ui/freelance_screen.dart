@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
@@ -22,16 +23,21 @@ class FreelanceScreen extends StatefulWidget {
 }
 
 class _FreelanceScreenState extends State<FreelanceScreen> {
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTime _week = freelanceWeekOf(DateTime.now());
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
     final all = s.freelanceReceipts;
-    final list = all.where((r) => r.date.year == _month.year && r.date.month == _month.month).toList();
+    final list = all.where((r) => freelanceWeekOf(r.date) == _week).toList();
     final weekly = s.freelanceWeekly;
-    final owed = s.freelanceOwed;
+    final weeks = s.freelanceWeeks();
+    final current = freelanceWeekOf(DateTime.now());
+    final owed = weeks.fold(0, (a, w) => a + w.left);
+    final arrears = weeks.where((w) => w.start.isBefore(current)).fold(0, (a, w) => a + w.left);
+    final thisWeek = owed - arrears;
+    final shown = weeks.where((w) => w.start == _week).firstOrNull;
     int sum(int Function(FreelanceReceipt) f) => list.fold(0, (a, r) => a + f(r));
     final clients = s.clientTotals(list);
 
@@ -78,17 +84,24 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                             owed.abs(),
                             style: theme.textTheme.headlineSmall?.copyWith(color: owed < 0 ? incomeColor : null),
                           ),
-                          Text(
-                            owed >= 0 ? 'يُسدَّد مرة في الأسبوع' : 'يُخصم مما تحتفظ به له في المرات القادمة',
-                            style: theme.textTheme.bodySmall,
-                          ),
+                          if (arrears != 0 && thisWeek != 0) ...[
+                            const SizedBox(height: 4),
+                            _small(context, 'هذا الأسبوع', thisWeek),
+                            _small(context, 'متأخرات قبله', arrears),
+                          ] else if (arrears != 0)
+                            Text('كلها متأخرات من أسابيع سابقة', style: theme.textTheme.bodySmall)
+                          else
+                            Text(
+                              owed >= 0 ? 'من هذا الأسبوع' : 'يُخصم مما تحتفظ به له في المرات القادمة',
+                              style: theme.textTheme.bodySmall,
+                            ),
                         ],
                       ),
                     ),
                     Column(
                       children: [
                         FilledButton(
-                          onPressed: owed > 0 ? () => _payWeekly(context, owed) : null,
+                          onPressed: weeks.any((w) => w.left > 0) ? () => _pay(context, weeks) : null,
                           child: const Text('سداد'),
                         ),
                         if (s.freelanceDebt() case final d?)
@@ -104,7 +117,35 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 ),
               ),
             ),
-          MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'الأسبوع السابق',
+                icon: const Icon(Icons.chevron_right),
+                onPressed: () => setState(() => _week = _week.subtract(const Duration(days: 7))),
+              ),
+              Flexible(
+                child: Column(
+                  children: [
+                    Text(weekLabel(_week), style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+                    if (_week == current)
+                      Text(
+                        'الأسبوع الحالي',
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'الأسبوع التالي',
+                icon: const Icon(Icons.chevron_left),
+                onPressed: _week.isBefore(current)
+                    ? () => setState(() => _week = _week.add(const Duration(days: 7)))
+                    : null,
+              ),
+            ],
+          ),
           Card(
             margin: const EdgeInsets.symmetric(horizontal: 16),
             child: Padding(
@@ -115,6 +156,20 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                   _line('حصتي', sum((r) => r.mine), kind: TxnKind.income, bold: true),
                   _line(weekly.isEmpty ? 'الجهة الأولى' : weekly, sum((r) => r.firstPart)),
                   _line('الجهة الثانية', sum((r) => r.secondPart)),
+                  if (shown != null && weekly.isNotEmpty) ...[
+                    const Divider(),
+                    _line(
+                      shown.due >= 0 ? 'لـ$weekly من هذا الأسبوع' : 'لي عند $weekly من هذا الأسبوع',
+                      shown.due.abs(),
+                    ),
+                    _line('سُدد منه', shown.covered),
+                    _line(
+                      shown.left >= 0 ? 'المتبقي من هذا الأسبوع' : 'زيادة لي من هذا الأسبوع',
+                      shown.left.abs(),
+                      kind: shown.left > 0 ? TxnKind.expense : (shown.left < 0 ? TxnKind.income : null),
+                      bold: true,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -125,7 +180,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
               child: ExpansionTile(
                 shape: const Border(),
                 leading: const Icon(Icons.groups_outlined),
-                title: Text('العملاء هذا الشهر (${clients.where((c) => c.client.isNotEmpty).length})'),
+                title: Text('العملاء هذا الأسبوع (${clients.where((c) => c.client.isNotEmpty).length})'),
                 children: [
                   for (final c in clients)
                     ListTile(
@@ -148,7 +203,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
               padding: const EdgeInsets.all(24),
               child: EmptyHint(
                 icon: Icons.laptop,
-                text: 'لا يوجد استلام في هذا الشهر.\nسجّل ما وصلك ووزّعه بينك وبين الجهات.',
+                text: 'لا يوجد استلام في هذا الأسبوع.\nسجّل ما وصلك ووزّعه بينك وبين الجهات.',
                 action: 'استلام مبلغ',
                 onAction: () => openFreelanceForm(context, null),
               ),
@@ -179,6 +234,15 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
       ),
     );
   }
+
+  Widget _small(BuildContext context, String label, int v) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text('$label: ', style: Theme.of(context).textTheme.bodySmall),
+      AmountText(v.abs(), style: Theme.of(context).textTheme.bodySmall),
+      if (v < 0) Text(' (لك)', style: Theme.of(context).textTheme.bodySmall),
+    ],
+  );
 
   /// A PDF of what was held for and paid to the first party in a period.
   Future<void> _statement(BuildContext context) async {
@@ -213,9 +277,15 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     ),
   );
 
-  Future<void> _payWeekly(BuildContext context, int owed) async {
+  /// Pays the weekly party: the latest week (chosen by default), the weeks
+  /// before it, or an amount that goes to the latest week first.
+  Future<void> _pay(BuildContext context, List<FreelanceWeek> weeks) async {
     final s = context.read<AppState>();
-    final amount = TextEditingController(text: formatMoney(owed, withCurrency: false));
+    final open = weeks.where((w) => w.left > 0).toList();
+    final latest = open.last;
+    final arrears = open.where((w) => w.start.isBefore(latest.start)).fold(0, (a, w) => a + w.left);
+    final amount = TextEditingController();
+    var choice = 'week';
     String? account;
     String? error;
     final ok = await showDialog<bool>(
@@ -223,34 +293,65 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
       builder: (d) => StatefulBuilder(
         builder: (d, set) => AlertDialog(
           title: Text('سداد ${s.freelanceWeekly}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: amount,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+          content: SingleChildScrollView(
+            child: RadioGroup<String>(
+              groupValue: choice,
+              onChanged: (v) => set(() {
+                choice = v ?? 'week';
+                error = null;
+              }),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: 'week',
+                    title: Text('أسبوع ${weekLabel(latest.start)}'),
+                    subtitle: Text(formatMoney(latest.left)),
+                  ),
+                  if (arrears > 0)
+                    RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      value: 'arrears',
+                      title: Text('المتأخرات قبله (${open.length - 1} ${open.length - 1 == 1 ? 'أسبوع' : 'أسابيع'})'),
+                      subtitle: Text(formatMoney(arrears)),
+                    ),
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: 'amount',
+                    title: const Text('مبلغ آخر'),
+                    subtitle: const Text('يُخصم من آخر أسبوع أولاً ثم ما قبله'),
+                  ),
+                  if (choice == 'amount')
+                    TextField(
+                      controller: amount,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+                    ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: account,
+                    decoration: const InputDecoration(labelText: 'من حساب'),
+                    items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                    onChanged: (v) => set(() => account = v),
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(error!, style: TextStyle(color: Theme.of(d).colorScheme.error)),
+                    ),
+                ],
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: account,
-                decoration: const InputDecoration(labelText: 'من حساب'),
-                items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-                onChanged: (v) => set(() => account = v),
-              ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(error!, style: TextStyle(color: Theme.of(d).colorScheme.error)),
-                ),
-            ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
             FilledButton(
               onPressed: () {
-                final v = parseMoney(amount.text);
-                if (v == null) return set(() => error = 'اكتب مبلغاً صحيحاً');
+                if (choice == 'amount' && parseMoney(amount.text) == null) {
+                  return set(() => error = 'اكتب مبلغاً صحيحاً');
+                }
                 if (account == null) return set(() => error = 'اختر الحساب');
                 Navigator.pop(d, true);
               },
@@ -260,8 +361,26 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
         ),
       ),
     );
-    if (ok == true) await s.payFreelanceWeekly(parseMoney(amount.text)!, account!, DateTime.now());
+    if (ok != true) return;
+    final now = DateTime.now();
+    switch (choice) {
+      case 'arrears':
+        await s.payFreelanceWeek(arrears, account!, now, arrearsBefore: latest.start);
+      case 'amount':
+        await s.payFreelanceWeek(parseMoney(amount.text)!, account!, now, week: latest.start);
+      default:
+        await s.payFreelanceWeek(latest.left, account!, now, week: latest.start);
+    }
+    hapticOk();
   }
+}
+
+/// «السبت 14 – الخميس 19 نوفمبر».
+String weekLabel(DateTime start) {
+  final end = DateTime(start.year, start.month, start.day + 5);
+  final sameMonth = start.month == end.month;
+  return 'السبت ${start.day}${sameMonth ? '' : ' ${DateFormat('MMMM', 'ar').format(start)}'}'
+      ' – الخميس ${end.day} ${DateFormat('MMMM', 'ar').format(end)}';
 }
 
 Future<void> openFreelanceForm(BuildContext context, FreelanceReceipt? r) =>

@@ -285,6 +285,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   List<ShopItem> _allShop = [];
   List<ShopBrand> _allBrands = [];
+
+  /// Products and brands of every space (the lists of each family space).
+  List<ShopItem> get allShopItems => _allShop;
+  List<ShopBrand> get allShopBrands => _allBrands;
   List<WishItem> _allWish = [];
   List<CarPart> _allParts = [];
   List<CarLog> _allCarLogs = [];
@@ -923,14 +927,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
         dueIn += owed;
       }
     }
-    var debtsOut = 0, debtsIn = 0, freelanceOut = 0;
-    final weekly = freelanceWeekly;
+    var debtsOut = 0, debtsIn = 0;
+    // What is held for the freelance weekly party is owed now, week by week
+    // (below zero: they hold some of mine). The rest of their debts follows its dates.
+    final freelanceOut = freelanceOwed;
+    final notFreelance = nonFreelanceLeft();
     for (final d in debts) {
       final due = dueOnDebtBy(d, monthEnd);
       if (d.direction == DebtDirection.iOwe) {
-        // What is held for the freelance weekly party is owed in full, date or not.
-        if (weekly.isNotEmpty && d.person == weekly) {
-          freelanceOut += d.amount - paidOf(d); // below zero: they hold some of mine
+        if (notFreelance[d.id] case final rest?) {
+          debtsOut += due < rest ? due : rest;
         } else {
           debtsOut += due;
         }
@@ -1198,6 +1204,44 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   Future<void> deleteBrand(String id) async {
     await _db.deleteRow('shop_brands', id);
+    await _afterLocalChange();
+  }
+
+  /// Copies a product (with [brands]) into the list of [spaceId], at the end
+  /// of the same section; it is not put on that list's shopping list.
+  Future<void> copyShopItemTo(ShopItem i, List<ShopBrand> brands, String spaceId) async {
+    final there = _allShop.where((x) => x.spaceId == spaceId).toList();
+    final mates = there.where((x) => x.section == i.section).toList();
+    final subMates = mates.where((x) => x.subsection == i.subsection).toList();
+    final id = newId();
+    final copy = ShopItem(
+      id: id,
+      name: i.name,
+      section: i.section,
+      subsection: i.subsection,
+      qty: i.qty,
+      note: i.note,
+      stdQty: i.stdQty,
+      sectionPos: mates.isNotEmpty
+          ? mates.first.sectionPos
+          : there.fold(0, (m, x) => x.sectionPos > m ? x.sectionPos : m) + 1,
+      subPos: subMates.isNotEmpty ? subMates.first.subPos : mates.fold(0, (m, x) => x.subPos > m ? x.subPos : m) + 1,
+      pos: subMates.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1,
+    );
+    await _db.saveRow('shop_items', copy.toMap(), spaceId);
+    for (final b in brands) {
+      await _db.saveRow('shop_brands', b.copyWith(id: newId(), itemId: id).toMap(), spaceId);
+    }
+    await _afterLocalChange();
+  }
+
+  /// Adds a brand to an existing product of another list.
+  Future<void> copyBrandTo(ShopBrand b, ShopItem target) async {
+    await _db.saveRow(
+      'shop_brands',
+      b.copyWith(id: newId(), itemId: target.id, preferred: false).toMap(),
+      target.spaceId,
+    );
     await _afterLocalChange();
   }
 

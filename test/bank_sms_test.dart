@@ -48,6 +48,35 @@ void main() {
     expect(parseBankSms('رمز التحقق 1234'), isNull);
   });
 
+  test('ATM withdrawal is a transfer to cash, with the date of the message', () {
+    final now = DateTime(2025, 11, 18, 9);
+    final m = parseBankSms(
+      'سحب صراف آلي\nبطاقة:4321;مدى\nمبلغ:SAR 300\nمكان السحب:الراجحي-العليا\nفي:25-11-16 14:20',
+      now: now,
+    )!;
+    expect(m.withdrawal, isTrue);
+    expect(m.kind, TxnKind.transfer);
+    expect(m.amount, 30000);
+    expect(m.last4, '4321');
+    expect(m.date, DateTime(2025, 11, 16, 14, 20));
+  });
+
+  test('dates in other orders', () {
+    final now = DateTime(2025, 11, 18);
+    expect(parseBankSms('شراء بمبلغ 10 SAR في 16/11/2025', now: now)!.date, DateTime(2025, 11, 16));
+    expect(parseBankSms('شراء بمبلغ 10 SAR في 2025-11-15 08:05', now: now)!.date, DateTime(2025, 11, 15, 8, 5));
+    expect(parseBankSms('Purchase SAR 10 on 17/11/25', now: now)!.date, DateTime(2025, 11, 17));
+    expect(parseBankSms('شراء بمبلغ 10 SAR', now: now)!.date, isNull);
+  });
+
+  test('transfer between my accounts keeps both numbers; codes are ignored', () {
+    final m = parseBankSms('حوالة داخلية صادرة\nمن:4321\nمبلغ:SAR 500\nالى:8765')!;
+    expect(m.transfer, isTrue);
+    expect(m.last4, '4321');
+    expect(m.otherLast4, '8765');
+    expect(parseBankSms('رمز التحقق: 5521 لعملية بمبلغ 200 SAR. لا تشارك الرمز'), isNull);
+  });
+
   test('sums typed in the amount field', () {
     expect(parseMoney('35+12.5'), 4750);
     expect(parseMoney('120÷3'), 4000);

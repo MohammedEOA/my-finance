@@ -1,0 +1,107 @@
+package com.mohammedeoa.my_finance
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Telephony
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Keeps bank text messages (those with an amount in riyals) for the app and
+ * shows a notification that opens the new-transaction screen filled in.
+ * Works only after the owner turns it on in the app and allows SMS.
+ */
+class BankSmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return
+        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        // A long message arrives in parts: join them per sender.
+        val bySender = LinkedHashMap<String, StringBuilder>()
+        var at = System.currentTimeMillis()
+        for (p in parts) {
+            val from = p.originatingAddress ?: ""
+            bySender.getOrPut(from) { StringBuilder() }.append(p.messageBody ?: "")
+            if (p.timestampMillis > 0) at = p.timestampMillis
+        }
+        for ((sender, body) in bySender) {
+            val text = body.toString()
+            if (!looksLikeBank(text)) continue
+            val id = "${at}_${Math.abs(text.hashCode())}"
+            store(context, id, sender, text, at)
+            notify(context, id, text)
+        }
+    }
+
+    private fun looksLikeBank(text: String): Boolean {
+        val t = text.lowercase()
+        val money = Regex("(sar|sr|ر\\.?\\s?س|ريال)").containsMatchIn(t) && Regex("[0-9٠-٩]").containsMatchIn(t)
+        val code = listOf("رمز التحقق", "رمز التفعيل", "otp", "verification").any { t.contains(it) }
+        return money && !code
+    }
+
+    private fun store(context: Context, id: String, sender: String, body: String, at: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val list = try { JSONArray(prefs.getString(KEY_LIST, "[]")) } catch (e: Exception) { JSONArray() }
+        for (i in 0 until list.length()) {
+            if (list.optJSONObject(i)?.optString("id") == id) return
+        }
+        list.put(JSONObject().put("id", id).put("sender", sender).put("body", body).put("at", at))
+        // Keep the latest 60.
+        val keep = JSONArray()
+        val from = if (list.length() > 60) list.length() - 60 else 0
+        for (i in from until list.length()) keep.put(list.get(i))
+        prefs.edit().putString(KEY_LIST, keep.toString()).apply()
+    }
+
+    private fun notify(context: Context, id: String, body: String) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "رسائل البنك", NotificationManager.IMPORTANCE_HIGH),
+            )
+        }
+        val open = Intent(context, MainActivity::class.java).apply {
+            action = "es.antonborri.home_widget.action.LAUNCH"
+            data = Uri.parse("mali://sms?id=$id")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val pending = PendingIntent.getActivity(
+            context, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val first = body.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "عملية"
+        @Suppress("DEPRECATION")
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.app.Notification.Builder(context, CHANNEL)
+        } else {
+            android.app.Notification.Builder(context)
+        }
+        val n = builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("سجّل في مالي: $first")
+            .setContentText(body.replace('\n', ' '))
+            .setStyle(android.app.Notification.BigTextStyle().bigText(body))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        try {
+            nm.notify(id.hashCode(), n)
+        } catch (e: SecurityException) {
+            // Notifications not allowed: the message still waits in the app.
+        }
+    }
+
+    companion object {
+        const val PREFS = "mali_bank_sms"
+        const val KEY_ENABLED = "enabled"
+        const val KEY_LIST = "list"
+        const val CHANNEL = "bank_sms"
+    }
+}

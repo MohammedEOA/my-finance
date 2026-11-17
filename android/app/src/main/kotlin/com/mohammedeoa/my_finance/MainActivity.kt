@@ -1,16 +1,25 @@
 package com.mohammedeoa.my_finance
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
 
 // FragmentActivity is required by local_auth (fingerprint lock).
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
         // "منع تصوير الشاشة": blocks screenshots and blanks the app in the recents list.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mali/window").setMethodCallHandler { call, result ->
+        MethodChannel(messenger, "mali/window").setMethodCallHandler { call, result ->
             if (call.method == "secure") {
                 if (call.arguments == true) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -20,6 +29,48 @@ class MainActivity : FlutterFragmentActivity() {
                 result.success(null)
             } else {
                 result.notImplemented()
+            }
+        }
+        // Bank messages kept by BankSmsReceiver.
+        MethodChannel(messenger, "mali/sms").setMethodCallHandler { call, result ->
+            val prefs = getSharedPreferences(BankSmsReceiver.PREFS, Context.MODE_PRIVATE)
+            when (call.method) {
+                "status" -> result.success(
+                    mapOf(
+                        "granted" to (checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED),
+                        "enabled" to prefs.getBoolean(BankSmsReceiver.KEY_ENABLED, false),
+                    ),
+                )
+                "request" -> {
+                    val wanted = mutableListOf(Manifest.permission.RECEIVE_SMS)
+                    if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
+                    requestPermissions(wanted.toTypedArray(), 7301)
+                    result.success(null)
+                }
+                "setEnabled" -> {
+                    prefs.edit().putBoolean(BankSmsReceiver.KEY_ENABLED, call.arguments == true).apply()
+                    result.success(null)
+                }
+                "pending" -> result.success(prefs.getString(BankSmsReceiver.KEY_LIST, "[]"))
+                "remove" -> {
+                    val id = call.arguments as? String
+                    val list = try { JSONArray(prefs.getString(BankSmsReceiver.KEY_LIST, "[]")) } catch (e: Exception) { JSONArray() }
+                    val keep = JSONArray()
+                    for (i in 0 until list.length()) {
+                        val o = list.optJSONObject(i) ?: continue
+                        if (o.optString("id") != id) keep.put(o)
+                    }
+                    prefs.edit().putString(BankSmsReceiver.KEY_LIST, keep.toString()).apply()
+                    result.success(null)
+                }
+                "openSettings" -> {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
     }

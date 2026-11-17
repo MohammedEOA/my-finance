@@ -17,6 +17,7 @@ enum NavTab {
 
 /// A block of the home screen that can be moved or hidden.
 enum HomeCard {
+  bank('رسائل البنك بانتظار التسجيل'),
   balance('الرصيد وملخص الشهر'),
   outlook('ما يتبقى بعد السداد'),
   forecast('توقع نهاية الشهر'),

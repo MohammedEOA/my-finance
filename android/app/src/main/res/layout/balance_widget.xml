@@ -23,13 +23,6 @@
         android:textSize="22sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/widget_month"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textColor="#CCFFFFFF"
-        android:textSize="12sp" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -60,4 +53,15 @@
             android:textColor="#FFFFFF"
             android:textSize="14sp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_add_transfer"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_button"
+        android:gravity="center"
+        android:text="⇄ تحويل"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp" />
 </LinearLayout>

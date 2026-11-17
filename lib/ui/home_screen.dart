@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../state/insights.dart';
 import '../state/prefs.dart';
 import '../util/format.dart';
+import '../services/bank_inbox.dart';
 import '../services/sync.dart';
 import 'account_screen.dart';
 import 'add_txn_screen.dart';
@@ -40,6 +41,7 @@ class HomeScreen extends StatelessWidget {
     void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
 
     List<Widget> card(HomeCard c) => switch (c) {
+      HomeCard.bank => const [_BankMessages()],
       HomeCard.balance => [
         Card(
           color: theme.colorScheme.primaryContainer,
@@ -309,6 +311,63 @@ class HomeScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Bank messages caught by the phone, each a tap away from being recorded.
+class _BankMessages extends StatelessWidget {
+  const _BankMessages();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<List<BankMessage>>(
+    valueListenable: BankInbox.messages,
+    builder: (context, list, _) {
+      if (list.isEmpty) return const SizedBox.shrink();
+      final theme = Theme.of(context);
+      return Card(
+        color: theme.colorScheme.tertiaryContainer,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('رسائل البنك بانتظار التسجيل (${list.length})', style: theme.textTheme.titleSmall),
+            ),
+            for (final m in list.take(5))
+              ListTile(
+                leading: Icon(switch (m.parsed!) {
+                  final p when p.withdrawal => Icons.local_atm,
+                  final p when p.kind == TxnKind.income => Icons.call_received,
+                  final p when p.transfer => Icons.swap_horiz,
+                  _ => Icons.shopping_bag_outlined,
+                }),
+                title: Text(
+                  [
+                    if (m.parsed!.withdrawal) 'سحب نقدي' else if (m.parsed!.merchant.isNotEmpty) m.parsed!.merchant,
+                    formatMoney(m.parsed!.amount),
+                  ].join(' · '),
+                ),
+                subtitle: Text(
+                  '${formatShortDate(m.parsed!.date ?? m.at)} · ${formatTime(m.parsed!.date ?? m.at)}'
+                  '${m.sender.isEmpty ? '' : ' · ${m.sender}'}',
+                ),
+                trailing: IconButton(
+                  tooltip: 'تجاهل',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => BankInbox.remove(m.id),
+                ),
+                onTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(bankMessage: m))),
+              ),
+            if (list.length > 5)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text('و${list.length - 5} رسائل أخرى بعد تسجيل هذه'),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 /// Where the month is heading at the current pace of spending.

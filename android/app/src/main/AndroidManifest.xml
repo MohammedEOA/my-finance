@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Bank messages, only after the owner turns it on in the app. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <application
         android:label="مالي"
         android:name="${applicationName}"
@@ -37,6 +39,15 @@
             <!-- Long-press on the app icon: new expense, new income, shopping list. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Bank text messages: kept for the app, with a notification to record them. -->
+        <receiver
+            android:name=".BankSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
         <!-- Quick Settings tile "مصروف جديد". -->
         <service
             android:name=".AddExpenseTileService"

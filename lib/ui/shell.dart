@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 
 import '../services/auto_backup.dart';
+import '../services/bank_inbox.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
 import '../services/updater.dart';
@@ -50,7 +51,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _fromNotification();
       _checkUpdate();
       _newVersion();
+      BankInbox.refresh();
     });
+  }
+
+  /// A tapped bank-message notification opens the form filled from it.
+  Future<void> _openSms(String? id) async {
+    await BankInbox.refresh();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    final m = id == null ? null : BankInbox.byId(id);
+    if (m == null) {
+      setState(() => _index = 0); // already recorded or ignored: the home page lists the rest
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(bankMessage: m)));
   }
 
   /// After an update, says once what changed.
@@ -125,13 +140,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// Quick-add buttons on the home-screen widget open the add screen.
   void _fromWidget(Uri? uri) {
     if (uri == null || !mounted) return;
+    if (uri.host == 'sms') {
+      _openSms(uri.queryParameters['id']);
+      return;
+    }
     if (uri.host == 'shop') {
       Navigator.of(context).popUntil((r) => r.isFirst);
       purchasesTab.value = 0;
       return _go(NavTab.purchases);
     }
     if (uri.host != 'add') return;
-    final kind = uri.queryParameters['kind'] == 'income' ? TxnKind.income : TxnKind.expense;
+    final kind = switch (uri.queryParameters['kind']) {
+      'income' => TxnKind.income,
+      'transfer' => TxnKind.transfer,
+      _ => TxnKind.expense,
+    };
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(initialKind: kind)));
   }
 
@@ -153,6 +176,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       context.read<SyncService>().sync();
       AutoBackup.runDaily(context.read<AppState>().db);
       _checkUpdate();
+      BankInbox.refresh();
     }
   }
 

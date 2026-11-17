@@ -6,9 +6,31 @@ class BankSms {
   final TxnKind? kind;
   final String merchant;
 
-  /// Last four digits of the card or account, when the message has them.
+  /// Last four digits of the card or account the money left or reached.
   final String? last4;
-  const BankSms(this.amount, this.kind, this.merchant, this.last4);
+
+  /// Last four digits of the other side of a transfer (one of mine, maybe).
+  final String? otherLast4;
+
+  /// When the operation happened, when the message says so.
+  final DateTime? date;
+
+  /// Cash taken from an ATM: a transfer from the bank account to cash.
+  final bool withdrawal;
+
+  /// A transfer between accounts (in or out), not a purchase.
+  final bool transfer;
+
+  const BankSms(
+    this.amount,
+    this.kind,
+    this.merchant,
+    this.last4, {
+    this.otherLast4,
+    this.date,
+    this.withdrawal = false,
+    this.transfer = false,
+  });
 }
 
 const _income = [
@@ -23,22 +45,24 @@ const _income = [
   'credit',
   'refund',
   'salary',
+  'incoming',
 ];
 const _expense = [
   'شراء',
   'خصم',
-  'سحب',
   'صادره',
   'سداد',
   'مدفوعات',
   'دفع',
   'purchase',
-  'withdraw',
   'debit',
   'payment',
   'pos',
   'paid',
+  'outgoing',
 ];
+const _withdraw = ['سحب', 'صراف', 'withdraw', 'atm', 'cash'];
+const _codes = ['رمز التحقق', 'رمز التفعيل', 'كلمة المرور', 'otp', 'verification code', 'لا تشارك'];
 
 String _digits(String s) {
   const arabic = '٠١٢٣٤٥٦٧٨٩';
@@ -48,10 +72,43 @@ String _digits(String s) {
   return s.replaceAll('٫', '.').replaceAll('٬', ',');
 }
 
-/// Reads a purchase, transfer or deposit message from a Saudi bank (Arabic or
-/// English). Returns null when no amount in riyals is found.
-BankSms? parseBankSms(String raw) {
+String _fold(String s) => s.toLowerCase().replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ة', 'ه').replaceAll('ى', 'ي');
+
+/// The date written in the message. Banks write it in different orders
+/// (25-11-16, 16/11/2025, 2025-11-16 …): the reading closest to [now] that
+/// is not in the future wins.
+DateTime? _date(String text, DateTime now) {
+  final m = RegExp(r'(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})(?:\s*[,،]?\s*(?:في|at)?\s*(\d{1,2}):(\d{2}))?')
+      .firstMatch(text);
+  if (m == null) return null;
+  final a = int.parse(m.group(1)!), b = int.parse(m.group(2)!), c = int.parse(m.group(3)!);
+  final h = int.tryParse(m.group(4) ?? '') ?? 0, min = int.tryParse(m.group(5) ?? '') ?? 0;
+  int year(int y) => y < 100 ? 2000 + y : y;
+  final options = <DateTime>[
+    if (m.group(1)!.length == 4 || a > 31) DateTime(year(a), b, c, h, min), // y-m-d
+    if (m.group(3)!.length == 4 || c > 31) DateTime(year(c), b, a, h, min), // d-m-y
+    if (m.group(1)!.length <= 2 && m.group(3)!.length <= 2) ...[
+      DateTime(year(a), b, c, h, min),
+      DateTime(year(c), b, a, h, min),
+    ],
+  ];
+  DateTime? best;
+  for (final d in options) {
+    // DateTime rolls over bad values (month 13): keep only real dates.
+    if (d.month != b || d.isAfter(now.add(const Duration(days: 1)))) continue;
+    if (now.difference(d).inDays > 400) continue;
+    if (best == null || now.difference(d).abs() < now.difference(best).abs()) best = d;
+  }
+  return best;
+}
+
+/// Reads a purchase, withdrawal, transfer or deposit message from a Saudi
+/// bank (Arabic or English). Returns null when it is not one (no amount in
+/// riyals, or a verification code).
+BankSms? parseBankSms(String raw, {DateTime? now}) {
   final text = _digits(raw).replaceAll('\r', '');
+  final folded = _fold(text);
+  if (_codes.any(folded.contains) && !folded.contains('شراء') && !folded.contains('purchase')) return null;
   const cur = r'(?:SAR|SR|ر\.?\s?س\.?|ريال)';
   const num = r'(\d[\d,]*(?:\.\d+)?)';
   // The amount named as such wins over other sums (fees, balance).
@@ -69,39 +126,57 @@ BankSms? parseBankSms(String raw) {
   }
   if (value == null || value <= 0) return null;
 
-  final folded = text.toLowerCase().replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ة', 'ه').replaceAll('ى', 'ي');
   // The first lines say what happened; later ones may mention the balance.
   final head = folded.split('\n').take(2).join(' ');
+  final withdrawal = _withdraw.any(head.contains) && !head.contains('ايداع') && !head.contains('deposit');
+  final transfer = head.contains('حوال') || head.contains('تحويل') || head.contains('transfer');
   TxnKind? kindIn(String s) {
     if (_income.any(s.contains)) return TxnKind.income;
     if (_expense.any(s.contains)) return TxnKind.expense;
     return null;
   }
 
-  final kind = kindIn(head) ?? kindIn(folded);
+  final kind = withdrawal ? TxnKind.transfer : kindIn(head) ?? kindIn(folded);
 
   var merchant = '';
-  for (final p in [
-    RegExp(r'(?:لدى|عند|لدي)\s*[:：]?\s*([^\n;]+)'),
-    RegExp(r'\bat\s*[:：]?\s*([^\n;]+)', caseSensitive: false),
-    RegExp(r'(?:الى|إلى|الي)\s*[:：]\s*([^\d\n;*][^\n;]*)'),
-    RegExp(r'(?:من)\s*[:：]\s*([^\d\n;*][^\n;]*)'),
-    RegExp(r'\b(?:to|from)\s*[:：]\s*([^\d\n;*][^\n;]*)', caseSensitive: false),
-  ]) {
-    final m = p.firstMatch(text);
-    if (m != null) {
-      merchant = m.group(1)!.trim();
-      break;
+  if (!withdrawal) {
+    for (final p in [
+      RegExp(r'(?:لدى|عند|لدي)\s*[:：]?\s*([^\n;]+)'),
+      RegExp(r'\bat\s*[:：]?\s*([^\n;]+)', caseSensitive: false),
+      RegExp(r'(?:الى|إلى|الي|المستفيد)\s*[:：]\s*([^\d\n;*][^\n;]*)'),
+      RegExp(r'(?:من|المرسل)\s*[:：]\s*([^\d\n;*][^\n;]*)'),
+      RegExp(r'\b(?:to|from)\s*[:：]\s*([^\d\n;*][^\n;]*)', caseSensitive: false),
+    ]) {
+      final m = p.firstMatch(text);
+      if (m != null) {
+        merchant = m.group(1)!.trim();
+        break;
+      }
     }
+    // Drop what follows the name on the same line (date, card).
+    merchant = merchant.split(RegExp(r'\s+(?:في|بتاريخ|on|with|ببطاقة|من بطاقة)\s')).first.trim();
+    if (merchant.length > 40) merchant = merchant.substring(0, 40).trim();
   }
-  // Drop what follows the name on the same line (date, card).
-  merchant = merchant.split(RegExp(r'\s+(?:في|بتاريخ|on|with|ببطاقة|من بطاقة)\s')).first.trim();
-  if (merchant.length > 40) merchant = merchant.substring(0, 40).trim();
 
-  final card = RegExp(
-    r'(?:بطاقة|البطاقة|حساب|الحساب|من|card|account|acct|a/c)\s*[:：]?\s*(?:رقم\s*)?[*xX•.\s]{0,10}(\d{4})(?!\d)',
+  // Card or account numbers: the first is mine; after «إلى/to» is the other side.
+  const masked = r'[*xX•.\s]{0,10}(\d{4})(?!\d)';
+  final mine = RegExp(
+    '(?:بطاقة|البطاقة|مدى|حساب|الحساب|من|card|account|acct|a/c|from)\\s*[:：]?\\s*(?:رقم\\s*)?$masked',
+    caseSensitive: false,
+  ).firstMatch(text);
+  final other = RegExp(
+    '(?:الى|إلى|الي|لحساب|المستفيد|to)\\s*[:：]?\\s*(?:حساب\\s*)?(?:رقم\\s*)?$masked',
     caseSensitive: false,
   ).firstMatch(text);
 
-  return BankSms((value * 100).round(), kind, merchant, card?.group(1));
+  return BankSms(
+    (value * 100).round(),
+    kind,
+    merchant,
+    mine?.group(1),
+    otherLast4: other?.group(1) == mine?.group(1) ? null : other?.group(1),
+    date: _date(text, now ?? DateTime.now()),
+    withdrawal: withdrawal,
+    transfer: transfer,
+  );
 }

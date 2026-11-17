@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/purchases_excel.dart';
 
+import '../services/bank_inbox.dart';
 import '../services/export.dart';
 import '../services/sync.dart';
 import '../services/updater.dart';
@@ -27,7 +28,7 @@ import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.8.0';
+const appVersion = '0.8.1';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -124,6 +125,7 @@ class MoreScreen extends StatelessWidget {
             subtitle: const Text('حدّد هدفاً وتابع تقدّمك'),
             onTap: () => open(const GoalsScreen()),
           ),
+          const BankSmsTile(),
           ListTile(
             leading: const Icon(Icons.fact_check_outlined),
             title: const Text('مطابقة كشف البنك'),
@@ -357,3 +359,92 @@ String minutesLabel(int m) => switch (m) {
   _ when m <= 10 => '$m دقائق',
   _ => '$m دقيقة',
 };
+
+/// Turns on reading bank messages as they arrive.
+class BankSmsTile extends StatefulWidget {
+  const BankSmsTile({super.key});
+
+  @override
+  State<BankSmsTile> createState() => _BankSmsTileState();
+}
+
+class _BankSmsTileState extends State<BankSmsTile> with WidgetsBindingObserver {
+  bool _granted = false;
+  bool _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from the permission prompt or the phone's settings.
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    final g = await BankInbox.granted();
+    if (!mounted) return;
+    setState(() => _granted = g);
+    if (_asked && g && !BankInbox.enabled.value) await BankInbox.setEnabled(true);
+  }
+
+  Future<void> _turnOn() async {
+    if (await BankInbox.granted()) return BankInbox.setEnabled(true);
+    _asked = true;
+    await BankInbox.request();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (await BankInbox.granted() || !mounted) return _load();
+    // Android may block SMS for apps installed from a file until allowed by hand.
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('اسمح بقراءة الرسائل'),
+        content: const Text(
+          'إن لم تظهر نافذة الإذن أو ظهر أن الإعداد مقيد:\n'
+          '1. افتح معلومات التطبيق من الزر أدناه.\n'
+          '2. اضغط ⋮ أعلى الشاشة ثم «السماح بالإعدادات المقيدة».\n'
+          '3. ادخل «الأذونات» ثم «الرسائل القصيرة SMS» واختر «السماح».\n'
+          'ثم ارجع للتطبيق وسيعمل تلقائياً.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('لاحقاً')),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(d);
+              BankInbox.openSettings();
+            },
+            child: const Text('معلومات التطبيق'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: BankInbox.enabled,
+    builder: (context, on, _) => SwitchListTile(
+      secondary: const Icon(Icons.sms_outlined),
+      title: const Text('رسائل البنك تلقائياً'),
+      subtitle: Text(
+        on && _granted
+            ? 'كل رسالة شراء أو سحب أو حوالة تصلك كإشعار، وتظهر في الرئيسية لتسجيلها بضغطة'
+            : on
+            ? 'مفعّل لكن إذن الرسائل غير ممنوح بعد. اضغط لإكماله'
+            : 'يقرأ رسائل البنك عند وصولها ويجهز العملية للتسجيل. لا يرسل شيئاً خارج جوالك',
+      ),
+      value: on && _granted,
+      onChanged: (v) => v ? _turnOn() : BankInbox.setEnabled(false),
+    ),
+  );
+}

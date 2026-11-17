@@ -58,6 +58,47 @@ class FreelanceReceipt {
   String? get firstDebtId => first?.debtId ?? settle?.debtId ?? secondSettle?.debtId;
 }
 
+/// Weekly payments: `wk<yyyymmdd>` pays that week, `ar<yyyymmdd>` the weeks before it.
+final _weekTag = RegExp(r'-(wk|ar)(\d{8})-');
+
+String _ymd(DateTime d) => '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
+
+/// The Saturday that starts the freelance week of [d]. The week runs Saturday
+/// to Thursday; a Friday already belongs to the next week.
+DateTime freelanceWeekOf(DateTime d) {
+  final day = DateTime(d.year, d.month, d.day);
+  if (day.weekday == DateTime.friday) return DateTime(day.year, day.month, day.day + 1);
+  return DateTime(day.year, day.month, day.day - (day.weekday - DateTime.saturday + 7) % 7);
+}
+
+/// One freelance week of the weekly party.
+class FreelanceWeek {
+  final DateTime start;
+
+  /// Held for them from receipts of this week.
+  int held = 0;
+
+  /// Taken off because they received the money themselves (my share, and what I paid the second party).
+  int settled = 0;
+
+  /// Paid to them from this week's payments (for any week).
+  int paid = 0;
+
+  /// Payments counted against this week.
+  int covered = 0;
+
+  FreelanceWeek(this.start);
+
+  /// Thursday, the week's last working day.
+  DateTime get end => DateTime(start.year, start.month, start.day + 5);
+
+  /// What this week added to what I owe them.
+  int get due => held - settled;
+
+  /// Still owed for this week (below zero: they owe me).
+  int get left => due - covered;
+}
+
 final _keyRe = RegExp(r'(?:^fl-|-fl(?:2|r|r2)?-)([0-9a-f]+)(-2)?$');
 
 extension Freelance on AppState {
@@ -167,14 +208,159 @@ extension Freelance on AppState {
   /// The weekly party's debt.
   Debt? freelanceDebt([String? name]) => personDebt(name ?? freelanceWeekly);
 
-  /// Held for the weekly party and not yet paid to them. Below zero when
-  /// they hold more of mine than I hold of theirs (they owe me).
-  int get freelanceOwed {
+  /// What is held for the weekly party and not yet paid to them, over all
+  /// weeks. Below zero when they hold more of mine than I hold of theirs.
+  /// Only freelance money counts: another debt to the same person (or the
+  /// part of their debt that is not from freelance) follows its own dates.
+  int get freelanceOwed => freelanceWeeks().fold(0, (a, w) => a + w.left);
+
+  /// Freelance payments to the weekly party: tagged by week or arrears, or
+  /// the older ones made from the freelance tab.
+  static bool isFreelancePayment(Txn t) => _weekTag.hasMatch(t.id) || t.note.startsWith('سداد العمل الحر');
+
+  /// The weekly party's debts with what of each is not freelance money and
+  /// still unpaid (a loan with its own due date, say).
+  Map<String, int> nonFreelanceLeft() {
     final who = freelanceWeekly;
-    if (who.isEmpty) return 0;
-    return debts
-        .where((d) => d.direction == DebtDirection.iOwe && d.person == who)
-        .fold(0, (a, d) => a + d.amount - paidOf(d));
+    final out = <String, int>{};
+    if (who.isEmpty) return out;
+    for (final d in debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who)) {
+      final list = txnsOfDebt(d.id);
+      final held = list
+          .where((t) => t.kind == d.openingKind && t.id.contains('-fl-'))
+          .fold<int>(0, (a, t) => a + t.amount);
+      final other = list
+          .where((t) => t.kind == d.paymentKind && !t.id.contains('-flr') && !isFreelancePayment(t))
+          .fold<int>(0, (a, t) => a + t.amount);
+      final rest = d.amount - held - other;
+      out[d.id] = rest < 0 ? 0 : rest;
+    }
+    return out;
+  }
+
+  /// The weekly party's account week by week (Saturday to Thursday), oldest
+  /// first. A week's [FreelanceWeek.left] is what is still owed for it.
+  List<FreelanceWeek> freelanceWeeks() {
+    final who = freelanceWeekly;
+    if (who.isEmpty) return const [];
+    final weeks = <DateTime, FreelanceWeek>{};
+    FreelanceWeek at(DateTime d) => weeks.putIfAbsent(freelanceWeekOf(d), () => FreelanceWeek(freelanceWeekOf(d)));
+    final targeted = <(Txn, DateTime)>[];
+    final arrears = <(Txn, DateTime)>[];
+    final loose = <(Txn, int)>[];
+    for (final d in debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who)) {
+      final list = txnsOfDebt(d.id);
+      var base = d.amount;
+      for (final t in list) {
+        if (t.kind == d.openingKind && t.id.contains('-fl-')) {
+          at(t.date).held += t.amount;
+          base -= t.amount;
+        }
+      }
+      // Payments that are not freelance first pay the rest of the debt; what is above that counts here.
+      var otherLeft = base < 0 ? 0 : base;
+      final pays = list.where((t) => t.kind == d.paymentKind).toList()..sort((a, b) => a.date.compareTo(b.date));
+      for (final t in pays) {
+        if (t.id.contains('-flr')) {
+          at(t.date).settled += t.amount;
+        } else if (_weekTag.firstMatch(t.id) case final m?) {
+          final day = DateTime.parse(m.group(2)!);
+          (m.group(1) == 'wk' ? targeted : arrears).add((t, freelanceWeekOf(day)));
+        } else if (isFreelancePayment(t)) {
+          loose.add((t, t.amount));
+        } else {
+          final take = t.amount < otherLeft ? t.amount : otherLeft;
+          otherLeft -= take;
+          if (t.amount > take) loose.add((t, t.amount - take));
+        }
+      }
+    }
+    for (final (_, w) in [...targeted, ...arrears]) {
+      at(w);
+    }
+    final list = weeks.values.toList()..sort((a, b) => a.start.compareTo(b.start));
+    // A week's payment goes to that week first, then to the weeks before it (the latest first).
+    for (final (t, w) in targeted) {
+      var left = t.amount;
+      final own = list.firstWhere((x) => x.start == w);
+      own.paid += t.amount;
+      for (final x in list.reversed.where((x) => !x.start.isAfter(w))) {
+        if (left == 0) break;
+        final take = left.clamp(0, x.left > 0 ? x.left : 0);
+        x.covered += take;
+        left -= take;
+      }
+      own.covered += left; // above everything owed: they now owe me
+    }
+    // Arrears go to the weeks before, the oldest first.
+    for (final (t, w) in arrears) {
+      var left = t.amount;
+      list.firstWhere((x) => x.start == w).paid += t.amount;
+      for (final x in list.where((x) => x.start.isBefore(w))) {
+        if (left == 0) break;
+        final take = left.clamp(0, x.left > 0 ? x.left : 0);
+        x.covered += take;
+        left -= take;
+      }
+      if (left > 0) list.lastWhere((x) => !x.start.isAfter(w)).covered += left;
+    }
+    // Older payments (made before weeks existed): the oldest weeks first.
+    for (final (t, amount) in loose) {
+      var left = amount;
+      final w = freelanceWeekOf(t.date);
+      at(t.date).paid += amount;
+      for (final x in list.where((x) => !x.start.isAfter(w))) {
+        if (left == 0) break;
+        final take = left.clamp(0, x.left > 0 ? x.left : 0);
+        x.covered += take;
+        left -= take;
+      }
+      if (left > 0) {
+        list.where((x) => !x.start.isAfter(w)).lastOrNull?.covered += left;
+      }
+    }
+    return list;
+  }
+
+  /// Pays the weekly party: [week] pays that week (the rest, if any, goes to
+  /// the weeks before it, the latest first); [arrearsBefore] pays the weeks
+  /// before that week, the oldest first.
+  Future<void> payFreelanceWeek(
+    int amount,
+    String accountId,
+    DateTime date, {
+    DateTime? week,
+    DateTime? arrearsBefore,
+  }) async {
+    final who = freelanceWeekly;
+    if (who.isEmpty || amount <= 0) return;
+    final d = _freelanceDebt() ?? personDebt(who);
+    if (d == null) return;
+    final tag = arrearsBefore != null
+        ? 'ar${_ymd(freelanceWeekOf(arrearsBefore))}'
+        : 'wk${_ymd(freelanceWeekOf(week ?? date))}';
+    await saveTxn(
+      Txn(
+        id: 'pay-${d.id}-$tag-${newId().substring(0, 8)}',
+        kind: d.paymentKind,
+        amount: amount,
+        accountId: accountId,
+        date: DateTime(date.year, date.month, date.day),
+        note: arrearsBefore != null
+            ? 'سداد العمل الحر · متأخرات قبل ${formatShortDate(freelanceWeekOf(arrearsBefore))}'
+            : 'سداد العمل الحر · أسبوع ${formatShortDate(freelanceWeekOf(week ?? date))}',
+        debtId: d.id,
+      ),
+    );
+  }
+
+  /// The latest debt of the weekly party that holds freelance money.
+  Debt? _freelanceDebt() {
+    for (final r in freelanceReceipts) {
+      final d = debt(r.firstDebtId);
+      if (d != null) return d;
+    }
+    return null;
   }
 
   String? get freelanceIncomeCategory {
@@ -382,10 +568,9 @@ extension Freelance on AppState {
     if (r.income != null) await deleteTxn(r.income!.id);
   }
 
-  /// Pays the weekly party what is held for them.
-  Future<void> payFreelanceWeekly(int amount, String accountId, DateTime date) async {
-    final who = freelanceWeekly;
-    if (who.isEmpty || amount <= 0) return;
-    await payPerson(who, DebtDirection.iOwe, amount, accountId, date, 'سداد العمل الحر');
+  /// Pays the weekly party, the latest week first.
+  Future<void> payFreelanceWeekly(int amount, String accountId, DateTime date) {
+    final open = freelanceWeeks().where((w) => w.left > 0).toList();
+    return payFreelanceWeek(amount, accountId, date, week: open.isEmpty ? date : open.last.start);
   }
 }

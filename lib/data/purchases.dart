@@ -182,10 +182,10 @@ class ShopBrand {
     'preferred': preferred ? 1 : 0,
   };
 
-  ShopBrand copyWith({bool? preferred}) => ShopBrand(
+  ShopBrand copyWith({bool? preferred, String? id, String? itemId}) => ShopBrand(
     spaceId: spaceId,
-    id: id,
-    itemId: itemId,
+    id: id ?? this.id,
+    itemId: itemId ?? this.itemId,
     brand: brand,
     size: size,
     store: store,

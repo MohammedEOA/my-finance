@@ -6,6 +6,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../state/insights.dart';
+import '../services/bank_inbox.dart';
 import '../util/bank_sms.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
@@ -21,7 +22,17 @@ class AddTxnScreen extends StatefulWidget {
 
   /// A transaction to repeat with today's date.
   final Txn? copyOf;
-  const AddTxnScreen({super.key, this.existing, this.initialKind = TxnKind.expense, this.quick, this.copyOf});
+
+  /// A bank message caught by the phone, to record.
+  final BankMessage? bankMessage;
+  const AddTxnScreen({
+    super.key,
+    this.existing,
+    this.initialKind = TxnKind.expense,
+    this.quick,
+    this.copyOf,
+    this.bankMessage,
+  });
 
   @override
   State<AddTxnScreen> createState() => _AddTxnScreenState();
@@ -75,17 +86,103 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       _amount.text = formatMoney(c.amount, withCurrency: false);
     }
     _initial = _snapshot;
+    final bm = widget.bankMessage;
+    if (bm?.parsed != null) {
+      // The amount goes in before the first frame so its label floats.
+      _amount.text = formatMoney(bm!.parsed!.amount, withCurrency: false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _applySms(bm.parsed!, sender: bm.sender, received: bm.at);
+        _initial = _snapshot;
+      });
+    }
   }
 
   /// Offered as one tap under the account field; never chosen for the owner.
   String? _usualAccount;
 
-  /// Card digits read from a pasted bank message (remembered with the account on save).
-  String? _smsCard;
+  /// Card digits and sender of the bank message (remembered with the accounts on save).
+  String? _smsCard, _smsOther, _smsSender;
+  bool _smsIncoming = false;
+
+  /// Which account a bank message is about, as learned from earlier ones.
+  String? _known(AppState s, String? last4, String? sender) {
+    for (final k in [if (last4 != null) 'card_$last4', if (sender != null && sender.isNotEmpty) 'sms_$sender']) {
+      final id = s.prefs[k];
+      if (s.account(id) != null && !s.account(id)!.archived) return id;
+    }
+    return null;
+  }
+
+  /// Fills the form from a bank message: amount, date, kind, accounts and
+  /// the category used before with the same place.
+  void _applySms(BankSms m, {String? sender, DateTime? received}) {
+    final s = context.read<AppState>();
+    setState(() {
+      _amount.text = formatMoney(m.amount, withCurrency: false);
+      _date = m.date ?? received ?? _date;
+      _smsCard = m.last4;
+      _smsOther = m.otherLast4;
+      _smsSender = sender;
+      final mine = _known(s, m.last4, sender);
+      final other = m.otherLast4 == null ? null : _known(s, m.otherLast4, null);
+      _smsIncoming = m.kind == TxnKind.income;
+      if (m.withdrawal) {
+        // Cash from an ATM: from the bank account to cash.
+        _kind = TxnKind.transfer;
+        _categoryId = null;
+        _accountId = mine;
+        final cash = s.activeAccounts.where((a) => a.type == AccountType.cash).toList();
+        _toAccountId = cash.length == 1 ? cash.first.id : null;
+        _note.text = '';
+      } else if (m.transfer && other != null && other != mine) {
+        // Between two of my accounts.
+        _kind = TxnKind.transfer;
+        _categoryId = null;
+        _accountId = _smsIncoming ? other : mine;
+        _toAccountId = _smsIncoming ? mine : other;
+        _note.text = '';
+      } else {
+        if (m.kind != null && m.kind != _kind) {
+          _kind = m.kind!;
+          _categoryId = null;
+        }
+        _accountId = mine;
+        if (m.merchant.isNotEmpty) _note.text = m.merchant;
+        // The category used last time with the same name.
+        if (m.merchant.isNotEmpty && _categoryId == null) {
+          final before = s.txns
+              .where((t) => t.kind == _kind && t.categoryId != null && foldAr(t.note) == foldAr(m.merchant))
+              .firstOrNull;
+          if (before != null && s.category(before.categoryId) != null) _categoryId = before.categoryId;
+        }
+      }
+      _fromSms = _accountId != null;
+      _error = null;
+    });
+  }
+
+  /// The account was taken from the bank message (shown under the field).
+  bool _fromSms = false;
+
+  /// Remembers which account each card number (and sender) belongs to.
+  Future<void> _learnSms(AppState s) async {
+    final mineId = _kind == TxnKind.transfer && _smsIncoming ? _toAccountId : _accountId;
+    final otherId = _kind == TxnKind.transfer ? (_smsIncoming ? _accountId : _toAccountId) : null;
+    Future<void> keep(String key, String? id) async {
+      if (id != null && s.prefs[key] != id) await s.setPref(key, id);
+    }
+
+    if (_smsCard != null) await keep('card_$_smsCard', mineId);
+    if (_smsSender != null && _smsSender!.isNotEmpty) await keep('sms_$_smsSender', mineId);
+    // The cash account of an ATM withdrawal is not a card.
+    if (_smsOther != null && otherId != null && s.account(otherId)?.type != AccountType.cash) {
+      await keep('card_$_smsOther', otherId);
+    }
+  }
 
   /// Fills the form from a bank message in the clipboard.
   Future<void> _pasteSms() async {
-    final s = context.read<AppState>();
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     final m = parseBankSms(text);
     if (!mounted) return;
@@ -93,25 +190,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       showMessage('انسخ رسالة البنك أولاً ثم اضغط هنا. لم أجد مبلغاً في النص المنسوخ.');
       return;
     }
-    setState(() {
-      _amount.text = formatMoney(m.amount, withCurrency: false);
-      if (m.kind != null && m.kind != _kind) {
-        _kind = m.kind!;
-        _categoryId = null;
-      }
-      if (m.merchant.isNotEmpty) _note.text = m.merchant;
-      _smsCard = m.last4;
-      final known = m.last4 == null ? null : s.prefs['card_${m.last4}'];
-      if (s.account(known) != null) _usualAccount = known;
-      // The category used last time with the same name.
-      if (m.merchant.isNotEmpty && _categoryId == null) {
-        final before = s.txns
-            .where((t) => t.kind == _kind && t.categoryId != null && foldAr(t.note) == foldAr(m.merchant))
-            .firstOrNull;
-        if (before != null && s.category(before.categoryId) != null) _categoryId = before.categoryId;
-      }
-      _error = null;
-    });
+    _applySms(m);
     showMessage('قُرئت الرسالة: ${formatMoney(m.amount)}. راجع الحساب والتصنيف ثم احفظ.');
   }
 
@@ -128,7 +207,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount';
   // A new entry counts as changed only once something was typed (switching
   // between expense/income/transfer alone is not an edit).
-  bool get _dirty => widget.existing == null && widget.quick == null && widget.copyOf == null
+  bool get _dirty =>
+      widget.existing == null && widget.quick == null && widget.copyOf == null && widget.bankMessage == null
       ? _amount.text.trim().isNotEmpty ||
             _note.text.trim().isNotEmpty ||
             _othersPart.text.trim().isNotEmpty ||
@@ -220,7 +300,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     } else {
       await s.saveTxn(txn);
     }
-    if (_smsCard != null && s.prefs['card_$_smsCard'] != _accountId) await s.setPref('card_$_smsCard', _accountId);
+    await _learnSms(s);
+    if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
     hapticOk();
     if (mounted) Navigator.of(context).pop();
   }
@@ -311,7 +392,11 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             TextField(
               controller: _amount,
               onTap: () => cursorToEnd(_amount),
-              autofocus: widget.existing == null && widget.quick?.amount == null && widget.copyOf == null,
+              autofocus:
+                  widget.existing == null &&
+                  widget.quick?.amount == null &&
+                  widget.copyOf == null &&
+                  widget.bankMessage == null,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: Theme.of(context).textTheme.headlineMedium,
               decoration: InputDecoration(
@@ -341,9 +426,17 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             DropdownButtonFormField<String>(
               key: ValueKey('account-$_accountId'),
               initialValue: _accountId,
-              decoration: InputDecoration(labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب'),
+              decoration: InputDecoration(
+                labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب',
+                helperText: _fromSms && _accountId != null
+                    ? 'من رسالة البنك${_smsCard != null ? ' (بطاقة/حساب $_smsCard)' : ''}، غيّره إن لزم'
+                    : null,
+              ),
               items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-              onChanged: (v) => setState(() => _accountId = v),
+              onChanged: (v) => setState(() {
+                _accountId = v;
+                _fromSms = false;
+              }),
             ),
             if (_accountId == null && s.account(_usualAccount) != null)
               Align(
@@ -362,6 +455,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             if (_kind == TxnKind.transfer) ...[
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
+                key: ValueKey('to-$_toAccountId'),
                 initialValue: _toAccountId,
                 decoration: const InputDecoration(labelText: 'إلى حساب'),
                 items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],

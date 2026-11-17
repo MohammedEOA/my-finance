@@ -1,0 +1,91 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../util/bank_sms.dart';
+import '../util/error_log.dart';
+
+/// A bank message waiting to be recorded.
+class BankMessage {
+  final String id;
+  final String sender;
+  final String body;
+  final DateTime at;
+  final BankSms? parsed;
+  const BankMessage(this.id, this.sender, this.body, this.at, this.parsed);
+}
+
+/// Bank text messages caught by the phone (Android side: BankSmsReceiver).
+class BankInbox {
+  static const _ch = MethodChannel('mali/sms');
+  static final messages = ValueNotifier<List<BankMessage>>(const []);
+  static final enabled = ValueNotifier<bool>(false);
+
+  /// Whether the phone lets the app receive messages.
+  static Future<bool> granted() async {
+    try {
+      final m = await _ch.invokeMapMethod<String, Object?>('status');
+      enabled.value = m?['enabled'] == true;
+      return m?['granted'] == true;
+    } on MissingPluginException {
+      return false;
+    } catch (e, st) {
+      logError('sms.status', e, st);
+      return false;
+    }
+  }
+
+  static Future<void> request() => _call('request');
+  static Future<void> openSettings() => _call('openSettings');
+
+  static Future<void> setEnabled(bool v) async {
+    await _call('setEnabled', v);
+    enabled.value = v;
+    await refresh();
+  }
+
+  /// Reads what arrived, the newest first.
+  static Future<void> refresh() async {
+    try {
+      await granted();
+      final raw = await _ch.invokeMethod<String>('pending') ?? '[]';
+      final out = <BankMessage>[];
+      for (final o in jsonDecode(raw) as List) {
+        final m = o as Map<String, dynamic>;
+        final at = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
+        final body = '${m['body']}';
+        out.add(BankMessage('${m['id']}', '${m['sender']}', body, at, parseBankSms(body, now: at)));
+      }
+      out.sort((a, b) => b.at.compareTo(a.at));
+      messages.value = [
+        for (final m in out)
+          if (m.parsed != null) m,
+      ];
+    } on MissingPluginException {
+      // Not on Android (tests).
+    } catch (e, st) {
+      logError('sms.refresh', e, st);
+    }
+  }
+
+  static Future<void> remove(String id) async {
+    messages.value = [
+      for (final m in messages.value)
+        if (m.id != id) m,
+    ];
+    await _call('remove', id);
+  }
+
+  static BankMessage? byId(String id) => messages.value.where((m) => m.id == id).firstOrNull;
+
+  static Future<void> _call(String method, [Object? arg]) async {
+    try {
+      await _ch.invokeMethod<void>(method, arg);
+    } on MissingPluginException {
+      // Not on Android (tests).
+    } catch (e, st) {
+      logError('sms.$method', e, st);
+    }
+  }
+}
