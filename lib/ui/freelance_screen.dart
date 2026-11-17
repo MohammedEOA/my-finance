@@ -38,6 +38,11 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     final arrears = weeks.where((w) => w.start.isBefore(current)).fold(0, (a, w) => a + w.left);
     final thisWeek = owed - arrears;
     final shown = weeks.where((w) => w.start == _week).firstOrNull;
+    // His share of what he received himself is counted as held and given
+    // back in the settlement; shown here without that round trip.
+    final hisOwn = list.where((r) => r.receivedByFirst).fold<int>(0, (a, r) => a + r.firstPart);
+    final heldMine = (shown?.held ?? 0) - hisOwn;
+    final owedByHim = (shown?.settled ?? 0) - hisOwn;
     int sum(int Function(FreelanceReceipt) f) => list.fold(0, (a, r) => a + f(r));
     final clients = s.clientTotals(list);
 
@@ -165,9 +170,10 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                       child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall),
                     ),
                     const SizedBox(height: 4),
-                    if (shown.held != 0) _line('حصته مما استلمتُه أنا', shown.held),
-                    if (shown.settled != 0) _line('حصتي مما استلمه هو (تُخصم)', shown.settled),
-                    if (shown.held != 0 && shown.settled != 0)
+                    // Money he received himself: he keeps his share and owes me the rest of it.
+                    if (heldMine != 0) _line('حصته من المبالغ التي استلمتُها', heldMine),
+                    if (owedByHim != 0) _line('حقي من المبالغ التي استلمها هو (يُخصم)', owedByHim),
+                    if (heldMine != 0 && owedByHim != 0)
                       _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
                     _line('سددتُ له', shown.covered),
                     _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),

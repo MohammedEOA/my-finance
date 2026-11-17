@@ -234,7 +234,12 @@ class DebtDetailScreen extends StatelessWidget {
                   for (final t in payments)
                     ListTile(
                       leading: const Icon(Icons.payments_outlined),
-                      title: Text(formatShortDate(t.date)),
+                      title: Row(
+                        children: [
+                          Text(formatShortDate(t.date)),
+                          if (s.feeOf(t.id) case final fee?) ...[const SizedBox(width: 6), FeeBadge(fee)],
+                        ],
+                      ),
                       subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
                       onTap: () => showPaymentSheet(context, d, payment: t),
                       trailing: Row(
@@ -288,11 +293,15 @@ class _PaymentFormState extends State<_PaymentForm> {
   DateTime _date = DateTime.now();
   String? _error;
 
+  /// Sent by bank transfer: its fee is recorded as an expense.
+  bool _fee = false;
+
   @override
   void initState() {
     super.initState();
     final s = context.read<AppState>();
     final p = widget.payment;
+    _fee = p != null && s.hasFee(p.id);
     if (p != null) {
       _amount.text = formatMoney(p.amount, withCurrency: false);
       _accountId = p.accountId;
@@ -332,7 +341,7 @@ class _PaymentFormState extends State<_PaymentForm> {
       return;
     }
     if (p == null) {
-      await s.addPayment(widget.debt, amount, _accountId!, _date, _note.text.trim());
+      await s.addPayment(widget.debt, amount, _accountId!, _date, _note.text.trim(), fee: _feeShown(s) && _fee);
     } else {
       await s.saveTxn(
         Txn(
@@ -345,10 +354,15 @@ class _PaymentFormState extends State<_PaymentForm> {
           debtId: p.debtId,
           receipt: p.receipt,
         ),
+        fee: _feeShown(s) && _fee,
       );
     }
     if (mounted) Navigator.pop(context);
   }
+
+  /// A payment I send from a bank account (not a part of the debt itself).
+  bool _feeShown(AppState s) =>
+      !widget.entry && widget.debt.paymentKind == TxnKind.debtOut && s.sendFeeFor(_accountId, 1) != null;
 
   @override
   Widget build(BuildContext context) {
@@ -402,6 +416,14 @@ class _PaymentFormState extends State<_PaymentForm> {
               controller: _note,
               decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
             ),
+            if (_feeShown(s)) ...[
+              const SizedBox(height: 8),
+              FeeChip(
+                fee: s.sendFeeFor(_accountId, parseMoney(_amount.text) ?? 0),
+                selected: _fee,
+                onChanged: (v) => setState(() => _fee = v),
+              ),
+            ],
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

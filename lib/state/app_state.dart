@@ -1674,14 +1674,19 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   // ---------------- edits (always into the current space) ----------------
 
-  Future<void> saveTxn(Txn t) async {
+  /// [fee]: true adds a bank transfer fee to money that leaves a bank
+  /// account (an expense or a debt payment), false removes it, null keeps
+  /// what there was (transfers between accounts always get it).
+  Future<void> saveTxn(Txn t, {bool? fee}) async {
     final before = t.categoryId == null ? 0 : spentIn(t.categoryId!, DateTime.now());
     final old = txns.where((x) => x.id == t.id).firstOrNull;
     final adjusted = old != null && old.categoryId == t.categoryId && old.kind == TxnKind.expense
         ? before - old.amount
         : before;
     await _db.saveTxn(t, currentSpaceId);
-    if (t.kind == TxnKind.transfer || old?.kind == TxnKind.transfer) await _applyTransferFee(t);
+    if (t.kind == TxnKind.transfer || old?.kind == TxnKind.transfer || fee != null || hasFee(t.id)) {
+      await _applyTransferFee(t, want: fee);
+    }
     await _afterLocalChange();
     _checkBudget(t, adjusted);
     try {
@@ -1724,11 +1729,51 @@ class AppState extends ChangeNotifier with FinanceQueries {
         : 575;
   }
 
-  /// Keeps the fee expense of a transfer in step with it (id `fee-<transfer id>`).
-  Future<void> _applyTransferFee(Txn t) async {
+  /// Whether the transaction [id] has a bank transfer fee (`fee-<id>`).
+  bool hasFee(String id) => feeOf(id) != null;
+
+  /// The bank transfer fee recorded with the transaction [id], if any.
+  int? feeOf(String id) {
+    if (!identical(_feeOf, _allTxns)) {
+      _feeOf = _allTxns;
+      _fees = {
+        for (final t in _allTxns)
+          if (t.id.startsWith('fee-')) t.id.substring(4): t.amount,
+      };
+    }
+    return _fees[id];
+  }
+
+  List<Txn>? _feeOf;
+  Map<String, int> _fees = {};
+
+  /// The fee of sending [amount] by bank transfer from [accountId] (none from cash).
+  int? sendFeeFor(String? accountId, int amount) {
+    final a = account(accountId);
+    if (a == null || a.type == AccountType.cash) return null;
+    return amount <= 250000
+        ? 58
+        : amount <= 2000000
+        ? 115
+        : 575;
+  }
+
+  /// Keeps the fee expense of a transaction in step with it (id `fee-<id>`).
+  /// A transfer between my accounts always has it; an expense or a debt
+  /// payment when [want] (or, when null, when it had one already).
+  /// The fee of an expense goes to the same category, so the category's
+  /// totals show what it really cost; other fees go to «رسوم بنكية».
+  Future<void> _applyTransferFee(Txn t, {bool? want}) async {
     final feeId = 'fee-${t.id}';
-    final fee = t.kind == TxnKind.transfer ? transferFeeFor(t.accountId, t.toAccountId, t.amount) : null;
     final exists = _allTxns.any((x) => x.id == feeId);
+    final int? fee;
+    if (t.kind == TxnKind.transfer) {
+      fee = transferFeeFor(t.accountId, t.toAccountId, t.amount);
+    } else if (t.kind == TxnKind.expense || t.kind == TxnKind.debtOut) {
+      fee = (want ?? exists) ? sendFeeFor(t.accountId, t.amount) : null;
+    } else {
+      fee = null;
+    }
     if (fee == null) {
       if (exists) await _db.deleteTxn(feeId);
       return;
@@ -1739,7 +1784,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         kind: TxnKind.expense,
         amount: fee,
         accountId: t.accountId,
-        categoryId: await _feeCategoryId(),
+        categoryId: t.kind == TxnKind.expense && category(t.categoryId) != null ? t.categoryId : await _feeCategoryId(),
         date: t.date,
         note: 'رسوم تحويل',
       ),
@@ -2101,8 +2146,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return left;
   }
 
-  Future<void> addPayment(Debt d, int amount, String accountId, DateTime date, String note) => saveTxn(
+  Future<void> addPayment(Debt d, int amount, String accountId, DateTime date, String note, {bool? fee}) => saveTxn(
     Txn(id: newId(), kind: d.paymentKind, amount: amount, accountId: accountId, date: date, note: note, debtId: d.id),
+    fee: fee,
   );
 
   Future<void> deleteDebt(String id) async {

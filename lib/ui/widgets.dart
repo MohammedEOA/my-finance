@@ -112,9 +112,16 @@ class TxnTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(
-            [formatShortDate(txn.date), if (txn.createdAt != null) formatTime(txn.createdAt!)].join(' · '),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  [formatShortDate(txn.date), if (txn.createdAt != null) formatTime(txn.createdAt!)].join(' · '),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+                ),
+              ),
+              if (s.feeOf(txn.id) case final fee?) ...[const SizedBox(width: 6), FeeBadge(fee)],
+            ],
           ),
         ],
       ),
@@ -271,6 +278,54 @@ class InfoButton extends StatelessWidget {
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('فهمت'))],
       ),
+    ),
+  );
+}
+
+/// A small mark on a transaction that a bank transfer fee was recorded with it.
+class FeeBadge extends StatelessWidget {
+  final int fee;
+  const FeeBadge(this.fee, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: 'سُجلت معها رسوم تحويل ${formatMoney(fee)} كمصروف منفصل',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(8)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.account_balance_outlined, size: 12, color: scheme.onSecondaryContainer),
+            const SizedBox(width: 3),
+            Text(
+              'رسوم ${formatMoney(fee, withCurrency: false)}',
+              style: TextStyle(fontSize: 11, color: scheme.onSecondaryContainer),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «دُفع بتحويل بنكي»: records the bank's fee with it as an expense.
+class FeeChip extends StatelessWidget {
+  final int? fee;
+  final bool selected;
+  final ValueChanged<bool> onChanged;
+  const FeeChip({super.key, required this.fee, required this.selected, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: FilterChip(
+      avatar: const Icon(Icons.account_balance_outlined, size: 18),
+      label: Text('بتحويل بنكي${fee == null ? '' : ' (رسوم ${formatMoney(fee!)})'}'),
+      selected: selected,
+      onSelected: onChanged,
     ),
   );
 }

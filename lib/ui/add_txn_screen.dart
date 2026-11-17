@@ -65,6 +65,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     _kind = e?.kind ?? widget.initialKind;
     _date = e?.date ?? DateTime.now();
     _categoryId = e?.categoryId;
+    _withFee = e != null && context.read<AppState>().hasFee(e.id);
     _accountId = e?.accountId; // no default: the source must be chosen every time
     _toAccountId = e?.toAccountId;
     if (e != null) {
@@ -104,6 +105,9 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   /// Card digits and sender of the bank message (remembered with the accounts on save).
   String? _smsCard, _smsOther, _smsSender, _smsPlace;
+
+  /// An expense paid by bank transfer: its fee is recorded with it.
+  bool _withFee = false;
 
   /// The date was picked by hand (otherwise freelance uses the work day).
   bool _dateTouched = false;
@@ -318,7 +322,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         secondAccountId: _parties == 2 ? _secondAccount : null,
       );
     } else {
-      await s.saveTxn(txn);
+      await s.saveTxn(txn, fee: _kind == TxnKind.expense ? _withFee && s.sendFeeFor(_accountId, 1) != null : null);
     }
     await _learnSms(s);
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
@@ -616,6 +620,19 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                       ),
                     );
                   },
+                ),
+            ],
+            if (_kind == TxnKind.expense && s.sendFeeFor(_accountId, 1) != null) ...[
+              const SizedBox(height: 12),
+              FeeChip(
+                fee: s.sendFeeFor(_accountId, amountNow ?? 0),
+                selected: _withFee,
+                onChanged: (v) => setState(() => _withFee = v),
+              ),
+              if (_withFee)
+                Text(
+                  'تُسجّل الرسوم كمصروف منفصل في التصنيف نفسه، فتظهر في إحصائياته.',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
             ],
             const SizedBox(height: 16),

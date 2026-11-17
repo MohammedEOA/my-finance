@@ -111,4 +111,24 @@ void main() {
     expect(s.nonFreelanceLeft()[d.id], 0);
     expect(s.freelanceHeldOutsideRecords(week), 37500);
   });
+  test('money he received himself: his share is held and given back', () async {
+    final week = freelanceWeekOf(DateTime.now());
+    await s.saveFreelance(
+      total: 45000,
+      accountId: bank,
+      incomeCategoryId: cat,
+      date: week,
+      first: 27500,
+      firstName: 'المكتب',
+      second: 5000,
+      secondName: 'مختص',
+      receivedByFirst: true,
+    );
+    final w = s.freelanceWeeks().last;
+    final r = s.freelanceReceipts.single;
+    expect(r.receivedByFirst, isTrue);
+    expect(w.held - r.firstPart, 0, reason: 'nothing held from what I received');
+    expect(w.settled - r.firstPart, 17500, reason: 'my share and the second party are owed to me');
+    expect(w.due, -17500);
+  });
 }

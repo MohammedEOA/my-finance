@@ -41,4 +41,42 @@ void main() {
     expect(s.debt('d1')!.startDate, DateTime(2026, 11, 2));
     expect(s.increasesOf(s.debt('d1')!).single.amount, 7000, reason: 'the addition is untouched');
   });
+  test('a bank transfer fee goes with an expense or a debt payment', () async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    final s = AppState(db);
+    await s.load();
+    await s.saveAccount(Account(id: 'b', name: 'الراجحي', type: AccountType.bank, openingBalance: 100000, color: 0));
+    final cat = s.categories.firstWhere((c) => c.kind == TxnKind.expense);
+    final t = Txn(
+      id: 'e1',
+      kind: TxnKind.expense,
+      amount: 30000,
+      accountId: 'b',
+      categoryId: cat.id,
+      date: DateTime(2026, 11, 17),
+    );
+    await s.saveTxn(t, fee: true);
+    expect(s.feeOf('e1'), 58);
+    expect(s.txns.firstWhere((x) => x.id == 'fee-e1').categoryId, cat.id, reason: 'counted in the same category');
+    await s.saveTxn(t);
+    expect(s.feeOf('e1'), 58, reason: 'kept when not asked');
+    await s.saveTxn(t, fee: false);
+    expect(s.feeOf('e1'), isNull);
+
+    final d = Debt(
+      id: 'd2',
+      direction: DebtDirection.iOwe,
+      person: 'خالد',
+      amount: 50000,
+      mode: DebtMode.lump,
+      startDate: DateTime(2026, 11, 1),
+    );
+    await s.saveDebt(d, const []);
+    await s.addPayment(d, 20000, 'b', DateTime(2026, 11, 17), '', fee: true);
+    final pay = s.paymentsOf(d).single;
+    expect(s.feeOf(pay.id), 58);
+    expect(s.category(s.txns.firstWhere((x) => x.id == 'fee-${pay.id}').categoryId)?.name, 'رسوم بنكية');
+    expect(s.remainingOf(s.debt('d2')!), 30000, reason: 'the fee is not part of the debt');
+  });
 }
