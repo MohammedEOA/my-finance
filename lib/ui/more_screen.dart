@@ -28,7 +28,7 @@ import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.8.2';
+const appVersion = '0.8.3';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});

@@ -183,3 +183,13 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
     transfer: transfer,
   );
 }
+
+/// The key a place is remembered by: letters only, so «PANDA 0231» and
+/// «Panda 0457» (two branches) are the same place. Null when nothing is left.
+String? placeKey(String merchant) {
+  final k = _fold(_digits(merchant))
+      .replaceAll(RegExp(r'[^a-z\u0621-\u064a ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return k.length < 2 ? null : k;
+}

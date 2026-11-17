@@ -62,10 +62,14 @@ class BankSmsReceiver : BroadcastReceiver() {
             if (list.optJSONObject(i)?.optString("id") == id) return
         }
         list.put(JSONObject().put("id", id).put("sender", sender).put("body", body).put("at", at))
-        // Keep the latest 60.
+        // Keep the latest 60, and nothing older than 30 days.
+        val oldest = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
         val keep = JSONArray()
         val from = if (list.length() > 60) list.length() - 60 else 0
-        for (i in from until list.length()) keep.put(list.get(i))
+        for (i in from until list.length()) {
+            val o = list.optJSONObject(i) ?: continue
+            if (o.optLong("at", 0) >= oldest) keep.put(o)
+        }
         prefs.edit().putString(KEY_LIST, keep.toString()).apply()
     }
 

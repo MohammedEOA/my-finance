@@ -245,6 +245,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a purchase at a known place gets the category chosen there before', (tester) async {
+    final s = await tester.runAsync(seeded);
+    final cat = s!.categories.firstWhere((c) => c.kind == TxnKind.expense);
+    await tester.runAsync(() => s.setPref('place_expense_${placeKey('PANDA 0231')}', cat.id));
+    const body = 'شراء عبر نقاط البيع\nبطاقة:4321;مدى\nمبلغ:SAR 85.50\nلدى:PANDA 0457';
+    final msg = BankMessage('m2', 'AlRajhiBank', body, DateTime.now(), parseBankSms(body));
+    await show(tester, s, AddTxnScreen(bankMessage: msg));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('حسب اختيارك السابق'), findsOneWidget);
+    final chip = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, cat.name));
+    expect(chip.selected, isTrue);
+  });
+
   testWidgets('lists with the Arabic typeface', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const TxnsScreen(), name: 'txns');

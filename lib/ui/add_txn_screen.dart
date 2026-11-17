@@ -102,7 +102,10 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   String? _usualAccount;
 
   /// Card digits and sender of the bank message (remembered with the accounts on save).
-  String? _smsCard, _smsOther, _smsSender;
+  String? _smsCard, _smsOther, _smsSender, _smsPlace;
+
+  /// The category was set from the place named in the bank message.
+  bool _catFromSms = false;
   bool _smsIncoming = false;
 
   /// Which account a bank message is about, as learned from earlier ones.
@@ -149,12 +152,21 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         }
         _accountId = mine;
         if (m.merchant.isNotEmpty) _note.text = m.merchant;
-        // The category used last time with the same name.
-        if (m.merchant.isNotEmpty && _categoryId == null) {
+        _smsPlace = placeKey(m.merchant);
+        // The category chosen the first time for this place.
+        final learnt = _smsPlace == null ? null : s.prefs['place_${_kind.name}_$_smsPlace'];
+        if (learnt != null && s.category(learnt) != null) {
+          _categoryId = learnt;
+          _catFromSms = true;
+        } else if (m.merchant.isNotEmpty && _categoryId == null) {
+          // Before anything was learnt: the category used last time with the same name.
           final before = s.txns
               .where((t) => t.kind == _kind && t.categoryId != null && foldAr(t.note) == foldAr(m.merchant))
               .firstOrNull;
-          if (before != null && s.category(before.categoryId) != null) _categoryId = before.categoryId;
+          if (before != null && s.category(before.categoryId) != null) {
+            _categoryId = before.categoryId;
+            _catFromSms = true;
+          }
         }
       }
       _fromSms = _accountId != null;
@@ -174,6 +186,10 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     }
 
     if (_smsCard != null) await keep('card_$_smsCard', mineId);
+    // The place's category: chosen by hand once, then filled in every time.
+    if (_smsPlace != null && _kind != TxnKind.transfer && _categoryId != null) {
+      await keep('place_${_kind.name}_$_smsPlace', _categoryId);
+    }
     if (_smsSender != null && _smsSender!.isNotEmpty) await keep('sms_$_smsSender', mineId);
     // The cash account of an ATM withdrawal is not a card.
     if (_smsOther != null && otherId != null && s.account(otherId)?.type != AccountType.cash) {
@@ -361,14 +377,6 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             if (widget.existing == null)
               IconButton(tooltip: 'لصق رسالة البنك', icon: const Icon(Icons.sms_outlined), onPressed: _pasteSms),
             if (widget.existing != null)
-              IconButton(
-                tooltip: 'تكرار العملية',
-                icon: const Icon(Icons.copy_outlined),
-                onPressed: () =>
-                    Navigator.of(context)
-                        .pushReplacement(MaterialPageRoute(builder: (_) => AddTxnScreen(copyOf: widget.existing))),
-              ),
-            if (widget.existing != null)
               IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _delete),
           ],
         ),
@@ -483,10 +491,21 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                       avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
                       label: Text(c.name),
                       selected: _categoryId == c.id,
-                      onSelected: (_) => setState(() => _categoryId = c.id),
+                      onSelected: (_) => setState(() {
+                        _categoryId = c.id;
+                        _catFromSms = false;
+                      }),
                     ),
                 ],
               ),
+              if (_catFromSms && _categoryId != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'التصنيف حسب اختيارك السابق لـ«${_note.text}»، غيّره إن لزم',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
             ],
             if (_kind == TxnKind.income && widget.existing == null) ...[
               const SizedBox(height: 8),

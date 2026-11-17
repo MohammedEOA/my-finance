@@ -48,7 +48,11 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
                 "setEnabled" -> {
-                    prefs.edit().putBoolean(BankSmsReceiver.KEY_ENABLED, call.arguments == true).apply()
+                    val on = call.arguments == true
+                    val edit = prefs.edit().putBoolean(BankSmsReceiver.KEY_ENABLED, on)
+                    // Turning it off forgets every waiting message.
+                    if (!on) edit.remove(BankSmsReceiver.KEY_LIST)
+                    edit.apply()
                     result.success(null)
                 }
                 "pending" -> result.success(prefs.getString(BankSmsReceiver.KEY_LIST, "[]"))

@@ -23,7 +23,7 @@ class FreelanceScreen extends StatefulWidget {
 }
 
 class _FreelanceScreenState extends State<FreelanceScreen> {
-  DateTime _week = freelanceWeekOf(DateTime.now());
+  DateTime _week = freelanceWeekOf(freelanceWorkDay(DateTime.now()));
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +33,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     final list = all.where((r) => freelanceWeekOf(r.date) == _week).toList();
     final weekly = s.freelanceWeekly;
     final weeks = s.freelanceWeeks();
-    final current = freelanceWeekOf(DateTime.now());
+    final current = freelanceWeekOf(freelanceWorkDay(DateTime.now()));
     final owed = weeks.fold(0, (a, w) => a + w.left);
     final arrears = weeks.where((w) => w.start.isBefore(current)).fold(0, (a, w) => a + w.left);
     final thisWeek = owed - arrears;
@@ -362,7 +362,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
       ),
     );
     if (ok != true) return;
-    final now = DateTime.now();
+    final now = freelanceWorkDay(DateTime.now());
     switch (choice) {
       case 'arrears':
         await s.payFreelanceWeek(arrears, account!, now, arrearsBefore: latest.start);
@@ -375,12 +375,12 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
   }
 }
 
-/// «السبت 14 – الخميس 19 نوفمبر».
+/// «السبت 14 – الجمعة 20 نوفمبر».
 String weekLabel(DateTime start) {
-  final end = DateTime(start.year, start.month, start.day + 5);
+  final end = DateTime(start.year, start.month, start.day + 6);
   final sameMonth = start.month == end.month;
   return 'السبت ${start.day}${sameMonth ? '' : ' ${DateFormat('MMMM', 'ar').format(start)}'}'
-      ' – الخميس ${end.day} ${DateFormat('MMMM', 'ar').format(end)}';
+      ' – الجمعة ${end.day} ${DateFormat('MMMM', 'ar').format(end)}';
 }
 
 Future<void> openFreelanceForm(BuildContext context, FreelanceReceipt? r) =>
@@ -411,7 +411,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
     super.initState();
     final s = context.read<AppState>();
     final r = widget.existing;
-    _date = r?.date ?? DateTime.now();
+    _date = r?.date ?? freelanceWorkDay(DateTime.now());
     _incomeCat = r?.income?.categoryId ?? s.freelanceIncomeCategory;
     _firstName.text = s.debt(r?.firstDebtId)?.person ?? s.freelanceWeekly;
     _withFirst = r?.receivedByFirst ?? false;

@@ -63,12 +63,19 @@ final _weekTag = RegExp(r'-(wk|ar)(\d{8})-');
 
 String _ymd(DateTime d) => '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
 
-/// The Saturday that starts the freelance week of [d]. The week runs Saturday
-/// to Thursday; a Friday already belongs to the next week.
+/// The Saturday that starts the freelance week of the work day [d]. A week
+/// runs Saturday 4 am to the next Saturday 4 am; records keep only the day,
+/// so the early Saturday hours are written on Friday (see [freelanceWorkDay])
+/// and a week is Saturday to Friday.
 DateTime freelanceWeekOf(DateTime d) {
   final day = DateTime(d.year, d.month, d.day);
-  if (day.weekday == DateTime.friday) return DateTime(day.year, day.month, day.day + 1);
   return DateTime(day.year, day.month, day.day - (day.weekday - DateTime.saturday + 7) % 7);
+}
+
+/// The work day of the moment [t]: until 4 am it is still the day before.
+DateTime freelanceWorkDay(DateTime t) {
+  final d = t.subtract(const Duration(hours: 4));
+  return DateTime(d.year, d.month, d.day);
 }
 
 /// One freelance week of the weekly party.

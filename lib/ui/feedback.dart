@@ -27,6 +27,8 @@ void showUndo(String text, Future<void> Function() undo) {
         content: Text(text),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 6),
+        // With an action a snack bar stays until touched; this one leaves on its own.
+        persist: false,
         action: SnackBarAction(label: 'تراجع', onPressed: () => undo()),
       ),
     );

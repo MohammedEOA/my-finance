@@ -34,7 +34,10 @@ void main() {
     final sat = DateTime(2026, 11, 14); // Saturday
     expect(freelanceWeekOf(sat), sat);
     expect(freelanceWeekOf(DateTime(2026, 11, 19, 22)), sat, reason: 'Thursday');
-    expect(freelanceWeekOf(DateTime(2026, 11, 20)), DateTime(2026, 11, 21), reason: 'Friday');
+    expect(freelanceWeekOf(DateTime(2026, 11, 20)), sat, reason: 'Friday');
+    expect(freelanceWeekOf(DateTime(2026, 11, 21)), DateTime(2026, 11, 21), reason: 'next Saturday');
+    expect(freelanceWorkDay(DateTime(2026, 11, 21, 3, 59)), DateTime(2026, 11, 20), reason: 'Saturday 3:59 am');
+    expect(freelanceWorkDay(DateTime(2026, 11, 21, 4)), DateTime(2026, 11, 21), reason: 'Saturday 4 am');
     expect(freelanceWeekOf(DateTime(2026, 11, 16)), sat, reason: 'Monday');
   });
 

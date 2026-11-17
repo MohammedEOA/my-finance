@@ -58,6 +58,10 @@ class BankInbox {
         out.add(BankMessage('${m['id']}', '${m['sender']}', body, at, parseBankSms(body, now: at)));
       }
       out.sort((a, b) => b.at.compareTo(a.at));
+      // Anything that is not a transaction (a code, an offer) is not kept on the phone.
+      for (final m in out.where((m) => m.parsed == null)) {
+        await _call('remove', m.id);
+      }
       messages.value = [
         for (final m in out)
           if (m.parsed != null) m,

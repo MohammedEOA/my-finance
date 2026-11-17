@@ -92,4 +92,9 @@ void main() {
     expect(parseBankSms('رمز التحقق 4821 لعملية شراء بمبلغ 150.00 SAR من متجر. لا تشاركه مع أحد'), isNull);
     expect(parseBankSms('OTP 991122 for purchase of SAR 80.00 at STORE'), isNull);
   });
+  test('a place is the same at every branch', () {
+    expect(placeKey('PANDA 0231'), placeKey('Panda  0457'));
+    expect(placeKey('بنده ٠٢٣١'), 'بنده');
+    expect(placeKey('1234'), isNull);
+  });
 }

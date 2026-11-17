@@ -6,7 +6,6 @@ import '../state/app_state.dart';
 import '../util/format.dart';
 import 'add_txn_screen.dart';
 import 'debt_detail_screen.dart';
-import 'feedback.dart';
 
 const incomeColor = Color(0xFF2E7D32);
 const expenseColor = Color(0xFFC62828);
@@ -138,51 +137,7 @@ class TxnTile extends StatelessWidget {
         ),
       ),
     );
-    // Records made of several parts (debts, freelance, bills) are changed from their own screens.
-    final simple = debt == null && txn.debtId == null && !txn.id.startsWith('fl-') && !txn.id.startsWith('fee-');
-    if (!simple) return tile;
-    final scheme = Theme.of(context).colorScheme;
-    Widget side(AlignmentGeometry at, Color color, Color on, IconData icon, String label) => Container(
-      color: color,
-      alignment: at,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: on),
-          const SizedBox(width: 8),
-          Text(label, style: TextStyle(color: on)),
-        ],
-      ),
-    );
-    return Dismissible(
-      key: ValueKey('swipe-${txn.id}'),
-      background: side(
-        AlignmentDirectional.centerStart,
-        scheme.secondaryContainer,
-        scheme.onSecondaryContainer,
-        Icons.copy_outlined,
-        'تكرار',
-      ),
-      secondaryBackground: side(
-        AlignmentDirectional.centerEnd,
-        scheme.errorContainer,
-        scheme.onErrorContainer,
-        Icons.delete_outline,
-        'حذف',
-      ),
-      confirmDismiss: (dir) async {
-        if (dir == DismissDirection.startToEnd) {
-          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(copyOf: txn)));
-        } else {
-          await s.deleteTxn(txn.id);
-          showUndo('حُذفت العملية', () => s.restoreTxn(txn.id));
-        }
-        // The list itself drops the row once the data changes.
-        return false;
-      },
-      child: tile,
-    );
+    return tile;
   }
 }
 
