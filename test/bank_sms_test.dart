@@ -88,4 +88,8 @@ void main() {
     expect(isCalculation('35+12'), isTrue);
     expect(isCalculation('35'), isFalse);
   });
+  test('a verification code for a purchase is not a transaction', () {
+    expect(parseBankSms('رمز التحقق 4821 لعملية شراء بمبلغ 150.00 SAR من متجر. لا تشاركه مع أحد'), isNull);
+    expect(parseBankSms('OTP 991122 for purchase of SAR 80.00 at STORE'), isNull);
+  });
 }

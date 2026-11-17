@@ -43,7 +43,15 @@ class BankSmsReceiver : BroadcastReceiver() {
     private fun looksLikeBank(text: String): Boolean {
         val t = text.lowercase()
         val money = Regex("(sar|sr|ر\\.?\\s?س|ريال)").containsMatchIn(t) && Regex("[0-9٠-٩]").containsMatchIn(t)
-        val code = listOf("رمز التحقق", "رمز التفعيل", "otp", "verification").any { t.contains(it) }
+        // Anything that smells like a one-time code or a password is never kept,
+        // even when it mentions an amount.
+        val arabic = listOf(
+            "رمز", "كود", "كلمة المرور", "كلمة السر", "الرقم السري", "تحقق", "تفعيل", "لا تشارك", "لاتشارك",
+        ).any { t.contains(it) }
+        // Whole words only, so a shop named "Shopping" is not taken for a PIN.
+        val latin = Regex("\\b(otp|code|password|passcode|pin|verification|verify|do not share|don't share)\\b")
+            .containsMatchIn(t)
+        val code = arabic || latin
         return money && !code
     }
 
@@ -83,7 +91,16 @@ class BankSmsReceiver : BroadcastReceiver() {
         } else {
             android.app.Notification.Builder(context)
         }
+        // On a locked screen only this short line shows, not the message.
+        @Suppress("DEPRECATION")
+        val hidden = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.app.Notification.Builder(context, CHANNEL)
+        } else {
+            android.app.Notification.Builder(context)
+        }).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("مالي: رسالة بنك بانتظار التسجيل").build()
         val n = builder
+            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("سجّل في مالي: $first")
             .setContentText(body.replace('\n', ' '))

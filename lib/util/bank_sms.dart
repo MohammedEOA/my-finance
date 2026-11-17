@@ -62,7 +62,8 @@ const _expense = [
   'outgoing',
 ];
 const _withdraw = ['سحب', 'صراف', 'withdraw', 'atm', 'cash'];
-const _codes = ['رمز التحقق', 'رمز التفعيل', 'كلمة المرور', 'otp', 'verification code', 'لا تشارك'];
+const _codes = ['رمز التحقق', 'رمز التفعيل', 'otp', 'verification code'];
+const _maybeCodes = ['كلمه المرور', 'لا تشارك'];
 
 String _digits(String s) {
   const arabic = '٠١٢٣٤٥٦٧٨٩';
@@ -108,7 +109,9 @@ DateTime? _date(String text, DateTime now) {
 BankSms? parseBankSms(String raw, {DateTime? now}) {
   final text = _digits(raw).replaceAll('\r', '');
   final folded = _fold(text);
-  if (_codes.any(folded.contains) && !folded.contains('شراء') && !folded.contains('purchase')) return null;
+  // A code for a purchase is still a code: never read it as a transaction.
+  if (_codes.any(folded.contains)) return null;
+  if (_maybeCodes.any(folded.contains) && !folded.contains('شراء') && !folded.contains('purchase')) return null;
   const cur = r'(?:SAR|SR|ر\.?\s?س\.?|ريال)';
   const num = r'(\d[\d,]*(?:\.\d+)?)';
   // The amount named as such wins over other sums (fees, balance).

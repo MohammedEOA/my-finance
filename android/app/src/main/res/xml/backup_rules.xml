@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything is backed up except the bank messages waiting to be recorded. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="mali_bank_sms.xml" />
+</full-backup-content>
