@@ -11,6 +11,7 @@ import '../util/bank_sms.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
 import 'feedback.dart';
+import 'freelance_screen.dart' show weekLabel;
 import 'widgets.dart';
 
 class AddTxnScreen extends StatefulWidget {
@@ -103,6 +104,9 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   /// Card digits and sender of the bank message (remembered with the accounts on save).
   String? _smsCard, _smsOther, _smsSender, _smsPlace;
+
+  /// The date was picked by hand (otherwise freelance uses the work day).
+  bool _dateTouched = false;
 
   /// The category was set from the place named in the bank message.
   bool _catFromSms = false;
@@ -287,7 +291,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       accountId: _accountId!,
       toAccountId: _kind == TxnKind.transfer ? _toAccountId : null,
       categoryId: _kind == TxnKind.transfer ? null : _categoryId,
-      date: _date,
+      date: _isFreelance(s) ? _freelanceDate : _date,
       note: _note.text.trim(),
       receipt: _receipt,
     );
@@ -297,7 +301,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         total: amount,
         accountId: _accountId!,
         incomeCategoryId: _categoryId!,
-        date: _date,
+        date: _freelanceDate,
         note: _note.text.trim(),
         first: others,
         firstName: s.freelanceWeekly.isNotEmpty ? s.freelanceWeekly : (s.category(_categoryId)?.name ?? 'العمل الحر'),
@@ -318,9 +322,20 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     }
     await _learnSms(s);
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
+    if (others != null && _categoryId == s.freelanceIncomeCategory) {
+      showMessage('سُجّل في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}');
+    }
     hapticOk();
     if (mounted) Navigator.of(context).pop();
   }
+
+  bool _isFreelance(AppState s) =>
+      _kind == TxnKind.income && _categoryId != null && _categoryId == s.freelanceIncomeCategory;
+
+  /// The day a freelance receipt counts on: until 4 am it is still yesterday,
+  /// unless a date was picked by hand (or a bank message gave one).
+  DateTime get _freelanceDate =>
+      _dateTouched || widget.existing != null || widget.bankMessage != null ? _date : freelanceWorkDay(_date);
 
   /// Deletes at once; the bar that follows offers «تراجع».
   Future<void> _delete() async {
@@ -588,7 +603,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.event),
-              title: Text(formatShortDate(_date)),
+              title: Text(formatShortDate(_isFreelance(s) ? _freelanceDate : _date)),
               subtitle: const Text('التاريخ'),
               onTap: () async {
                 final d = await showDatePicker(
@@ -597,9 +612,22 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   firstDate: DateTime(2000),
                   lastDate: DateTime.now().add(const Duration(days: 365)),
                 );
-                if (d != null) setState(() => _date = d);
+                if (d != null) {
+                  setState(() {
+                    _date = d;
+                    _dateTouched = true;
+                  });
+                }
               },
             ),
+            if (_isFreelance(s))
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
+                child: Text(
+                  'يُحسب في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.primary),
+                ),
+              ),
             TextField(
               controller: _note,
               decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
