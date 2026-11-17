@@ -156,6 +156,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                   _line('حصتي', sum((r) => r.mine), indent: true),
                   _line('حصة ${weekly.isEmpty ? 'الجهة الأولى' : weekly}', sum((r) => r.firstPart), indent: true),
                   if (sum((r) => r.secondPart) != 0) _line('حصة الجهة الثانية', sum((r) => r.secondPart), indent: true),
+                  if (s.freelanceHeldOutsideRecords(_week) case final extra when extra > 0 && weekly.isNotEmpty)
+                    _line('حصة $weekly من دخل سُجّل من شاشة العملية', extra),
                   if (shown != null && weekly.isNotEmpty) ...[
                     const Divider(height: 24),
                     Align(

@@ -227,15 +227,32 @@ extension Freelance on AppState {
 
   /// The weekly party's debts with what of each is not freelance money and
   /// still unpaid (a loan with its own due date, say).
+  /// Money held for the weekly party from a receipt: freelance records, and
+  /// also the part for them of an income in their category recorded from the
+  /// add screen (`add-<debt>-<n>`), which belongs to that day's week too.
+  static bool isFreelanceHeld(Debt d, Txn t) =>
+      t.kind == d.openingKind && (t.id.contains('-fl-') || RegExp('^add-${RegExp.escape(d.id)}-\\d+\$').hasMatch(t.id));
+
+  /// What was held for the weekly party in the week starting [week] from
+  /// incomes recorded on the add screen (not in the freelance records list).
+  int freelanceHeldOutsideRecords(DateTime week) {
+    final who = freelanceWeekly;
+    var sum = 0;
+    for (final d in debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who)) {
+      for (final t in txnsOfDebt(d.id)) {
+        if (isFreelanceHeld(d, t) && !t.id.contains('-fl-') && freelanceWeekOf(t.date) == week) sum += t.amount;
+      }
+    }
+    return sum;
+  }
+
   Map<String, int> nonFreelanceLeft() {
     final who = freelanceWeekly;
     final out = <String, int>{};
     if (who.isEmpty) return out;
     for (final d in debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who)) {
       final list = txnsOfDebt(d.id);
-      final held = list
-          .where((t) => t.kind == d.openingKind && t.id.contains('-fl-'))
-          .fold<int>(0, (a, t) => a + t.amount);
+      final held = list.where((t) => isFreelanceHeld(d, t)).fold<int>(0, (a, t) => a + t.amount);
       final other = list
           .where((t) => t.kind == d.paymentKind && !t.id.contains('-flr') && !isFreelancePayment(t))
           .fold<int>(0, (a, t) => a + t.amount);
@@ -259,7 +276,7 @@ extension Freelance on AppState {
       final list = txnsOfDebt(d.id);
       var base = d.amount;
       for (final t in list) {
-        if (t.kind == d.openingKind && t.id.contains('-fl-')) {
+        if (isFreelanceHeld(d, t)) {
           at(t.date).held += t.amount;
           base -= t.amount;
         }

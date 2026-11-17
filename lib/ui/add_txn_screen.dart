@@ -295,7 +295,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       note: _note.text.trim(),
       receipt: _receipt,
     );
-    if (others != null && _categoryId != null && _categoryId == s.freelanceIncomeCategory) {
+    if (others != null && _freelanceCat(s)) {
       // Freelance income goes through the freelance tab's records, so it shows there.
       await s.saveFreelance(
         total: amount,
@@ -322,15 +322,20 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     }
     await _learnSms(s);
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
-    if (others != null && _categoryId == s.freelanceIncomeCategory) {
+    if (others != null && _freelanceCat(s)) {
       showMessage('سُجّل في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}');
     }
     hapticOk();
     if (mounted) Navigator.of(context).pop();
   }
 
-  bool _isFreelance(AppState s) =>
-      _kind == TxnKind.income && _categoryId != null && _categoryId == s.freelanceIncomeCategory;
+  bool _isFreelance(AppState s) => _kind == TxnKind.income && _freelanceCat(s);
+
+  /// The freelance category, or one named after the weekly party.
+  bool _freelanceCat(AppState s) =>
+      _categoryId != null &&
+      (_categoryId == s.freelanceIncomeCategory ||
+          (s.freelanceWeekly.isNotEmpty && s.category(_categoryId)?.name == s.freelanceWeekly));
 
   /// The day a freelance receipt counts on: until 4 am it is still yesterday,
   /// unless a date was picked by hand (or a bank message gave one).
@@ -365,9 +370,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         : null;
     final catName = s.category(_categoryId)?.name ?? 'التصنيف';
     // Freelance income: the first part is held for the weekly party.
-    final debtName = _categoryId != null && _categoryId == s.freelanceIncomeCategory && s.freelanceWeekly.isNotEmpty
-        ? s.freelanceWeekly
-        : catName;
+    final debtName = _freelanceCat(s) && s.freelanceWeekly.isNotEmpty ? s.freelanceWeekly : catName;
     final accounts = s.accounts.where((a) => !a.archived || a.id == _accountId || a.id == _toAccountId).toList();
     final cats = _kind == TxnKind.transfer ? <Category>[] : s.categoriesOf(_kind);
 

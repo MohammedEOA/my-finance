@@ -100,4 +100,15 @@ void main() {
     expect(s.freelanceOwed, 0);
     expect(s.nonFreelanceLeft()['loan'], 150000);
   });
+  test('the part for them of an income from the add screen counts in its week', () async {
+    final now = DateTime.now();
+    final week = freelanceWeekOf(now);
+    await receive(week, 10000);
+    final d = s.debts.firstWhere((d) => d.person == 'المكتب');
+    await s.addToDebt(d, 37500, bank, week.add(const Duration(days: 2)), '');
+    expect(s.freelanceWeeks().last.held, 47500);
+    expect(s.freelanceOwed, 47500);
+    expect(s.nonFreelanceLeft()[d.id], 0);
+    expect(s.freelanceHeldOutsideRecords(week), 37500);
+  });
 }
