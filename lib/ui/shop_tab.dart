@@ -586,7 +586,8 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
     final theme = Theme.of(context);
     final unit = item.qty.isEmpty ? '' : ' ${item.qty}';
     // Brands already on the shopping list (the product's own line and its extra lines).
-    final inList = {for (final i in s.shoppingList.where((i) => baseShopId(i.id) == item.id)) s.brandFor(i)?.id};
+    final rows = s.listRowsOf(item.id);
+    final inList = {for (final i in rows) s.brandFor(i)?.id};
     return Scaffold(
       appBar: AppBar(
         title: Text(item.name),
@@ -625,23 +626,25 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
             value: item.needed,
             onChanged: (v) => s.setNeeded(item, v),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('الكمية هذه المرة', style: theme.textTheme.titleMedium),
-                    Text('المعتادة: ${item.stdQty > 0 ? item.stdQty : 1}$unit', style: theme.textTheme.bodySmall),
-                  ],
+          // With two brands or more on the list, each brand card has its own quantity.
+          if (rows.length < 2)
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('الكمية هذه المرة', style: theme.textTheme.titleMedium),
+                      Text('المعتادة: ${item.stdQty > 0 ? item.stdQty : 1}$unit', style: theme.textTheme.bodySmall),
+                    ],
+                  ),
                 ),
-              ),
-              QtyStepper(
-                value: item.wantQty,
-                onChanged: (v) => s.setWantQty(item.needed ? item : item.copyWith(needed: true), v),
-              ),
-            ],
-          ),
+                QtyStepper(
+                  value: item.wantQty,
+                  onChanged: (v) => s.setWantQty(item.needed ? item : item.copyWith(needed: true), v),
+                ),
+              ],
+            ),
           if (item.section.isNotEmpty || item.note.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -669,6 +672,8 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
               manage: _manage,
               onTap: () => _manage ? editBrand(context, b.itemId, b) : s.pickBrand(item, b.id),
               inList: inList.contains(b.id),
+              qty: rows.length < 2 ? null : s.listRowFor(item.id, b.id),
+              onQty: (row, v) => s.setWantQty(row, v),
               // With two brands or more, each can go on the shopping list as its own line.
               onAddToList: _manage || brands.length < 2 ? null : () => s.toggleBrandOnList(item, b.id),
             ),
@@ -685,6 +690,10 @@ class _BrandCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool inList;
   final VoidCallback? onAddToList;
+
+  /// This brand's row on the list, when its quantity is set here.
+  final ShopItem? qty;
+  final void Function(ShopItem row, int qty)? onQty;
   const _BrandCard(
     this.b, {
     required this.selected,
@@ -692,6 +701,8 @@ class _BrandCard extends StatelessWidget {
     required this.onTap,
     this.inList = false,
     this.onAddToList,
+    this.qty,
+    this.onQty,
   });
 
   @override
@@ -752,19 +763,27 @@ class _BrandCard extends StatelessWidget {
               if (b.comment.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(b.comment)),
               if (b.barcode.isNotEmpty) Text('باركود: ${b.barcode}', style: theme.textTheme.bodySmall),
               if (onAddToList != null)
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: inList
-                      ? TextButton.icon(
+                Row(
+                  children: [
+                    if (qty != null) ...[
+                      const Text('الكمية'),
+                      const SizedBox(width: 4),
+                      QtyStepper(value: qty!.wantQty, compact: true, onChanged: (v) => onQty?.call(qty!, v)),
+                    ],
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
                           onPressed: onAddToList,
-                          icon: const Icon(Icons.check),
-                          label: const Text('في قائمة التسوق · إزالة'),
-                        )
-                      : TextButton.icon(
-                          onPressed: onAddToList,
-                          icon: const Icon(Icons.add_shopping_cart),
-                          label: const Text('أضفها لقائمة التسوق'),
+                          icon: Icon(inList ? Icons.check : Icons.add_shopping_cart),
+                          label: Text(
+                            inList ? (qty != null ? 'إزالة' : 'في قائمة التسوق · إزالة') : 'أضفها لقائمة التسوق',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),

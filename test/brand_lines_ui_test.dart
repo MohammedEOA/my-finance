@@ -74,7 +74,7 @@ void main() {
     expect(onList(), ['بيرين']);
     await tap(tester, find.text('أضفها لقائمة التسوق'));
     expect(onList(), ['بيرين', 'نوفا']);
-    expect(find.text('في قائمة التسوق · إزالة'), findsNWidgets(2));
+    expect(find.text('إزالة'), findsNWidgets(2));
     // Tapping the other brand's card (switch) while both are on the list: one row stays.
     await tap(tester, find.text('نوفا'));
     expect(onList(), ['نوفا']);
@@ -113,5 +113,27 @@ void main() {
     // Tick again: main brand.
     await tap(tester, find.descendant(of: find.byKey(const ValueKey('inv-a')), matching: find.byType(Checkbox)));
     expect(onList(), ['نوفا']);
+  });
+
+  testWidgets('product page: each brand on the list has its own quantity', (tester) async {
+    await open(tester, const ShopItemScreen(itemId: 'a'));
+    expect(find.text('الكمية هذه المرة'), findsOneWidget);
+    await tap(tester, find.text('أضفها لقائمة التسوق').first);
+    await tap(tester, find.text('أضفها لقائمة التسوق'));
+    expect(onList(), hasLength(2));
+    expect(tester.takeException(), isNull);
+    // The single quantity row gives way to one per brand card.
+    expect(find.text('الكمية هذه المرة'), findsNothing);
+    expect(find.text('إزالة'), findsNWidgets(2));
+    final plus = find.descendant(of: find.byType(QtyStepper), matching: find.byIcon(Icons.add));
+    expect(plus, findsNWidgets(2));
+    await tap(tester, plus.last);
+    await tap(tester, plus.last);
+    final rows = s.shoppingList;
+    expect({for (final r in rows) r.wantQty}.length, 2, reason: 'only one brand changed');
+    expect(rows.map((r) => r.wantQty).reduce((a, b) => a + b), 2 + 2 + 2);
+    // Back to one brand: the single quantity row returns.
+    await tap(tester, find.text('إزالة').first);
+    expect(find.text('الكمية هذه المرة'), findsOneWidget);
   });
 }
