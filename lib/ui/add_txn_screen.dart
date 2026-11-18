@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
+import '../state/bill_messages.dart';
 import '../state/insights.dart';
 import '../services/bank_inbox.dart';
 import '../util/bank_sms.dart';
@@ -95,6 +96,15 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _applySms(bm.parsed!, sender: bm.sender, received: bm.at);
+        if (_kind == TxnKind.expense) {
+          final r = context.read<AppState>().billForMessage(bm.parsed!, _date);
+          if (r != null) {
+            setState(() {
+              _billId = r.id;
+              _billSuggested = true;
+            });
+          }
+        }
         _initial = _snapshot;
       });
     }
@@ -105,6 +115,10 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   /// Card digits and sender of the bank message (remembered with the accounts on save).
   String? _smsCard, _smsOther, _smsSender, _smsPlace;
+
+  /// The bill or subscription a bank message pays (instead of a new expense).
+  String? _billId;
+  bool _billSuggested = false;
 
   /// An expense paid by bank transfer: its fee is recorded with it.
   bool _withFee = false;
@@ -260,8 +274,24 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       error = 'اختر الحساب';
     } else if (_kind == TxnKind.transfer && (_toAccountId == null || _toAccountId == _accountId)) {
       error = 'اختر حساباً مختلفاً للتحويل إليه';
-    } else if (_kind != TxnKind.transfer && _categoryId == null) {
+    } else if (_kind != TxnKind.transfer && _categoryId == null && _bill(s) == null) {
       error = 'اختر التصنيف';
+    }
+    final bill = _bill(s);
+    if (error == null && bill != null) {
+      await s.payBillFromMessage(
+        bill,
+        amount!,
+        _accountId!,
+        _date,
+        place: placeKey(widget.bankMessage?.parsed?.merchant ?? ''),
+      );
+      await _learnSms(s);
+      if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
+      showMessage(bill.confirm ? 'سُجّلت سداداً للفاتورة' : 'سُجّلت دفعةَ الاشتراك لهذا الشهر');
+      hapticOk();
+      if (mounted) Navigator.of(context).pop();
+      return;
     }
     final others = !_sharing
         ? null
@@ -336,8 +366,10 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   /// A new freelance income is recorded with the freelance tab's own form,
   /// so both places give the same record.
   void _toFreelanceForm(AppState s) {
-    if (widget.existing != null || widget.bankMessage != null || !_isFreelance(s)) return;
+    if (widget.existing != null || !_isFreelance(s)) return;
     final amount = parseMoney(_amount.text);
+    // Remember the card's account (and the place's category) before leaving.
+    if (widget.bankMessage != null) _learnSms(s);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) =>
@@ -345,6 +377,14 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       ),
     );
   }
+
+  /// The chosen bill, while the form is an expense from a bank message.
+  Recurring? _bill(AppState s) => widget.bankMessage == null || _kind != TxnKind.expense || _billId == null
+      ? null
+      : s.billChoices.where((r) => r.id == _billId).firstOrNull;
+
+  String _billName(AppState s, Recurring r) =>
+      '${r.note.isNotEmpty ? r.note : (s.category(r.categoryId)?.name ?? 'فاتورة')} · ${formatMoney(r.amount)}';
 
   bool _isFreelance(AppState s) => _kind == TxnKind.income && _freelanceCat(s);
 
@@ -431,6 +471,35 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                 _error = null;
               }),
             ),
+            if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                key: ValueKey('bill-$_billId'),
+                initialValue: _billId ?? '',
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'هل هي فاتورة أو اشتراك؟',
+                  helperText: _billId == null
+                      ? null
+                      : _billSuggested
+                      ? 'اقترحتُها لتشابه المبلغ أو الجهة، غيّرها إن لزم. تُسجَّل سداداً لها لا عمليةً جديدة.'
+                      : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
+                  helperMaxLines: 3,
+                ),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('لا، عملية جديدة')),
+                  for (final r in s.billChoices)
+                    DropdownMenuItem(
+                      value: r.id,
+                      child: Text(_billName(s, r), overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  _billId = v == null || v.isEmpty ? null : v;
+                  _billSuggested = false;
+                }),
+              ),
+            ],
             const SizedBox(height: 16),
             TextField(
               controller: _amount,
@@ -513,7 +582,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   ),
                 ),
             ],
-            if (cats.isNotEmpty) ...[
+            if (cats.isNotEmpty && _bill(s) == null) ...[
               const SizedBox(height: 16),
               Text('التصنيف', style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 8),

@@ -31,7 +31,7 @@ extension ListCompare on AppState {
   /// What [from] has that [to] lacks. Ignored differences are left out unless [withIgnored].
   List<ListDiff> listDiffs(String from, String to, {bool withIgnored = false}) {
     final ignored = withIgnored ? <String>{} : ignoredDiffs;
-    final mine = allShopItems.where((i) => i.spaceId == from).toList()
+    final mine = allShopItems.where((i) => i.spaceId == from && !isBrandLine(i.id)).toList()
       ..sort(
         (a, b) => a.sectionPos != b.sectionPos
             ? a.sectionPos.compareTo(b.sectionPos)
@@ -39,7 +39,9 @@ extension ListCompare on AppState {
             ? a.subPos.compareTo(b.subPos)
             : a.pos.compareTo(b.pos),
       );
-    final theirs = {for (final i in allShopItems.where((i) => i.spaceId == to)) foldAr(i.name): i};
+    final theirs = {
+      for (final i in allShopItems.where((i) => i.spaceId == to && !isBrandLine(i.id))) foldAr(i.name): i,
+    };
     List<ShopBrand> brandsOf(ShopItem i) => allShopBrands.where((b) => b.itemId == i.id).toList();
     String brandKey(ShopBrand b) => '${foldAr(b.brand)}|${foldAr(b.size)}';
     final out = <ListDiff>[];

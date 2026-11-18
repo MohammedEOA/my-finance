@@ -296,6 +296,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<ShopPurchase> _allHistory = [];
   List<ShopPurchase> shopHistory = [];
   List<ShopItem> shopItems = [];
+
+  /// Extra lines of products bought in a second brand this time (`<item>~<brand>`).
+  List<ShopItem> _brandLines = [];
   List<ShopBrand> shopBrands = [];
   List<WishItem> wishlist = [];
   List<CarPart> carParts = [];
@@ -528,7 +531,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
     recurring = _allRecurring.where((x) => x.spaceId == currentSpaceId).toList();
     goals = _allGoals.where((x) => x.spaceId == currentSpaceId).toList();
     // Shopping and wishlist live in the shared family space (when there is one).
-    shopItems = _allShop.where((x) => x.spaceId == listSpaceId).toList();
+    shopItems = _allShop.where((x) => x.spaceId == listSpaceId && !isBrandLine(x.id)).toList();
+    _brandLines = _allShop.where((x) => x.spaceId == listSpaceId && isBrandLine(x.id)).toList();
     shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
     wishlist = _allWish.where((x) => x.spaceId == wishSpaceId).toList();
     shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId).toList();
@@ -974,15 +978,36 @@ class AppState extends ChangeNotifier with FinanceQueries {
   // ---------------- purchases: shopping ----------------
 
   /// Brands of a product, the preferred one first, then the best rated.
-  List<ShopBrand> brandsOf(String itemId) => shopBrands.where((b) => b.itemId == itemId).toList()
-    ..sort((a, b) {
-      if (a.preferred != b.preferred) return a.preferred ? -1 : 1;
-      return b.rating.compareTo(a.rating);
-    });
+  List<ShopBrand> brandsOf(String itemId) =>
+      shopBrands.where((b) => b.itemId == baseShopId(itemId)).toList()..sort((a, b) {
+        if (a.preferred != b.preferred) return a.preferred ? -1 : 1;
+        return b.rating.compareTo(a.rating);
+      });
 
   ShopBrand? mainBrand(String itemId) => brandsOf(itemId).firstOrNull;
 
-  List<ShopItem> get shoppingList => shopItems.where((i) => i.needed).toList();
+  /// The shopping list; a product bought in two brands shows as two lines.
+  List<ShopItem> get shoppingList {
+    final extra = <String, List<ShopItem>>{};
+    for (final v in _brandLines.where((v) => v.needed)) {
+      extra.putIfAbsent(baseShopId(v.id), () => []).add(v);
+    }
+    return [
+      for (final i in shopItems) ...[if (i.needed) i, ...?extra[i.id]],
+    ];
+  }
+
+  /// Puts [item] on the list once more in [brandId], as a line of its own
+  /// (so each brand's quantity and tick are kept apart). Gone once bought.
+  Future<void> addBrandLine(ShopItem item, String brandId) async {
+    final base = shopItem(baseShopId(item.id)) ?? item;
+    final id = '${base.id}~$brandId';
+    final line = base.copyWith(needed: true, inCart: false, needQty: 0, brandId: brandId).copyWithId(id);
+    await _db.saveRow('shop_items', {...line.toMap(), 'requested_by': me}, listSpaceId);
+    // The product itself goes on the list too if it was not.
+    if (!base.needed) await saveShopItem(base.copyWith(needed: true));
+    await _afterLocalChange();
+  }
 
   /// Expected cost using each product's main brand price (unknown prices count as 0).
   int estimateOf(Iterable<ShopItem> items) => items.fold(0, (s, i) => s + (brandFor(i)?.price ?? 0) * i.wantQty);
@@ -1034,6 +1059,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> saveShopItem(ShopItem i) async {
+    if (isBrandLine(i.id) && !i.needed) {
+      // An extra brand line only lives while it is on the list.
+      await _db.deleteRow('shop_items', i.id);
+      await _afterLocalChange();
+      return;
+    }
     final old = shopItem(i.id);
     if (i.needed && (old == null || !old.needed) && i.requestedBy.isEmpty) i = i.copyWith(requestedBy: me);
     if (!i.needed) i = i.copyWith(needQty: 0, clearBrand: true, inCart: false);
@@ -1181,6 +1212,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> setInCart(ShopItem i, bool v) => saveShopItem(i.copyWith(inCart: v));
 
   Future<void> deleteShopItem(String id) async {
+    for (final v in _brandLines.where((v) => baseShopId(v.id) == id)) {
+      await _db.deleteRow('shop_items', v.id);
+    }
     for (final b in shopBrands.where((b) => b.itemId == id)) {
       await _db.deleteRow('shop_brands', b.id);
     }
@@ -1249,7 +1283,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   ShopBrand? brandByBarcode(String code) => shopBrands.where((b) => b.barcode == code).firstOrNull;
 
-  ShopItem? shopItem(String id) => shopItems.where((i) => i.id == id).firstOrNull;
+  ShopItem? shopItem(String id) =>
+      shopItems.where((i) => i.id == id).firstOrNull ?? _brandLines.where((i) => i.id == id).firstOrNull;
 
   /// Ends a shopping trip: one expense for the whole bill, and the picked
   /// products leave the list. Returns how many products were bought.
@@ -1260,12 +1295,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
     required DateTime date,
     String note = '',
   }) async {
-    final bought = shopItems.where((i) => i.needed && i.inCart).toList();
+    final bought = shoppingList.where((i) => i.inCart).toList();
     await _db.insertRows('shop_history', [
       for (final i in bought)
         ShopPurchase(
           id: newId(),
-          itemId: i.id,
+          itemId: baseShopId(i.id),
           name: i.name,
           brand: [brandFor(i)?.brand ?? '', brandFor(i)?.size ?? ''].where((x) => x.isNotEmpty).join(' · '),
           qty: i.wantQty,
@@ -1276,6 +1311,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
         ).toMap(),
     ], listSpaceId);
     for (final i in bought) {
+      if (isBrandLine(i.id)) {
+        await _db.deleteRow('shop_items', i.id);
+        continue;
+      }
       await _db.saveRow(
         'shop_items',
         i.copyWith(needed: false, inCart: false, needQty: 0, clearBrand: true).toMap(),

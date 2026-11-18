@@ -384,13 +384,27 @@ Future<void> pickBrandSheet(BuildContext context, ShopItem item) => showModalBot
   builder: (c) {
     final s = c.watch<AppState>();
     final current = s.brandFor(s.shopItem(item.id) ?? item);
+    final base = baseShopId(item.id);
+    // Brands already on the list for this product (the product's own line and its extra lines).
+    final used = {for (final i in s.shoppingList.where((i) => baseShopId(i.id) == base)) s.brandFor(i)?.id};
+    final brands = s.brandsOf(item.id);
     return SafeArea(
       child: ListView(
         shrinkWrap: true,
         children: [
           const ListTile(title: Text('أي ماركة تشتري هذه المرة؟')),
-          for (final b in s.brandsOf(item.id))
+          for (final b in brands)
             ListTile(
+              trailing: brands.length < 2 || used.contains(b.id)
+                  ? null
+                  : IconButton(
+                      tooltip: 'أضفها سطراً مستقلاً',
+                      icon: const Icon(Icons.add_shopping_cart),
+                      onPressed: () {
+                        Navigator.pop(c);
+                        s.addBrandLine(item, b.id);
+                      },
+                    ),
               leading: Icon(b.id == current?.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
               title: Text([b.brand, b.size].where((x) => x.isNotEmpty).join(' · ')),
               subtitle: Text(
@@ -404,6 +418,12 @@ Future<void> pickBrandSheet(BuildContext context, ShopItem item) => showModalBot
                 Navigator.pop(c);
                 s.pickBrand(s.shopItem(item.id) ?? item, b.id);
               },
+            ),
+          if (brands.length > 1)
+            const ListTile(
+              dense: true,
+              leading: Icon(Icons.info_outline),
+              title: Text('لشراء ماركتين معاً اضغط زر السلة بجانب الماركة الثانية، فتظهر في التسوق سطراً مستقلاً.'),
             ),
         ],
       ),
@@ -514,7 +534,7 @@ class _PickItemSheetState extends State<_PickItemSheet> {
 // ---------------- product details ----------------
 
 void openShopItem(BuildContext context, ShopItem item) =>
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShopItemScreen(itemId: item.id)));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShopItemScreen(itemId: baseShopId(item.id))));
 
 class ShopItemScreen extends StatefulWidget {
   final String itemId;
@@ -577,14 +597,12 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
             ),
         ],
       ),
-      floatingActionButton: _manage || brands.isEmpty
-          ? FloatingActionButton.extended(
-              heroTag: 'add-brand',
-              onPressed: () => editBrand(context, item.id, null),
-              icon: const Icon(Icons.add),
-              label: const Text('ماركة'),
-            )
-          : null,
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'add-brand',
+        onPressed: () => editBrand(context, item.id, null),
+        icon: const Icon(Icons.add),
+        label: Text(brands.isEmpty ? 'ماركة' : 'ماركة أخرى'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [

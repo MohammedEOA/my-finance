@@ -51,11 +51,12 @@ class MainActivity : FlutterFragmentActivity() {
                     val on = call.arguments == true
                     val edit = prefs.edit().putBoolean(BankSmsReceiver.KEY_ENABLED, on)
                     // Turning it off forgets every waiting message.
-                    if (!on) edit.remove(BankSmsReceiver.KEY_LIST)
+                    if (!on) edit.remove(BankSmsReceiver.KEY_LIST).remove(BankSmsReceiver.KEY_NOTIFS)
                     edit.apply()
                     result.success(null)
                 }
                 "pending" -> result.success(prefs.getString(BankSmsReceiver.KEY_LIST, "[]"))
+                "notifs" -> result.success(prefs.getString(BankSmsReceiver.KEY_NOTIFS, "[]"))
                 "remove" -> {
                     val id = call.arguments as? String
                     val list = try { JSONArray(prefs.getString(BankSmsReceiver.KEY_LIST, "[]")) } catch (e: Exception) { JSONArray() }
@@ -65,6 +66,31 @@ class MainActivity : FlutterFragmentActivity() {
                         if (o.optString("id") != id) keep.put(o)
                     }
                     prefs.edit().putString(BankSmsReceiver.KEY_LIST, keep.toString()).apply()
+                    result.success(null)
+                }
+                "ignored" -> result.success(prefs.getString(BankSmsReceiver.KEY_IGNORED, "[]"))
+                "ignoreSender", "unignoreSender" -> {
+                    val sender = call.arguments as? String ?: ""
+                    val add = call.method == "ignoreSender"
+                    val old = try { JSONArray(prefs.getString(BankSmsReceiver.KEY_IGNORED, "[]")) } catch (e: Exception) { JSONArray() }
+                    val senders = JSONArray()
+                    for (i in 0 until old.length()) {
+                        val s = old.optString(i)
+                        if (!s.equals(sender, ignoreCase = true)) senders.put(s)
+                    }
+                    if (add && sender.isNotEmpty()) senders.put(sender)
+                    val edit = prefs.edit().putString(BankSmsReceiver.KEY_IGNORED, senders.toString())
+                    if (add) {
+                        // Its waiting messages go too.
+                        val list = try { JSONArray(prefs.getString(BankSmsReceiver.KEY_LIST, "[]")) } catch (e: Exception) { JSONArray() }
+                        val keep = JSONArray()
+                        for (i in 0 until list.length()) {
+                            val o = list.optJSONObject(i) ?: continue
+                            if (!o.optString("sender").equals(sender, ignoreCase = true)) keep.put(o)
+                        }
+                        edit.putString(BankSmsReceiver.KEY_LIST, keep.toString())
+                    }
+                    edit.apply()
                     result.success(null)
                 }
                 "openSettings" -> {

@@ -88,7 +88,14 @@ class FamilyRequestsCard extends StatelessWidget {
                       dense: true,
                       leading: const Icon(Icons.groups_outlined),
                       title: Text(sp.name, style: theme.textTheme.titleSmall),
-                      trailing: Text('${mine.length} · افتح القائمة'),
+                      subtitle: Text(
+                        '${mine.length} من العائلة · '
+                        '${s.allShopItems.where((i) => i.spaceId == sp.id && i.needed).length} في القائمة كلها',
+                      ),
+                      trailing: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [Text('افتح القائمة'), Icon(Icons.chevron_left)],
+                      ),
                       onTap: () => open(sp.id),
                     ),
                   for (final i in mine) item(i),

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../services/updater.dart';
 import '../state/app_state.dart';
+import '../util/format.dart';
 import 'more_screen.dart' show appVersion;
 
 /// Checks for a newer version and installs it from inside the app.
@@ -92,7 +93,17 @@ class _UpdateScreenState extends State<UpdateScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('تحديث التطبيق')),
+      appBar: AppBar(
+        title: const Text('تحديث التطبيق'),
+        actions: [
+          IconButton(
+            tooltip: 'سجل الإصدارات',
+            icon: const Icon(Icons.history),
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ReleaseHistoryScreen())),
+          ),
+        ],
+      ),
       body: ValueListenableBuilder<UpdateInfo?>(
         valueListenable: Updater.available,
         builder: (context, u, _) => ListView(
@@ -200,4 +211,87 @@ Future<void> showWhatsNew(BuildContext context) async {
       ),
     ),
   );
+}
+
+/// One version of the app and what it brought.
+class AppRelease {
+  final String version;
+  final DateTime? date;
+  final List<String> items;
+  const AppRelease(this.version, this.date, this.items);
+}
+
+int _cmpVersion(String a, String b) {
+  final x = a.split('.').map(int.tryParse).toList(), y = b.split('.').map(int.tryParse).toList();
+  for (var k = 0; k < 3; k++) {
+    final d = (k < x.length ? x[k] ?? 0 : 0) - (k < y.length ? y[k] ?? 0 : 0);
+    if (d != 0) return d;
+  }
+  return 0;
+}
+
+/// Every version since the first, newest first.
+Future<List<AppRelease>> releaseHistory() async {
+  try {
+    final notes = jsonDecode(await rootBundle.loadString('assets/whats_new.json')) as Map<String, dynamic>;
+    final h = jsonDecode(await rootBundle.loadString('assets/history.json')) as Map<String, dynamic>;
+    final dates = h['dates'] as Map<String, dynamic>;
+    final older = h['older'] as Map<String, dynamic>;
+    final versions = {...notes.keys, ...older.keys, ...dates.keys}.toList()..sort((a, b) => _cmpVersion(b, a));
+    return [
+      for (final v in versions)
+        AppRelease(v, DateTime.tryParse('${dates[v] ?? ''}'), [
+          for (final l in (notes[v] as List? ?? older[v] as List? ?? const [])) '$l',
+        ]),
+    ].where((r) => r.items.isNotEmpty).toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// «سجل الإصدارات»: each version with its date; tap one to see what it brought.
+class ReleaseHistoryScreen extends StatelessWidget {
+  const ReleaseHistoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('سجل الإصدارات')),
+      body: FutureBuilder(
+        future: releaseHistory(),
+        builder: (context, snap) {
+          final list = snap.data;
+          if (list == null) return const Center(child: CircularProgressIndicator());
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              for (final r in list)
+                ExpansionTile(
+                  key: PageStorageKey(r.version),
+                  initiallyExpanded: r.version == appVersion,
+                  leading: Icon(r.version == appVersion ? Icons.check_circle_outline : Icons.history),
+                  title: Text('الإصدار ${r.version}${r.version == appVersion ? ' (المثبت)' : ''}'),
+                  subtitle: r.date == null ? null : Text(formatShortDate(r.date!)),
+                  childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final l in r.items)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('•  '),
+                            Expanded(child: Text(l)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }

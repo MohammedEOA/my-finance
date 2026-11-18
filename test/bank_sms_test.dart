@@ -44,7 +44,7 @@ void main() {
   });
 
   test('Arabic digits, and text without an amount', () {
-    expect(parseBankSms('شراء بمبلغ ٤٥٫٥٠ ر.س لدى التميمي')!.amount, 4550);
+    expect(parseBankSms('شراء بطاقة مدى *٤٤١٣ بمبلغ ٤٥٫٥٠ ر.س لدى التميمي')!.amount, 4550);
     expect(parseBankSms('رمز التحقق 1234'), isNull);
   });
 
@@ -63,10 +63,13 @@ void main() {
 
   test('dates in other orders', () {
     final now = DateTime(2025, 11, 18);
-    expect(parseBankSms('شراء بمبلغ 10 SAR في 16/11/2025', now: now)!.date, DateTime(2025, 11, 16));
-    expect(parseBankSms('شراء بمبلغ 10 SAR في 2025-11-15 08:05', now: now)!.date, DateTime(2025, 11, 15, 8, 5));
-    expect(parseBankSms('Purchase SAR 10 on 17/11/25', now: now)!.date, DateTime(2025, 11, 17));
-    expect(parseBankSms('شراء بمبلغ 10 SAR', now: now)!.date, isNull);
+    expect(parseBankSms('شراء بطاقة *1234 بمبلغ 10 SAR في 16/11/2025', now: now)!.date, DateTime(2025, 11, 16));
+    expect(
+      parseBankSms('شراء بطاقة *1234 بمبلغ 10 SAR في 2025-11-15 08:05', now: now)!.date,
+      DateTime(2025, 11, 15, 8, 5),
+    );
+    expect(parseBankSms('Purchase card *1234 SAR 10 on 17/11/25', now: now)!.date, DateTime(2025, 11, 17));
+    expect(parseBankSms('شراء بطاقة *1234 بمبلغ 10 SAR', now: now)!.date, isNull);
   });
 
   test('transfer between my accounts keeps both numbers; codes are ignored', () {
@@ -96,5 +99,18 @@ void main() {
     expect(placeKey('PANDA 0231'), placeKey('Panda  0457'));
     expect(placeKey('بنده ٠٢٣١'), 'بنده');
     expect(placeKey('1234'), isNull);
+  });
+  test('a notice of a payment still to come is not a transaction', () {
+    expect(parseBankSms('دفعة قادمة بقيمة 47.58 SAR لطلبك من امازون مستحقة خلال يومين.'), isNull);
+    expect(parseBankSms('Reminder: SAR 120.00 is due on 20/11 for your bill'), isNull);
+    expect(parseBankSms('شراء عبر نقاط البيع\nبطاقة:4321;مدى\nمبلغ:SAR 47.58\nلدى:AMAZON'), isNotNull);
+  });
+
+  test('a message that names no card or account of mine is not a transaction', () {
+    // Wording the word lists do not know still fails: no card or account is named.
+    expect(parseBankSms('تم استلام طلبك، المبلغ المطلوب 89 ريال، سنرسل لك رابط الدفع'), isNull);
+    expect(parseBankSms('خصم 30% على مشترياتك فوق 200 ريال'), isNull);
+    expect(parseBankSms('Your Tabby payment of SAR 120 is coming up'), isNull);
+    expect(parseBankSms('Purchase of SAR 19.99 at NETFLIX.COM with card *1111'), isNotNull);
   });
 }

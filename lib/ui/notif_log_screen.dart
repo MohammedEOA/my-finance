@@ -8,8 +8,15 @@ import '../util/format.dart';
 import 'widgets.dart';
 
 /// «سجل الإشعارات»: what the app notified, with the time, and what is next.
-class NotifLogScreen extends StatelessWidget {
+class NotifLogScreen extends StatefulWidget {
   const NotifLogScreen({super.key});
+
+  @override
+  State<NotifLogScreen> createState() => _NotifLogScreenState();
+}
+
+class _NotifLogScreenState extends State<NotifLogScreen> {
+  bool _allPast = false, _allNext = false;
 
   static IconData _icon(String kind) => switch (kind) {
     'shop' => Icons.shopping_cart_outlined,
@@ -29,19 +36,23 @@ class NotifLogScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('سجل الإشعارات')),
       body: FutureBuilder(
-        future: s.notifHistory(),
+        future: Future.wait([s.notifHistory(), BankInbox.notifications()]),
         builder: (context, snap) {
-          final h = snap.data;
-          if (h == null) return const Center(child: CircularProgressIndicator());
+          final data = snap.data;
+          if (data == null) return const Center(child: CircularProgressIndicator());
+          final h = data[0] as ({List<NotifEntry> past, List<NotifEntry> next});
           final sms = [
-            for (final m in BankInbox.messages.value)
-              NotifEntry('رسالة بنك: ${m.body.split('\n').first}', 'بانتظار التسجيل', m.at, 'sms'),
+            for (final (title, at) in data[1] as List<(String, DateTime)>)
+              NotifEntry(title, 'إشعار رسالة البنك', at, 'sms'),
           ];
           final past = [...h.past, ...sms]..sort((a, b) => b.at.compareTo(a.at));
           if (past.isEmpty && h.next.isEmpty) {
             return const EmptyHint(icon: Icons.notifications_none, text: 'لم يصل أي إشعار بعد');
           }
-          Widget tile(NotifEntry e, {bool next = false}) => ListTile(
+          Widget more(int total, bool all, VoidCallback onTap) => total <= 5
+              ? const SizedBox.shrink()
+              : TextButton(onPressed: onTap, child: Text(all ? 'أقل' : 'المزيد (${total - 5})'));
+          Widget tile(NotifEntry e) => ListTile(
             leading: Icon(_icon(e.kind)),
             title: Text(e.title),
             subtitle: Text(e.body, maxLines: 3, overflow: TextOverflow.ellipsis),
@@ -59,15 +70,17 @@ class NotifLogScreen extends StatelessWidget {
             children: [
               if (h.next.isNotEmpty) ...[
                 const _Header('القادمة'),
-                for (final e in h.next.take(10)) tile(e, next: true),
+                for (final e in _allNext ? h.next : h.next.take(5)) tile(e),
+                more(h.next.length, _allNext, () => setState(() => _allNext = !_allNext)),
                 const Divider(),
               ],
               const _Header('وصلت'),
-              for (final e in past) tile(e),
+              for (final e in _allPast ? past : past.take(5)) tile(e),
+              more(past.length, _allPast, () => setState(() => _allPast = !_allPast)),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'يُحفظ السجل على هذا الجوال فقط. تذكيرات المواعيد تظهر هنا بموعدها المجدول.',
+                  'يُحفظ السجل على هذا الجوال فقط، ويبدأ من الإصدار 0.9.0. تذكيرات المواعيد تظهر هنا بموعدها المجدول.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),

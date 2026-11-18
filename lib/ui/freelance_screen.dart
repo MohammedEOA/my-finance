@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +8,7 @@ import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
 import '../services/export.dart';
+import '../services/bank_inbox.dart';
 import '../util/error_log.dart';
 import 'debt_detail_screen.dart';
 import 'feedback.dart';
@@ -402,7 +404,18 @@ class FreelanceForm extends StatefulWidget {
   final String? accountId;
   final DateTime? date;
   final String? note;
-  const FreelanceForm({super.key, this.existing, this.amount, this.accountId, this.date, this.note});
+
+  /// The bank message this receipt comes from (removed from the inbox once saved).
+  final String? bankMessageId;
+  const FreelanceForm({
+    super.key,
+    this.existing,
+    this.amount,
+    this.accountId,
+    this.date,
+    this.note,
+    this.bankMessageId,
+  });
 
   @override
   State<FreelanceForm> createState() => _FreelanceFormState();
@@ -513,6 +526,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
       secondName: _secondName.text,
       secondAccountId: _secondAccount,
     );
+    if (widget.bankMessageId != null) await BankInbox.remove(widget.bankMessageId!);
     if (mounted) Navigator.of(context).pop();
   }
 

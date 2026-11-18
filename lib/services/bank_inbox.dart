@@ -81,6 +81,46 @@ class BankInbox {
     await _call('remove', id);
   }
 
+  /// Never keeps a message from [sender] again (its waiting ones go too).
+  static Future<void> ignoreSender(String sender) async {
+    messages.value = [
+      for (final m in messages.value)
+        if (m.sender.toLowerCase() != sender.toLowerCase()) m,
+    ];
+    await _call('ignoreSender', sender);
+  }
+
+  static Future<void> unignoreSender(String sender) => _call('unignoreSender', sender);
+
+  /// Senders the owner chose to ignore.
+  static Future<List<String>> ignoredSenders() async {
+    try {
+      final raw = await _ch.invokeMethod<String>('ignored') ?? '[]';
+      return [for (final o in jsonDecode(raw) as List) '$o'];
+    } on MissingPluginException {
+      return const [];
+    } catch (e, st) {
+      logError('sms.ignored', e, st);
+      return const [];
+    }
+  }
+
+  /// The notifications shown for bank messages (title and time), oldest first.
+  static Future<List<(String, DateTime)>> notifications() async {
+    try {
+      final raw = await _ch.invokeMethod<String>('notifs') ?? '[]';
+      return [
+        for (final o in jsonDecode(raw) as List)
+          ('${(o as Map)['t']}', DateTime.fromMillisecondsSinceEpoch((o['at'] as num).toInt())),
+      ];
+    } on MissingPluginException {
+      return const [];
+    } catch (e, st) {
+      logError('sms.notifs', e, st);
+      return const [];
+    }
+  }
+
   static BankMessage? byId(String id) => messages.value.where((m) => m.id == id).firstOrNull;
 
   static Future<void> _call(String method, [Object? arg]) async {

@@ -343,6 +343,26 @@ void main() {
     expect(s.brandFor(after)!.id, 'p');
   });
 
+  test('a second brand can go on the list as its own line', () async {
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'ماء', stdQty: 2, qty: 'كرتون'));
+    await s.saveBrand(const ShopBrand(id: 'p', itemId: 'a', brand: 'نوفا', price: 1500, preferred: true));
+    await s.saveBrand(const ShopBrand(id: 'q', itemId: 'a', brand: 'بيرين', price: 2000));
+    await s.addBrandLine(s.shopItem('a')!, 'q');
+    expect(s.shopItems.map((i) => i.id), ['a']);
+    expect(s.shoppingList.map((i) => i.id), ['a', 'a~q']);
+    expect(s.shoppingList.map((i) => s.brandFor(i)!.id), ['p', 'q']);
+    await s.setWantQty(s.shopItem('a~q')!, 1);
+    expect(s.estimateOf(s.shoppingList), 2 * 1500 + 2000);
+    // Ticking one line leaves the other.
+    await s.setInCart(s.shopItem('a~q')!, true);
+    await s.finishShopping(amount: 0, accountId: '', categoryId: null, date: DateTime(2026, 11, 18));
+    expect(s.shoppingList.map((i) => i.id), ['a']);
+    final h = s.shopHistory.single;
+    expect(h.itemId, 'a');
+    expect(h.brand, 'بيرين');
+    expect(h.qty, 1);
+  });
+
   test('subsections belong to their section and keep their order', () async {
     await s.saveShopItem(const ShopItem(id: '1', name: 'حليب', section: 'طعام', subsection: 'ألبان'));
     await s.saveShopItem(const ShopItem(id: '2', name: 'تفاح', section: 'طعام', subsection: 'فواكه'));

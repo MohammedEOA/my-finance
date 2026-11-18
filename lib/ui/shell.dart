@@ -199,39 +199,46 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (_index > last) _index = 0;
     // Only the home, reports and more pages use the shared + button.
     final ownButton = _index > 0 && _index < last && nav[_index - 1] != NavTab.reports;
-    return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: [
-          const HomeScreen(),
-          for (final t in nav) KeyedSubtree(key: ValueKey(t), child: _screen(t)),
-          const MoreScreen(),
-        ],
-      ),
-      floatingActionButton: ownButton
-          ? null
-          : FloatingActionButton(
-              heroTag: 'add-txn',
-              tooltip: 'إضافة عملية',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddTxnScreen())),
-              child: const Icon(Icons.add),
+    // Back on any tab goes to the home page; back on the home page leaves the app.
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _index != 0) setState(() => _index = 0);
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _index,
+          children: [
+            const HomeScreen(),
+            for (final t in nav) KeyedSubtree(key: ValueKey(t), child: _screen(t)),
+            const MoreScreen(),
+          ],
+        ),
+        floatingActionButton: ownButton
+            ? null
+            : FloatingActionButton(
+                heroTag: 'add-txn',
+                tooltip: 'إضافة عملية',
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddTxnScreen())),
+                child: const Icon(Icons.add),
+              ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) {
+            HapticFeedback.selectionClick();
+            setState(() => _index = i);
+          },
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'الرئيسية',
             ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) {
-          HapticFeedback.selectionClick();
-          setState(() => _index = i);
-        },
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'الرئيسية',
-          ),
-          for (final t in nav)
-            NavigationDestination(icon: Icon(_icons[t]!.$1), selectedIcon: Icon(_icons[t]!.$2), label: t.label),
-          const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'المزيد'),
-        ],
+            for (final t in nav)
+              NavigationDestination(icon: Icon(_icons[t]!.$1), selectedIcon: Icon(_icons[t]!.$2), label: t.label),
+            const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'المزيد'),
+          ],
+        ),
       ),
     );
   }

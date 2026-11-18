@@ -334,11 +334,21 @@ class _BankMessages extends StatelessWidget {
                   '${formatShortDate(m.parsed!.date ?? m.at)} · ${formatTime(m.parsed!.date ?? m.at)}'
                   '${m.sender.isEmpty ? '' : ' · ${m.sender}'}',
                 ),
-                trailing: IconButton(
-                  tooltip: 'تجاهل',
-                  icon: const Icon(Icons.close),
-                  onPressed: () => BankInbox.remove(m.id),
-                ),
+                trailing: m.sender.isEmpty
+                    ? IconButton(
+                        tooltip: 'تجاهل',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => BankInbox.remove(m.id),
+                      )
+                    : PopupMenuButton<bool>(
+                        tooltip: 'تجاهل',
+                        icon: const Icon(Icons.close),
+                        onSelected: (all) => all ? BankInbox.ignoreSender(m.sender) : BankInbox.remove(m.id),
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: false, child: Text('تجاهل هذه الرسالة')),
+                          PopupMenuItem(value: true, child: Text('تجاهل كل رسائل ${m.sender}')),
+                        ],
+                      ),
                 onTap: () =>
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => AddTxnScreen(bankMessage: m))),
               ),

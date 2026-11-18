@@ -33,7 +33,7 @@ class BankSmsReceiver : BroadcastReceiver() {
         }
         for ((sender, body) in bySender) {
             val text = body.toString()
-            if (!looksLikeBank(text)) continue
+            if (!looksLikeBank(text) || isIgnored(prefs, sender)) continue
             val id = "${at}_${Math.abs(text.hashCode())}"
             store(context, id, sender, text, at)
             notify(context, id, text)
@@ -52,7 +52,21 @@ class BankSmsReceiver : BroadcastReceiver() {
         val latin = Regex("\\b(otp|code|password|passcode|pin|verification|verify|do not share|don't share)\\b")
             .containsMatchIn(t)
         val code = arabic || latin
-        return money && !code
+        // A payment still to come («دفعة قادمة … مستحقة خلال يومين») is not a transaction yet.
+        val notice = listOf("قادمة", "قادمه", "مستحقة خلال", "سيتم", "تذكير", "upcoming", "due in", "due on", "reminder", "will be")
+            .any { t.contains(it) }
+        // A real bank transaction names the card or account it touched; a shop's or
+        // an instalment app's notice (Amazon, Tabby …) does not.
+        val account = Regex("((من|الى|إلى|from|to)\\s*[:：]\\s*[0-9٠-٩]{4}|\\*+\\s*[0-9٠-٩]{3,4}|[0-9٠-٩]{4}\\s*\\*|بطاقة|بطاقه|حساب|مدى|مدي|فيزا|ماستر|محفظة|محفظه|card|wallet|account|acct|a/c|iban|mada|visa|mastercard|apple pay)")
+            .containsMatchIn(t)
+        return money && account && !code && !notice
+    }
+
+    /** Senders the owner chose to ignore for good. */
+    private fun isIgnored(prefs: android.content.SharedPreferences, sender: String): Boolean {
+        val list = try { JSONArray(prefs.getString(KEY_IGNORED, "[]")) } catch (e: Exception) { JSONArray() }
+        for (i in 0 until list.length()) if (list.optString(i).equals(sender, ignoreCase = true)) return true
+        return false
     }
 
     private fun store(context: Context, id: String, sender: String, body: String, at: Long) {
@@ -112,6 +126,7 @@ class BankSmsReceiver : BroadcastReceiver() {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
+        logNotification(context, "سجّل في مالي: $first")
         try {
             nm.notify(id.hashCode(), n)
         } catch (e: SecurityException) {
@@ -119,10 +134,23 @@ class BankSmsReceiver : BroadcastReceiver() {
         }
     }
 
+    /** For the app's «سجل الإشعارات»: the title and the time only, the latest 100. */
+    private fun logNotification(context: Context, title: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val list = try { JSONArray(prefs.getString(KEY_NOTIFS, "[]")) } catch (e: Exception) { JSONArray() }
+        list.put(JSONObject().put("t", title).put("at", System.currentTimeMillis()))
+        val keep = JSONArray()
+        val from = if (list.length() > 100) list.length() - 100 else 0
+        for (i in from until list.length()) keep.put(list.get(i))
+        prefs.edit().putString(KEY_NOTIFS, keep.toString()).apply()
+    }
+
     companion object {
         const val PREFS = "mali_bank_sms"
         const val KEY_ENABLED = "enabled"
         const val KEY_LIST = "list"
+        const val KEY_NOTIFS = "notifs"
+        const val KEY_IGNORED = "ignored_senders"
         const val CHANNEL = "bank_sms"
     }
 }

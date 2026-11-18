@@ -62,6 +62,25 @@ const _expense = [
   'outgoing',
 ];
 const _withdraw = ['سحب', 'صراف', 'withdraw', 'atm', 'cash'];
+
+/// Notices about a payment that has not happened yet (an order, a bill due).
+const _notices = [
+  'قادمه',
+  'مستحقه خلال',
+  'مستحق خلال',
+  'سيتم',
+  'تذكير',
+  'موعد استحقاق',
+  'upcoming',
+  'due in',
+  'due on',
+  'due date',
+  'reminder',
+  'will be',
+];
+final _account = RegExp(
+  r'(\*+\s*\d{3,4}|\d{4}\s*\*|بطاقه|حساب|مدي|فيزا|ماستر|محفظه|card|account|acct|a/c|iban|mada|visa|mastercard|apple pay|wallet)',
+);
 const _codes = ['رمز التحقق', 'رمز التفعيل', 'otp', 'verification code'];
 const _maybeCodes = ['كلمه المرور', 'لا تشارك'];
 
@@ -112,6 +131,8 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
   // A code for a purchase is still a code: never read it as a transaction.
   if (_codes.any(folded.contains)) return null;
   if (_maybeCodes.any(folded.contains) && !folded.contains('شراء') && !folded.contains('purchase')) return null;
+  // «دفعة قادمة … مستحقة خلال يومين» announces a payment; nothing was paid yet.
+  if (_notices.any(folded.contains)) return null;
   const cur = r'(?:SAR|SR|ر\.?\s?س\.?|ريال)';
   const num = r'(\d[\d,]*(?:\.\d+)?)';
   // The amount named as such wins over other sums (fees, balance).
@@ -171,6 +192,9 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
     '(?:الى|إلى|الي|لحساب|المستفيد|to)\\s*[:：]?\\s*(?:حساب\\s*)?(?:رقم\\s*)?$masked',
     caseSensitive: false,
   ).firstMatch(text);
+  // A real bank transaction names the card or account it touched; a shop's or an
+  // instalment app's notice (Amazon, Tabby …) does not, whatever its wording.
+  if (mine == null && other == null && !_account.hasMatch(folded)) return null;
 
   return BankSms(
     (value * 100).round(),

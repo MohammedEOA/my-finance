@@ -6,6 +6,12 @@ import 'models.dart' show dayString;
 bool _b(Object? v) => v == 1 || v == true;
 DateTime? _d(Object? v) => v == null ? null : DateTime.parse(v as String);
 
+/// An extra line of a product bought in a second brand: `<item id>~<brand id>`.
+bool isBrandLine(String id) => id.contains('~');
+
+/// The product a shopping line belongs to.
+String baseShopId(String id) => id.split('~').first;
+
 /// A product bought again and again (from the inventory sheet).
 class ShopItem {
   final String spaceId;
@@ -24,6 +30,9 @@ class ShopItem {
   final int stdQty; // the usual quantity
   final int needQty; // quantity wanted this time (0 = the usual one)
   final String? brandId; // brand picked for this time (null = the preferred one)
+
+  /// The same product under another id (an extra brand line).
+  ShopItem copyWithId(String newId) => ShopItem.fromMap({...toMap(), 'id': newId, 'space_id': spaceId});
 
   int get wantQty => needQty > 0 ? needQty : (stdQty > 0 ? stdQty : 1);
 

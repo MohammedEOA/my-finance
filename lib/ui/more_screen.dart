@@ -28,7 +28,7 @@ import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.9.0';
+const appVersion = '0.9.1';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -430,21 +430,64 @@ class _BankSmsTileState extends State<BankSmsTile> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _ignored() async {
+    final list = await BankInbox.ignoredSenders();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(
+                title: Text('المرسلون المتجاهلون'),
+                subtitle: Text('لا تُقرأ رسائلهم. أضف مرسلاً من زر × على رسالته في الرئيسية.'),
+              ),
+              if (list.isEmpty) const ListTile(title: Text('لا يوجد')),
+              for (final x in list)
+                ListTile(
+                  leading: const Icon(Icons.block),
+                  title: Text(x),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await BankInbox.unignoreSender(x);
+                      set(() => list.remove(x));
+                    },
+                    child: const Text('إلغاء التجاهل'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: BankInbox.enabled,
-    builder: (context, on, _) => SwitchListTile(
-      secondary: const Icon(Icons.sms_outlined),
-      title: const Text('رسائل البنك تلقائياً'),
-      subtitle: Text(
-        on && _granted
-            ? 'كل رسالة شراء أو سحب أو حوالة تصلك كإشعار، وتظهر في الرئيسية لتسجيلها بضغطة'
-            : on
-            ? 'مفعّل لكن إذن الرسائل غير ممنوح بعد. اضغط لإكماله'
-            : 'يقرأ رسائل البنك عند وصولها ويجهز العملية للتسجيل. لا يرسل شيئاً خارج جوالك',
-      ),
-      value: on && _granted,
-      onChanged: (v) => v ? _turnOn() : BankInbox.setEnabled(false),
+    builder: (context, on, _) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _switch(on),
+        if (on && _granted)
+          ListTile(leading: const Icon(Icons.block), title: const Text('المرسلون المتجاهلون'), onTap: _ignored),
+      ],
     ),
+  );
+
+  Widget _switch(bool on) => SwitchListTile(
+    secondary: const Icon(Icons.sms_outlined),
+    title: const Text('رسائل البنك تلقائياً'),
+    subtitle: Text(
+      on && _granted
+          ? 'كل رسالة شراء أو سحب أو حوالة تصلك كإشعار، وتظهر في الرئيسية لتسجيلها بضغطة'
+          : on
+          ? 'مفعّل لكن إذن الرسائل غير ممنوح بعد. اضغط لإكماله'
+          : 'يقرأ رسائل البنك عند وصولها ويجهز العملية للتسجيل. لا يرسل شيئاً خارج جوالك',
+    ),
+    value: on && _granted,
+    onChanged: (v) => v ? _turnOn() : BankInbox.setEnabled(false),
   );
 }
