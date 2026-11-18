@@ -113,4 +113,12 @@ void main() {
     expect(parseBankSms('Your Tabby payment of SAR 120 is coming up'), isNull);
     expect(parseBankSms('Purchase of SAR 19.99 at NETFLIX.COM with card *1111'), isNotNull);
   });
+
+  test('top-ups, refunds and added money', () {
+    expect(parseBankSms('اعادة مبلغ\nبطاقة:4321\nمبلغ:SAR 75\nمن:نون')!.kind, TxnKind.income);
+    expect(parseBankSms('إضافة أموال\nمبلغ:SAR 200\nحساب:*5566')!.kind, TxnKind.income);
+    expect(parseBankSms('تم شحن محفظتك بمبلغ 100 SAR من بطاقة *1234')!.kind, TxnKind.income);
+    expect(parseBankSms('شحن محفظة STC Pay\nبطاقة:4321;مدى\nمبلغ:SAR 100')!.kind, TxnKind.expense);
+    expect(parseBankSms('سيتم خصم القسط 450 SAR من حسابك *5566 بتاريخ 20/11'), isNull);
+  });
 }

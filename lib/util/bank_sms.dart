@@ -39,6 +39,15 @@ const _income = [
   'راتب',
   'استرداد',
   'مسترد',
+  'اعاده مبلغ',
+  'اعاده اموال',
+  'ارجاع',
+  'اضافه اموال',
+  'شحن محفظتك',
+  'شحن رصيدك',
+  'تم شحن حسابك',
+  'reversal',
+  'top up of your wallet',
   'اضافه',
   'deposit',
   'received',
@@ -60,6 +69,9 @@ const _expense = [
   'pos',
   'paid',
   'outgoing',
+  'شحن',
+  'top up',
+  'topup',
 ];
 const _withdraw = ['سحب', 'صراف', 'withdraw', 'atm', 'cash'];
 
