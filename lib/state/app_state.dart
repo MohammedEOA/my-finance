@@ -997,16 +997,78 @@ class AppState extends ChangeNotifier with FinanceQueries {
     ];
   }
 
-  /// Puts [item] on the list once more in [brandId], as a line of its own
-  /// (so each brand's quantity and tick are kept apart). Gone once bought.
+  /// Every product for the inventory, each followed by its extra brand lines.
+  List<ShopItem> get inventoryRows {
+    final extra = <String, List<ShopItem>>{};
+    for (final v in _brandLines.where((v) => v.needed)) {
+      extra.putIfAbsent(baseShopId(v.id), () => []).add(v);
+    }
+    return [
+      for (final i in shopItems) ...[i, if (i.needed) ...?extra[i.id]],
+    ];
+  }
+
+  /// The rows of a product on the shopping list: its own row first, then its
+  /// extra brand lines. Each row stands for one brand.
+  List<ShopItem> listRowsOf(String itemId) {
+    final base = baseShopId(itemId);
+    return shoppingList.where((i) => baseShopId(i.id) == base).toList();
+  }
+
+  /// The row of the list that buys [brandId] of the product, if any.
+  ShopItem? listRowFor(String itemId, String brandId) =>
+      listRowsOf(itemId).where((i) => brandFor(i)?.id == brandId).firstOrNull;
+
+  /// Puts the product on the list in [brandId] too, as a line of its own (so
+  /// each brand's quantity and tick are kept apart). Nothing changes when that
+  /// brand is already on the list. Extra lines are gone once bought.
   Future<void> addBrandLine(ShopItem item, String brandId) async {
     final base = shopItem(baseShopId(item.id)) ?? item;
+    if (listRowFor(base.id, brandId) != null) return;
+    if (!base.needed) {
+      // Not on the list yet: the product's own row takes this brand.
+      return saveShopItem(base.copyWith(needed: true, brandId: brandId, requestedBy: me));
+    }
     final id = '${base.id}~$brandId';
     final line = base.copyWith(needed: true, inCart: false, needQty: 0, brandId: brandId).copyWithId(id);
-    await _db.saveRow('shop_items', {...line.toMap(), 'requested_by': me}, listSpaceId);
-    // The product itself goes on the list too if it was not.
-    if (!base.needed) await saveShopItem(base.copyWith(needed: true));
+    // The same line may have been on the list before (and removed): bring it back.
+    await _db.saveRow('shop_items', {...line.toMap(), 'requested_by': me, 'deleted': 0}, listSpaceId);
     await _afterLocalChange();
+  }
+
+  /// Takes one row (one brand) off the list. When the product's own row goes
+  /// while another brand of it stays, that brand moves into the product's row.
+  Future<void> removeListRow(ShopItem row) async {
+    if (isBrandLine(row.id)) return saveShopItem(row.copyWith(needed: false));
+    final base = shopItem(row.id) ?? row;
+    final next = _brandLines.where((v) => v.needed && baseShopId(v.id) == base.id).firstOrNull;
+    if (next == null) return saveShopItem(base.copyWith(needed: false, inCart: false));
+    await _db.deleteRow('shop_items', next.id);
+    await saveShopItem(
+      base.copyWith(
+        needed: true,
+        brandId: next.brandId,
+        needQty: next.needQty,
+        inCart: next.inCart,
+        requestedBy: next.requestedBy,
+      ),
+    );
+  }
+
+  /// Puts [brandId] on the list, or takes it off when it is there already.
+  Future<void> toggleBrandOnList(ShopItem item, String brandId) async {
+    final row = listRowFor(item.id, brandId);
+    return row == null ? addBrandLine(item, brandId) : removeListRow(row);
+  }
+
+  /// Removes extra lines whose brand repeats an earlier row of the same product.
+  Future<void> _dropRepeatedLines(String itemId) async {
+    final seen = <String?>{};
+    for (final r in listRowsOf(itemId)) {
+      final b = brandFor(r)?.id;
+      if (seen.add(b) || !isBrandLine(r.id)) continue;
+      await _db.deleteRow('shop_items', r.id);
+    }
   }
 
   /// Expected cost using each product's main brand price (unknown prices count as 0).
@@ -1021,7 +1083,20 @@ class AppState extends ChangeNotifier with FinanceQueries {
       saveShopItem(i.copyWith(needQty: qty < 1 ? 1 : qty, needed: true, inCart: i.needed && i.inCart));
 
   /// Picks a brand for this time (the preferred one stays preferred).
-  Future<void> pickBrand(ShopItem i, String brandId) => saveShopItem(i.copyWith(brandId: brandId));
+  /// When another row of the product already buys that brand, the two become one.
+  /// A product not on the list goes on it in that brand.
+  Future<void> pickBrand(ShopItem i, String brandId) async {
+    final row = shopItem(i.id) ?? i;
+    if (!row.needed) return saveShopItem(row.copyWith(needed: true, brandId: brandId, requestedBy: me));
+    final other = listRowFor(row.id, brandId);
+    if (other != null && other.id != row.id) {
+      // That brand is on the list already: this row joins it.
+      if (isBrandLine(row.id)) return saveShopItem(row.copyWith(needed: false));
+      await _db.deleteRow('shop_items', other.id);
+    }
+    await saveShopItem(row.copyWith(brandId: brandId));
+    await _dropRepeatedLines(row.id);
+  }
 
   /// Subsections of a section in display order.
   List<String> subsectionsOf(String section) {
@@ -1206,8 +1281,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
-  Future<void> setNeeded(ShopItem i, bool v) =>
-      saveShopItem(i.copyWith(needed: v, inCart: v && i.inCart, requestedBy: v && !i.needed ? me : null));
+  /// Off means the product is not needed at all: its extra brand lines go too.
+  Future<void> setNeeded(ShopItem i, bool v) async {
+    if (!v) {
+      for (final l in _brandLines.where((l) => baseShopId(l.id) == baseShopId(i.id)).toList()) {
+        await _db.deleteRow('shop_items', l.id);
+      }
+      if (isBrandLine(i.id)) i = shopItem(baseShopId(i.id)) ?? i;
+    }
+    await saveShopItem(i.copyWith(needed: v, inCart: v && i.inCart, requestedBy: v && !i.needed ? me : null));
+  }
 
   Future<void> setInCart(ShopItem i, bool v) => saveShopItem(i.copyWith(inCart: v));
 
@@ -1239,6 +1322,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> deleteBrand(String id) async {
+    // Its extra lines on the list go with it.
+    for (final l in _brandLines.where((l) => l.brandId == id).toList()) {
+      await _db.deleteRow('shop_items', l.id);
+    }
     await _db.deleteRow('shop_brands', id);
     await _afterLocalChange();
   }
@@ -1315,9 +1402,17 @@ class AppState extends ChangeNotifier with FinanceQueries {
         await _db.deleteRow('shop_items', i.id);
         continue;
       }
+      // A brand of it not bought this time stays on the list in the product's row.
+      final left = _brandLines.where((v) => v.needed && !v.inCart && baseShopId(v.id) == i.id).firstOrNull;
+      if (left != null) await _db.deleteRow('shop_items', left.id);
       await _db.saveRow(
         'shop_items',
-        i.copyWith(needed: false, inCart: false, needQty: 0, clearBrand: true).toMap(),
+        left == null
+            ? i.copyWith(needed: false, inCart: false, needQty: 0, clearBrand: true).toMap()
+            : {
+                ...i.copyWith(brandId: left.brandId, needQty: left.needQty, inCart: false).toMap(),
+                'requested_by': left.requestedBy,
+              },
         listSpaceId,
       );
     }

@@ -121,7 +121,7 @@ class _ShopTabState extends State<ShopTab> {
                         text: 'قائمة التسوق فارغة.\nاسحب إلى «الجرد» وعلّم ما تحتاجه.',
                       )
                     : _Sections(items: list, inventory: false),
-                _Sections(items: s.shopItems, inventory: true),
+                _Sections(items: s.inventoryRows, inventory: true),
               ],
             ),
           ),
@@ -247,7 +247,7 @@ class _Sections extends StatelessWidget {
             title: Text(e.key, style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text(
               inventory
-                  ? '${e.value.length} صنف · المطلوب ${e.value.where((i) => i.needed).length}'
+                  ? '${e.value.where((i) => !isBrandLine(i.id)).length} صنف · المطلوب ${e.value.where((i) => i.needed && !isBrandLine(i.id)).length}'
                   : '${e.value.length} صنف',
             ),
             children: [for (final i in e.value) ShopItemTile(i, inventory: inventory)],
@@ -263,6 +263,19 @@ class ShopItemTile extends StatelessWidget {
   final ShopItem item;
   final bool inventory;
   const ShopItemTile(this.item, {super.key, required this.inventory});
+
+  /// In the inventory a tick puts the product on the list; taking it off a row
+  /// takes off that brand only (another brand of it stays). In the shopping
+  /// list a tick means «in the cart».
+  void _toggle(AppState s, bool v) {
+    if (!inventory) {
+      s.setInCart(item, v);
+    } else if (v) {
+      s.setNeeded(item, true);
+    } else {
+      s.removeListRow(item);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -280,18 +293,16 @@ class ShopItemTile extends StatelessWidget {
     final checked = inventory ? item.needed : item.inCart;
     final price = b?.price;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 12, 4),
+      // An extra brand line sits under its product.
+      padding: EdgeInsetsDirectional.fromSTEB(isBrandLine(item.id) ? 28 : 4, 0, 12, 4),
       child: Column(
         children: [
           Row(
             children: [
-              Checkbox(
-                value: checked,
-                onChanged: (v) => inventory ? s.setNeeded(item, v ?? false) : s.setInCart(item, v ?? false),
-              ),
+              Checkbox(value: checked, onChanged: (v) => _toggle(s, v ?? false)),
               Expanded(
                 child: InkWell(
-                  onTap: () => inventory ? s.setNeeded(item, !item.needed) : s.setInCart(item, !item.inCart),
+                  onTap: () => _toggle(s, !checked),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
@@ -395,14 +406,14 @@ Future<void> pickBrandSheet(BuildContext context, ShopItem item) => showModalBot
           const ListTile(title: Text('أي ماركة تشتري هذه المرة؟')),
           for (final b in brands)
             ListTile(
-              trailing: brands.length < 2 || used.contains(b.id)
+              trailing: brands.length < 2
                   ? null
                   : IconButton(
-                      tooltip: 'أضفها سطراً مستقلاً',
-                      icon: const Icon(Icons.add_shopping_cart),
+                      tooltip: used.contains(b.id) ? 'إزالتها من القائمة' : 'أضفها سطراً مستقلاً',
+                      icon: Icon(used.contains(b.id) ? Icons.remove_shopping_cart_outlined : Icons.add_shopping_cart),
                       onPressed: () {
                         Navigator.pop(c);
-                        s.addBrandLine(item, b.id);
+                        s.toggleBrandOnList(item, b.id);
                       },
                     ),
               leading: Icon(b.id == current?.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
@@ -643,7 +654,7 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
           Text(_manage ? 'اضغط على الماركة لتعديلها' : 'الماركات (اضغط لاختيارها)', style: theme.textTheme.titleMedium),
           if (!_manage && brands.length > 1)
             Text(
-              'لشراء ماركتين معاً اضغط «أضفها لقائمة التسوق» على كل واحدة، فتظهر كل ماركة سطراً مستقلاً.',
+              'الضغط على الماركة يبدّل ماركة الشراء. ولشراء ماركتين معاً اضغط «أضفها لقائمة التسوق» على كل واحدة، فتظهر كل ماركة سطراً مستقلاً.',
               style: theme.textTheme.bodySmall,
             ),
           if (brands.isEmpty)
@@ -659,15 +670,7 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
               onTap: () => _manage ? editBrand(context, b.itemId, b) : s.pickBrand(item, b.id),
               inList: inList.contains(b.id),
               // With two brands or more, each can go on the shopping list as its own line.
-              onAddToList: _manage || brands.length < 2
-                  ? null
-                  : () async {
-                      if (item.needed) {
-                        await s.addBrandLine(item, b.id);
-                      } else {
-                        await s.saveShopItem(item.copyWith(needed: true, brandId: b.id));
-                      }
-                    },
+              onAddToList: _manage || brands.length < 2 ? null : () => s.toggleBrandOnList(item, b.id),
             ),
         ],
       ),
@@ -752,16 +755,10 @@ class _BrandCard extends StatelessWidget {
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: inList
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.check, size: 18, color: theme.colorScheme.primary),
-                              const SizedBox(width: 4),
-                              Text('في قائمة التسوق', style: TextStyle(color: theme.colorScheme.primary)),
-                            ],
-                          ),
+                      ? TextButton.icon(
+                          onPressed: onAddToList,
+                          icon: const Icon(Icons.check),
+                          label: const Text('في قائمة التسوق · إزالة'),
                         )
                       : TextButton.icon(
                           onPressed: onAddToList,

@@ -347,6 +347,7 @@ void main() {
     await s.saveShopItem(const ShopItem(id: 'a', name: 'ماء', stdQty: 2, qty: 'كرتون'));
     await s.saveBrand(const ShopBrand(id: 'p', itemId: 'a', brand: 'نوفا', price: 1500, preferred: true));
     await s.saveBrand(const ShopBrand(id: 'q', itemId: 'a', brand: 'بيرين', price: 2000));
+    await s.setNeeded(s.shopItem('a')!, true);
     await s.addBrandLine(s.shopItem('a')!, 'q');
     expect(s.shopItems.map((i) => i.id), ['a']);
     expect(s.shoppingList.map((i) => i.id), ['a', 'a~q']);
@@ -361,6 +362,159 @@ void main() {
     expect(h.itemId, 'a');
     expect(h.brand, 'بيرين');
     expect(h.qty, 1);
+  });
+
+  group('two brands at once: every press', () {
+    Future<void> setup() async {
+      await s.saveShopItem(const ShopItem(id: 'a', name: 'ماء', stdQty: 2, qty: 'كرتون'));
+      await s.saveBrand(const ShopBrand(id: 'p', itemId: 'a', brand: 'نوفا', price: 1500, preferred: true));
+      await s.saveBrand(const ShopBrand(id: 'q', itemId: 'a', brand: 'بيرين', price: 2000));
+      await s.saveBrand(const ShopBrand(id: 'r', itemId: 'a', brand: 'أكوافينا', price: 1800));
+    }
+
+    List<String?> brands() => [for (final i in s.shoppingList) s.brandFor(i)?.id];
+
+    test('add on the product page: first press puts it on, second adds a line', () async {
+      await setup();
+      await s.toggleBrandOnList(s.shopItem('a')!, 'q');
+      expect(brands(), ['q']);
+      await s.toggleBrandOnList(s.shopItem('a')!, 'p');
+      expect(brands(), ['q', 'p']);
+      expect(s.inventoryRows.map((i) => i.id), ['a', 'a~p']);
+      // Pressing again on a brand on the list takes it off.
+      await s.toggleBrandOnList(s.shopItem('a')!, 'p');
+      expect(brands(), ['q']);
+      await s.toggleBrandOnList(s.shopItem('a')!, 'q');
+      expect(s.shoppingList, isEmpty);
+      expect(s.inventoryRows.map((i) => i.id), ['a']);
+    });
+
+    test('the same brand twice never makes two rows', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true); // main brand p
+      await s.addBrandLine(s.shopItem('a')!, 'p');
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      expect(brands(), ['p', 'q']);
+    });
+
+    test('unticking the product row in the inventory keeps the other brand, and it can be unticked', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.setWantQty(s.shopItem('a~q')!, 5);
+      await s.removeListRow(s.shopItem('a')!);
+      expect(s.shoppingList.map((i) => i.id), ['a']);
+      expect(brands(), ['q']);
+      expect(s.shopItem('a')!.wantQty, 5);
+      expect(s.inventoryRows.map((i) => i.id), ['a']);
+      await s.removeListRow(s.shopItem('a')!);
+      expect(s.shoppingList, isEmpty);
+    });
+
+    test('unticking a brand line removes only it', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.removeListRow(s.shopItem('a~q')!);
+      expect(brands(), ['p']);
+    });
+
+    test('«مطلوب» off on the product page clears every brand', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.addBrandLine(s.shopItem('a')!, 'r');
+      await s.setNeeded(s.shopItem('a')!, false);
+      expect(s.shoppingList, isEmpty);
+      expect(s.inventoryRows.map((i) => i.id), ['a']);
+      await s.setNeeded(s.shopItem('a')!, true);
+      expect(brands(), ['p']);
+    });
+
+    test('switching the product row to a brand already on the list merges them', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.pickBrand(s.shopItem('a')!, 'q');
+      expect(brands(), ['q']);
+      expect(s.shoppingList, hasLength(1));
+    });
+
+    test('switching a line to a brand already on the list merges them', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.pickBrand(s.shopItem('a~q')!, 'p');
+      expect(brands(), ['p']);
+      // Switching a line to a free brand just changes it.
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.pickBrand(s.shopItem('a~q')!, 'r');
+      expect(brands(), ['p', 'r']);
+    });
+
+    test('switching to a free brand keeps both rows', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.pickBrand(s.shopItem('a')!, 'r');
+      expect(brands(), ['r', 'q']);
+    });
+
+    test('picking a brand of a product not on the list puts it on in that brand', () async {
+      await setup();
+      await s.pickBrand(s.shopItem('a')!, 'q');
+      expect(brands(), ['q']);
+    });
+
+    test('buying one brand leaves the other on the list', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.setWantQty(s.shopItem('a~q')!, 3);
+      await s.setInCart(s.shopItem('a')!, true);
+      await s.finishShopping(amount: 0, accountId: '', categoryId: null, date: DateTime(2026, 11, 18));
+      expect(s.shoppingList.map((i) => i.id), ['a']);
+      expect(brands(), ['q']);
+      expect(s.shopItem('a')!.wantQty, 3);
+      expect(s.shopItem('a')!.inCart, isFalse);
+      expect(s.shopHistory.single.brand, 'نوفا');
+    });
+
+    test('buying both empties the list and records both', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.setInCart(s.shopItem('a')!, true);
+      await s.setInCart(s.shopItem('a~q')!, true);
+      await s.finishShopping(amount: 0, accountId: '', categoryId: null, date: DateTime(2026, 11, 18));
+      expect(s.shoppingList, isEmpty);
+      expect(s.shopHistory.map((h) => h.brand).toSet(), {'نوفا', 'بيرين'});
+    });
+
+    test('a deleted brand takes its line with it; a deleted product takes all', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.addBrandLine(s.shopItem('a')!, 'r');
+      await s.deleteBrand('q');
+      expect(brands(), ['p', 'r']);
+      await s.deleteShopItem('a');
+      expect(s.shoppingList, isEmpty);
+      expect(s.inventoryRows, isEmpty);
+    });
+
+    test('three brands: taking off the product row keeps the other two apart', () async {
+      await setup();
+      await s.setNeeded(s.shopItem('a')!, true);
+      await s.addBrandLine(s.shopItem('a')!, 'q');
+      await s.addBrandLine(s.shopItem('a')!, 'r');
+      await s.removeListRow(s.shopItem('a')!);
+      expect(brands().toSet(), {'q', 'r'});
+      expect(s.shoppingList, hasLength(2));
+      await s.toggleBrandOnList(s.shopItem('a')!, 'p');
+      expect(brands().toSet(), {'p', 'q', 'r'});
+    });
   });
 
   test('subsections belong to their section and keep their order', () async {
