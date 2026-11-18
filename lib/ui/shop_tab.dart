@@ -574,6 +574,8 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
     final current = s.brandFor(item);
     final theme = Theme.of(context);
     final unit = item.qty.isEmpty ? '' : ' ${item.qty}';
+    // Brands already on the shopping list (the product's own line and its extra lines).
+    final inList = {for (final i in s.shoppingList.where((i) => baseShopId(i.id) == item.id)) s.brandFor(i)?.id};
     return Scaffold(
       appBar: AppBar(
         title: Text(item.name),
@@ -639,6 +641,11 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
             ),
           const SizedBox(height: 16),
           Text(_manage ? 'اضغط على الماركة لتعديلها' : 'الماركات (اضغط لاختيارها)', style: theme.textTheme.titleMedium),
+          if (!_manage && brands.length > 1)
+            Text(
+              'لشراء ماركتين معاً اضغط «أضفها لقائمة التسوق» على كل واحدة، فتظهر كل ماركة سطراً مستقلاً.',
+              style: theme.textTheme.bodySmall,
+            ),
           if (brands.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
@@ -650,6 +657,17 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
               selected: !_manage && b.id == current?.id,
               manage: _manage,
               onTap: () => _manage ? editBrand(context, b.itemId, b) : s.pickBrand(item, b.id),
+              inList: inList.contains(b.id),
+              // With two brands or more, each can go on the shopping list as its own line.
+              onAddToList: _manage || brands.length < 2
+                  ? null
+                  : () async {
+                      if (item.needed) {
+                        await s.addBrandLine(item, b.id);
+                      } else {
+                        await s.saveShopItem(item.copyWith(needed: true, brandId: b.id));
+                      }
+                    },
             ),
         ],
       ),
@@ -662,7 +680,16 @@ class _BrandCard extends StatelessWidget {
   final bool selected;
   final bool manage;
   final VoidCallback onTap;
-  const _BrandCard(this.b, {required this.selected, required this.manage, required this.onTap});
+  final bool inList;
+  final VoidCallback? onAddToList;
+  const _BrandCard(
+    this.b, {
+    required this.selected,
+    required this.manage,
+    required this.onTap,
+    this.inList = false,
+    this.onAddToList,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -721,6 +748,27 @@ class _BrandCard extends StatelessWidget {
                 ),
               if (b.comment.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(b.comment)),
               if (b.barcode.isNotEmpty) Text('باركود: ${b.barcode}', style: theme.textTheme.bodySmall),
+              if (onAddToList != null)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: inList
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.check, size: 18, color: theme.colorScheme.primary),
+                              const SizedBox(width: 4),
+                              Text('في قائمة التسوق', style: TextStyle(color: theme.colorScheme.primary)),
+                            ],
+                          ),
+                        )
+                      : TextButton.icon(
+                          onPressed: onAddToList,
+                          icon: const Icon(Icons.add_shopping_cart),
+                          label: const Text('أضفها لقائمة التسوق'),
+                        ),
+                ),
             ],
           ),
         ),
