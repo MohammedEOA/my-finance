@@ -56,24 +56,50 @@ class Updater {
     }
   }
 
-  /// Looks for a newer build (at most every 6 hours unless [force]); returns it.
+  /// Looks for a newer build (at most once an hour unless [force]); returns it.
+  /// One small request each time, only when the app is opened or brought back.
+  /// What was found is kept, so the «المزيد» banner shows after a restart too.
   /// [notify] is called once per new build.
   static Future<UpdateInfo?> check(AppDatabase db, {bool force = false, void Function(UpdateInfo u)? notify}) async {
     final now = DateTime.now();
+    final mine = await currentBuild();
     final last = DateTime.tryParse(await db.getMeta('update_checked') ?? '');
-    if (!force && last != null && now.difference(last) < const Duration(hours: 6)) return available.value;
+    if (!force && last != null && now.difference(last) < const Duration(hours: 1)) {
+      available.value ??= _stored(await db.getMeta('update_found'), mine);
+      return available.value;
+    }
     await db.setMeta('update_checked', now.toIso8601String());
     final u = await latest();
-    final mine = await currentBuild();
-    if (u == null || mine == 0 || u.build <= mine) {
-      if (u != null) available.value = null;
+    if (u == null) {
+      // Offline: keep what was found before.
+      available.value ??= _stored(await db.getMeta('update_found'), mine);
+      return available.value;
+    }
+    if (mine == 0 || u.build <= mine) {
+      available.value = null;
+      await db.setMeta('update_found', null);
       return null;
     }
     available.value = u;
+    await db.setMeta(
+      'update_found',
+      jsonEncode({'build': u.build, 'version': u.version, 'url': u.url, 'notes': u.notes}),
+    );
     if (await db.getMeta('update_notified') != '${u.build}') {
       await db.setMeta('update_notified', '${u.build}');
       notify?.call(u);
     }
     return u;
+  }
+
+  static UpdateInfo? _stored(String? raw, int mine) {
+    if (raw == null) return null;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final u = UpdateInfo(j['build'] as int, '${j['version']}', '${j['url']}', '${j['notes'] ?? ''}');
+      return mine > 0 && u.build > mine ? u : null;
+    } catch (_) {
+      return null;
+    }
   }
 }
