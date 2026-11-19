@@ -14,6 +14,12 @@ extension FamilyRequests on AppState {
   List<ShopItem> get allRequests =>
       allShopItems.where((i) => i.needed && i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
 
+  /// Everything needed in the family lists, the owner's own items included.
+  List<ShopItem> get familyNeeds {
+    final family = {for (final sp in listSpaces) sp.id};
+    return allShopItems.where((i) => i.needed && !isBrandLine(i.id) && family.contains(i.spaceId)).toList();
+  }
+
   DateTime? requestedSince(String id) => _since[id];
 
   /// Hours after which a request counts as late (set by hand).
@@ -45,7 +51,9 @@ extension FamilyRequests on AppState {
       } catch (_) {}
     }
     final now = DateTime.now();
-    final current = {for (final i in allRequests) i.id: stored[i.id] ?? now};
+    final current = {
+      for (final i in {...allRequests, ...familyNeeds}) i.id: stored[i.id] ?? now,
+    };
     _since
       ..clear()
       ..addAll(current);

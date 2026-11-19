@@ -322,10 +322,11 @@ void main() {
     expect(find.text('بيت أهلي'), findsOneWidget);
     expect(find.textContaining('1 متأخر'), findsOneWidget);
     // 5 of each family first, then «رؤية الكل» shows the rest on the same page.
-    expect(find.text('رؤية الكل (8)'), findsOneWidget);
+    expect(find.text('رؤية الكل (9)'), findsOneWidget);
     expect(find.text('صنف 5'), findsNothing);
+    expect(find.text('طلبات مشتريات العائلة (10)'), findsOneWidget);
     expect(find.text('9 في القائمة · 8 من العائلة'), findsOneWidget);
-    await tester.tap(find.text('رؤية الكل (8)'));
+    await tester.tap(find.text('رؤية الكل (9)'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('صنف 5'), findsOneWidget);
     expect(find.text('عرض أقل'), findsOneWidget);

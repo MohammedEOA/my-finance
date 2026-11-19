@@ -43,11 +43,12 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final all = s.allRequests;
+    final all = s.familyNeeds;
     if (all.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final spaces = s.listSpaces;
-    final late = all.where(s.isLate).length;
+    final late = s.allRequests.where(s.isLate).length;
+    bool fromFamily(ShopItem i) => i.requestedBy.isNotEmpty && i.requestedBy != s.me;
 
     /// «افتح القائمة» goes to the purchases tab, on that space's shopping list.
     void openList(String spaceId) {
@@ -58,7 +59,7 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
 
     Widget item(ShopItem i) {
       final since = s.requestedSince(i.id);
-      final isLate = s.isLate(i);
+      final isLate = fromFamily(i) && s.isLate(i);
       return ListTile(
         dense: true,
         leading: Icon(
@@ -67,7 +68,10 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
         ),
         title: Text(i.name + (i.wantQty > 1 ? ' × ${i.wantQty}' : '')),
         subtitle: Text(
-          ['طلبه ${s.nameOf(i.requestedBy)}', if (since != null) sinceLabel(since)].join(' · '),
+          [
+            fromFamily(i) ? 'طلبه ${s.nameOf(i.requestedBy)}' : 'أضفته أنت',
+            if (since != null) sinceLabel(since),
+          ].join(' · '),
           style: isLate ? TextStyle(color: theme.colorScheme.error) : null,
         ),
         onTap: () => openList(i.spaceId),
@@ -76,14 +80,14 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
 
     List<Widget> group(String id, String? name, List<ShopItem> mine) {
       final full = _open.contains(id);
-      final onList = s.allShopItems.where((i) => i.spaceId == id && i.needed && !isBrandLine(i.id)).length;
+      final onList = mine.length;
       return [
         if (name != null)
           ListTile(
             dense: true,
             leading: const Icon(Icons.groups_outlined),
             title: Text(name, style: theme.textTheme.titleSmall),
-            subtitle: Text('$onList في القائمة · ${mine.length} من العائلة'),
+            subtitle: Text('$onList في القائمة · ${mine.where(fromFamily).length} من العائلة'),
             trailing: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [Text('افتح القائمة'), Icon(Icons.chevron_left)],
@@ -109,7 +113,7 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Row(
             children: [
-              Expanded(child: Text('طلبات مشتريات من العائلة (${all.length})', style: theme.textTheme.titleMedium)),
+              Expanded(child: Text('طلبات مشتريات العائلة (${all.length})', style: theme.textTheme.titleMedium)),
               if (late > 0)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 4),
