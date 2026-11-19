@@ -22,6 +22,48 @@ extension FamilyRequests on AppState {
 
   DateTime? requestedSince(String id) => _since[id];
 
+  /// Takes a product off the list because it could not be bought, with a word
+  /// for whoever asked for it (they get a notification on their phone).
+  Future<void> cancelWithApology(ShopItem item, String reason) async {
+    final base = shopItem(baseShopId(item.id)) ?? item;
+    final asked = [
+      base,
+      ...listRowsOf(base.id),
+    ].map((r) => r.requestedBy).firstWhere((u) => u.isNotEmpty && u != me && !ShopCancel.isMark(u), orElse: () => '');
+    await setNeeded(base, false);
+    if (asked.isEmpty) return;
+    final now = shopItem(base.id) ?? base;
+    await saveShopItem(now.copyWith(requestedBy: ShopCancel(asked, me, DateTime.now(), reason.trim()).mark));
+  }
+
+  /// Who asked for [item] and could not get it, while it is off the list.
+  ShopCancel? cancelOf(ShopItem item) => item.needed ? null : ShopCancel.parse(item.requestedBy);
+
+  /// Tells me once about each of my requests someone could not buy (last 7 days).
+  Future<void> notifyCancels() async {
+    final mine = me;
+    if (mine.isEmpty) return;
+    final seen = {...?(await db.getMeta('seen_cancels'))?.split(',').where((x) => x.isNotEmpty)};
+    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+    final fresh = <(ShopItem, ShopCancel)>[];
+    for (final i in allShopItems) {
+      final c = cancelOf(i);
+      if (c == null || c.requester != mine || c.at.isBefore(weekAgo)) continue;
+      final key = '${i.id}@${c.at.millisecondsSinceEpoch}';
+      if (seen.add(key)) fresh.add((i, c));
+    }
+    if (fresh.isEmpty) return;
+    for (final (i, c) in fresh) {
+      onAlert?.call(
+        'اعتذار من ${nameOf(c.by)}: لم يُشترَ «${i.name}»',
+        c.reason.isEmpty ? 'أُزيل من القائمة.' : c.reason,
+        'shop:${i.spaceId}',
+      );
+    }
+    // Keep only recent keys.
+    await db.setMeta('seen_cancels', seen.toList().reversed.take(200).join(','));
+  }
+
   /// Hours after which a request counts as late (set by hand).
   int get lateAfterHours => int.tryParse(prefs['req_late_hours'] ?? '') ?? 24;
 

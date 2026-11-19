@@ -9,6 +9,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/services/purchases_excel.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/ui/purchases_common.dart' show barcodeChecksumOk, BarcodeConfirm;
 import 'package:my_finance/util/format.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -515,6 +516,36 @@ void main() {
       await s.toggleBrandOnList(s.shopItem('a')!, 'p');
       expect(brands().toSet(), {'p', 'q', 'r'});
     });
+  });
+
+  test('could not buy it: off the list, and the one who asked is told once', () async {
+    final alerts = <String>[];
+    s.onAlert = (title, body, [payload]) => alerts.add('$title|$body|$payload');
+    s.whoAmI = () => 'mohamed';
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'حليب', needed: true, requestedBy: 'sara'));
+    await s.saveBrand(const ShopBrand(id: 'p', itemId: 'a', brand: 'المراعي', preferred: true));
+    await s.saveBrand(const ShopBrand(id: 'q', itemId: 'a', brand: 'نادك'));
+    await s.addBrandLine(s.shopItem('a')!, 'q');
+    await s.cancelWithApology(s.shopItem('a')!, 'غير متوفر في السوق');
+    expect(s.shoppingList, isEmpty);
+    final c = s.cancelOf(s.shopItem('a')!)!;
+    expect(c.requester, 'sara');
+    expect(c.by, 'mohamed');
+    expect(c.reason, 'غير متوفر في السوق');
+    expect(s.allRequests, isEmpty);
+    await s.notifyCancels();
+    expect(alerts, isEmpty); // not for me
+    // On Sara's phone: one notification, then never again.
+    s.whoAmI = () => 'sara';
+    await s.notifyCancels();
+    await s.notifyCancels();
+    expect(alerts, hasLength(1));
+    expect(alerts.single, contains('لم يُشترَ «حليب»'));
+    expect(alerts.single, contains('غير متوفر في السوق'));
+    // Asked for again: the note goes and it is a plain request.
+    await s.setNeeded(s.shopItem('a')!, true);
+    expect(s.cancelOf(s.shopItem('a')!), isNull);
+    expect(s.shopItem('a')!.requestedBy, 'sara');
   });
 
   test('subsections belong to their section and keep their order', () async {

@@ -9,6 +9,28 @@ DateTime? _d(Object? v) => v == null ? null : DateTime.parse(v as String);
 /// An extra line of a product bought in a second brand: `<item id>~<brand id>`.
 bool isBrandLine(String id) => id.contains('~');
 
+/// «Could not buy it»: kept in requested_by of a product taken off the list, so
+/// it reaches the family member who asked with no change on the server (older
+/// app versions just ignore it). Form: `!cancel|requester|by|time|reason`.
+class ShopCancel {
+  final String requester, by, reason;
+  final DateTime at;
+  const ShopCancel(this.requester, this.by, this.at, this.reason);
+
+  static const _tag = '!cancel|';
+  static bool isMark(String v) => v.startsWith(_tag);
+
+  static ShopCancel? parse(String v) {
+    if (!isMark(v)) return null;
+    final p = v.substring(_tag.length).split('|');
+    if (p.length < 4) return null;
+    final at = DateTime.tryParse(p[2]);
+    return at == null ? null : ShopCancel(p[0], p[1], at, p.sublist(3).join('|'));
+  }
+
+  String get mark => '$_tag$requester|$by|${at.toUtc().toIso8601String()}|${reason.replaceAll('\n', ' ')}';
+}
+
 /// The product a shopping line belongs to.
 String baseShopId(String id) => id.split('~').first;
 

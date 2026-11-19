@@ -486,6 +486,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       logError('load', e, st);
     }
     await _notifyRequests();
+    await notifyCancels();
     await trackRequestTimes();
     await onChanged?.call(this);
   }
@@ -1144,6 +1145,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
       return;
     }
     final old = shopItem(i.id);
+    // Back on the list after a «could not buy it»: the note goes.
+    if (i.needed && ShopCancel.isMark(i.requestedBy)) i = i.copyWith(requestedBy: me);
     if (i.needed && (old == null || !old.needed) && i.requestedBy.isEmpty) i = i.copyWith(requestedBy: me);
     if (!i.needed) i = i.copyWith(needQty: 0, clearBrand: true, inCart: false);
     if (old == null || old.section != i.section || old.subsection != i.subsection) {

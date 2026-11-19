@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../data/purchases.dart';
 import '../state/app_state.dart';
+import '../state/requests.dart';
 import '../util/format.dart';
 import 'list_background.dart';
 import 'purchases_common.dart';
@@ -558,6 +559,66 @@ class ShopItemScreen extends StatefulWidget {
 class _ShopItemScreenState extends State<ShopItemScreen> {
   bool _manage = false; // editing brands: tapping a brand opens its form instead of picking it
 
+  /// Off the list because it could not be bought; whoever asked gets the reason.
+  Future<void> _cancel(AppState s, ShopItem item) async {
+    const reasons = ['غير متوفر في السوق', 'سعره مرتفع حالياً', 'نفد من المتجر', 'جودته غير جيدة'];
+    final asked = [
+      item,
+      ...s.listRowsOf(item.id),
+    ].map((r) => r.requestedBy).firstWhere((u) => u.isNotEmpty && u != s.me && !ShopCancel.isMark(u), orElse: () => '');
+    final text = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: Text('تعذّر شراء «${item.name}»'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  asked.isEmpty
+                      ? 'يُزال من القائمة. لم يطلبه أحد من العائلة، فلن يُرسل اعتذار.'
+                      : 'يُزال من القائمة ويصل ${s.nameOf(asked)} إشعار بالاعتذار والسبب.',
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final r in reasons)
+                      ChoiceChip(label: Text(r), selected: text.text == r, onSelected: (_) => set(() => text.text = r)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: text,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'السبب أو رسالة الاعتذار'),
+                  onChanged: (_) => set(() {}),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('إزالة وإرسال')),
+          ],
+        ),
+      ),
+    );
+    final reason = text.text;
+    text.dispose();
+    if (ok != true || !mounted) return;
+    await s.cancelWithApology(item, reason);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(asked.isEmpty ? 'أُزيل من القائمة' : 'أُزيل، وسيصل الاعتذار إلى ${s.nameOf(asked)}')),
+      );
+    }
+  }
+
   Future<void> _delete(AppState s, ShopItem item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -602,11 +663,13 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
                 if (v == 'item') editShopItem(context, item);
                 if (v == 'brands') setState(() => _manage = true);
                 if (v == 'delete') _delete(s, item);
+                if (v == 'cancel') _cancel(s, item);
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'item', child: Text('تعديل الصنف')),
-                PopupMenuItem(value: 'brands', child: Text('تعديل الماركات')),
-                PopupMenuItem(value: 'delete', child: Text('حذف الصنف')),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'item', child: Text('تعديل الصنف')),
+                const PopupMenuItem(value: 'brands', child: Text('تعديل الماركات')),
+                if (item.needed) const PopupMenuItem(value: 'cancel', child: Text('تعذّر الشراء (مع اعتذار)')),
+                const PopupMenuItem(value: 'delete', child: Text('حذف الصنف')),
               ],
             ),
         ],
@@ -620,6 +683,15 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
+          if (s.cancelOf(item) case final c?)
+            Card(
+              color: theme.colorScheme.errorContainer,
+              child: ListTile(
+                leading: const Icon(Icons.remove_shopping_cart_outlined),
+                title: Text('تعذّر شراؤه · ${s.nameOf(c.by)} · ${formatShortDate(c.at.toLocal())}'),
+                subtitle: c.reason.isEmpty ? null : Text(c.reason),
+              ),
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('مطلوب (في قائمة التسوق)'),
