@@ -28,7 +28,7 @@ import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.9.4';
+const appVersion = '0.9.5';
 
 /// One thing the «المزيد» page leads to; also what the search looks through.
 class _Entry {

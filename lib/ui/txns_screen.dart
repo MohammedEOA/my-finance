@@ -22,6 +22,25 @@ class _TxnsScreenState extends State<TxnsScreen> {
   String? _accountId;
   String? _categoryId;
   String _query = '';
+  final _search = TextEditingController();
+
+  /// How many filters are on (search, kind, account, category).
+  int get _filters =>
+      [_query.trim().isNotEmpty, _kind != null, _accountId != null, _categoryId != null].where((x) => x).length;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() => setState(() {
+    _search.clear();
+    _query = '';
+    _kind = null;
+    _accountId = null;
+    _categoryId = null;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -90,13 +109,31 @@ class _TxnsScreenState extends State<TxnsScreen> {
                 MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'بحث في كل الشهور بالاسم أو المبلغ',
-                      prefixIcon: Icon(Icons.search),
-                      isDense: true,
-                    ),
-                    onChanged: (v) => setState(() => _query = v),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _search,
+                          decoration: const InputDecoration(
+                            hintText: 'بحث في كل الشهور بالاسم أو المبلغ',
+                            prefixIcon: Icon(Icons.search),
+                            isDense: true,
+                          ),
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // Shows whether a filter is on; pressing it clears them all.
+                      Badge(
+                        isLabelVisible: _filters > 0,
+                        label: Text('$_filters'),
+                        child: IconButton.filledTonal(
+                          tooltip: _filters > 0 ? 'إزالة الفلترة' : 'لا توجد فلترة',
+                          icon: Icon(_filters > 0 ? Icons.filter_alt_off : Icons.filter_alt_outlined),
+                          onPressed: _filters > 0 ? _clearFilters : null,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 SingleChildScrollView(

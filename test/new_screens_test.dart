@@ -340,6 +340,18 @@ void main() {
   testWidgets('lists with the Arabic typeface', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const TxnsScreen(), name: 'txns');
+    // The filter button: off with no filter, shows how many are on, and clears them.
+    expect(find.byTooltip('لا توجد فلترة'), findsOneWidget);
+    await tester.tap(find.text('مصروف').first);
+    await tester.enterText(find.byType(TextField).first, 'قهوة');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('إزالة الفلترة'), findsOneWidget);
+    expect(find.text('2'), findsWidgets);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/txns_filtered.png'));
+    await tester.tap(find.byTooltip('إزالة الفلترة'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('لا توجد فلترة'), findsOneWidget);
+    expect(find.text('قهوة'), findsNothing);
     await show(tester, s, const FreelanceScreen(), name: 'freelance');
     expect(find.textContaining('العملاء هذا الأسبوع'), findsOneWidget);
     await show(tester, s, const ReportsScreen(), name: 'reports');
