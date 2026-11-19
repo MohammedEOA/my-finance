@@ -107,6 +107,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (p == null || !mounted) return;
     Reminders.tapped.value = null;
     Navigator.of(context).popUntil((r) => r.isFirst);
+    if (p.startsWith('shop:')) {
+      // A family request: show that space's shopping list.
+      final space = p.substring(5);
+      final s = context.read<AppState>();
+      if (space.isNotEmpty && s.listSpaces.any((x) => x.id == space)) s.selectListSpace(space);
+      purchasesTab.value = 0;
+      return _go(NavTab.purchases);
+    }
     switch (p) {
       case 'shop':
         purchasesTab.value = 0;

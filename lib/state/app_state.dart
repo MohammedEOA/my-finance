@@ -629,7 +629,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
       onAlert?.call(
         'طلب $who ${names.length} صنف',
         names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
-        'shop',
+        // A tap opens the list of the space the request is in.
+        'shop:${items.first.spaceId}',
       );
       pending.clear();
       await _db.setMeta('seen_requests', ids.join(','));

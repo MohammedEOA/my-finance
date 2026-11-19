@@ -137,7 +137,9 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
                 leading: Icon(hour == null ? Icons.notifications_off_outlined : Icons.notifications_active_outlined),
                 title: Text(
                   hour == null
-                      ? 'تذكير بالطلبات المتأخرة: متوقف'
+                      ? 'تذكير يومي بالمشتريات: متوقف'
+                      : s.remindAllNeeds
+                      ? 'تذكير كل يوم ${_hourLabel(hour)} بكل المطلوب'
                       : 'تذكير كل يوم ${_hourLabel(hour)} بما مضى عليه ${_lateLabel(s.lateAfterHours)}',
                 ),
                 trailing: const Icon(Icons.tune),
@@ -164,6 +166,7 @@ String _lateLabel(int hours) => switch (hours) {
 Future<void> showRequestReminderDialog(BuildContext context) async {
   final s = context.read<AppState>();
   var on = s.requestRemindHour != null;
+  var all = s.remindAllNeeds;
   var hour = s.requestRemindHour ?? 18;
   var late = s.lateAfterHours;
   const lateChoices = [3, 6, 12, 24, 48, 72, 168];
@@ -172,7 +175,7 @@ Future<void> showRequestReminderDialog(BuildContext context) async {
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => AlertDialog(
-        title: const Text('تذكير بالطلبات المتأخرة'),
+        title: const Text('تذكير يومي بالمشتريات'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,12 +186,23 @@ Future<void> showRequestReminderDialog(BuildContext context) async {
               value: on,
               onChanged: (v) => set(() => on = v),
             ),
-            DropdownButtonFormField<int>(
-              initialValue: late,
-              decoration: const InputDecoration(labelText: 'يصبح الطلب متأخراً بعد'),
-              items: [for (final h in lateChoices) DropdownMenuItem(value: h, child: Text(_lateLabel(h)))],
-              onChanged: (v) => set(() => late = v ?? late),
+            RadioGroup<bool>(
+              groupValue: all,
+              onChanged: (v) => set(() => all = v ?? all),
+              child: const Column(
+                children: [
+                  RadioListTile(contentPadding: EdgeInsets.zero, value: true, title: Text('بكل المطلوب في القائمة')),
+                  RadioListTile(contentPadding: EdgeInsets.zero, value: false, title: Text('بالطلبات المتأخرة فقط')),
+                ],
+              ),
             ),
+            if (!all)
+              DropdownButtonFormField<int>(
+                initialValue: late,
+                decoration: const InputDecoration(labelText: 'يصبح الطلب متأخراً بعد'),
+                items: [for (final h in lateChoices) DropdownMenuItem(value: h, child: Text(_lateLabel(h)))],
+                onChanged: (v) => set(() => late = v ?? late),
+              ),
             const SizedBox(height: 12),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -204,7 +218,7 @@ Future<void> showRequestReminderDialog(BuildContext context) async {
               },
             ),
             Text(
-              'يصلك إشعار واحد في هذا الوقت بالطلبات التي مضى عليها هذه المدة ولم تُشترَ، من كل المساحات العائلية.',
+              all ? 'يصلك إشعار واحد في هذا الوقت بكل ما في قوائم المساحات العائلية ولم يُشترَ بعد.' : 'يصلك إشعار واحد في هذا الوقت بالطلبات التي مضى عليها هذه المدة ولم تُشترَ، من كل المساحات العائلية.',
               style: Theme.of(ctx).textTheme.bodySmall,
             ),
           ],
@@ -217,5 +231,5 @@ Future<void> showRequestReminderDialog(BuildContext context) async {
     ),
   );
   if (ok != true) return;
-  await s.setRequestReminder(hour: on ? hour : null, lateHours: late);
+  await s.setRequestReminder(hour: on ? hour : null, lateHours: late, all: all);
 }

@@ -18,7 +18,7 @@ class NotifLogScreen extends StatefulWidget {
 class _NotifLogScreenState extends State<NotifLogScreen> {
   bool _allPast = false, _allNext = false;
 
-  static IconData _icon(String kind) => switch (kind) {
+  static IconData _icon(String kind) => switch (kind.split(':').first) {
     'shop' => Icons.shopping_cart_outlined,
     'debt' => Icons.handshake_outlined,
     'bill' => Icons.receipt_long_outlined,

@@ -28,7 +28,11 @@ extension FamilyRequests on AppState {
   /// The hour of the daily reminder about late requests; null when off.
   int? get requestRemindHour => int.tryParse(prefs['req_remind_at'] ?? '');
 
-  Future<void> setRequestReminder({int? hour, required int lateHours}) async {
+  /// The daily reminder covers everything on the family lists, not only late requests.
+  bool get remindAllNeeds => prefs['req_remind_all'] == '1';
+
+  Future<void> setRequestReminder({int? hour, required int lateHours, bool all = false}) async {
+    await setPref('req_remind_all', all ? '1' : null);
     await setPref('req_late_hours', '$lateHours');
     await setPref('req_remind_at', hour == null ? '' : '$hour');
   }

@@ -56,7 +56,7 @@ class Updater {
     }
   }
 
-  /// Looks for a newer build (at most once an hour unless [force]); returns it.
+  /// Looks for a newer build (at most every 6 hours unless [force]); returns it.
   /// One small request each time, only when the app is opened or brought back.
   /// What was found is kept, so the «المزيد» banner shows after a restart too.
   /// [notify] is called once per new build.
@@ -64,7 +64,7 @@ class Updater {
     final now = DateTime.now();
     final mine = await currentBuild();
     final last = DateTime.tryParse(await db.getMeta('update_checked') ?? '');
-    if (!force && last != null && now.difference(last) < const Duration(hours: 1)) {
+    if (!force && last != null && now.difference(last) < const Duration(hours: 6)) {
       available.value ??= _stored(await db.getMeta('update_found'), mine);
       return available.value;
     }
