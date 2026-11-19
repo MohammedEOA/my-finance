@@ -28,217 +28,550 @@ import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.9.3';
+const appVersion = '0.9.4';
 
-class MoreScreen extends StatelessWidget {
+/// One thing the «المزيد» page leads to; also what the search looks through.
+class _Entry {
+  final IconData icon;
+  final String title;
+  final String sub;
+  final String words; // extra words people may search with
+  final String? group; // where it lives (null: on the page itself)
+  final void Function(BuildContext) open;
+  const _Entry(this.icon, this.title, this.sub, this.open, {this.words = '', this.group});
+}
+
+void _push(BuildContext context, Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+
+const _customize = 'تخصيص التطبيق', _security = 'الأمان والنسخ', _help = 'المساعدة والسجلات';
+
+Widget _tabScreen(NavTab t) => switch (t) {
+  NavTab.txns => const TxnsScreen(),
+  NavTab.debts => const DebtsScreen(),
+  NavTab.purchases => const PurchasesScreen(),
+  NavTab.freelance => const FreelanceScreen(),
+  NavTab.reports => const ReportsScreen(),
+};
+
+IconData _tabIcon(NavTab t) => switch (t) {
+  NavTab.txns => Icons.list_alt_outlined,
+  NavTab.debts => Icons.handshake_outlined,
+  NavTab.purchases => Icons.shopping_basket_outlined,
+  NavTab.freelance => Icons.laptop_outlined,
+  NavTab.reports => Icons.bar_chart,
+};
+
+/// «أدواتي»: the screens not in the bottom bar, then the money tools.
+List<_Entry> _tools(AppState s) => [
+  for (final t in NavTab.values.where((t) => !s.navTabs.contains(t)))
+    _Entry(_tabIcon(t), t.label, '', (c) => _push(c, _tabScreen(t))),
+  _Entry(
+    Icons.account_balance_wallet_outlined,
+    'الحسابات',
+    'الأرصدة، ومطابقة كشف البنك، وتسوية الرصيد',
+    (c) => _push(c, const AccountsScreen()),
+    words: 'بنك كشف مطابقة رصيد تسوية بطاقة نقدي',
+  ),
+  _Entry(
+    Icons.pie_chart_outline,
+    'الميزانيات',
+    'حد شهري لكل تصنيف',
+    (c) => _push(c, const BudgetsScreen()),
+    words: 'حد ميزانية',
+  ),
+  _Entry(
+    Icons.flag_outlined,
+    'أهداف الادخار',
+    'حدّد هدفاً وتابع تقدّمك',
+    (c) => _push(c, const GoalsScreen()),
+    words: 'ادخار توفير هدف',
+  ),
+  _Entry(
+    Icons.volunteer_activism_outlined,
+    'الزكاة',
+    'من أرصدتك وديونك، مع تذكير بالموعد',
+    (c) => _push(c, const ZakatScreen()),
+    words: 'زكاة حاسبة',
+  ),
+  _Entry(
+    Icons.category_outlined,
+    'التصنيفات',
+    'ترتيب التصنيفات والتسوق والمقتنيات والسيارة',
+    (c) => _push(c, const CategoriesScreen()),
+    words: 'تصنيف',
+  ),
+];
+
+/// Everything inside the three groups, for the search.
+List<_Entry> _inGroups() => [
+  _Entry(
+    Icons.palette_outlined,
+    'المظهر والخصوصية',
+    'فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ',
+    (c) => _push(c, const AppearanceScreen()),
+    words: 'داكن ليلي ثيم شريط تبويبات ترتيب اخفاء مبالغ',
+    group: _customize,
+  ),
+  _Entry(
+    Icons.sms_outlined,
+    'رسائل البنك تلقائياً',
+    'والمرسلون المتجاهلون',
+    (c) => _push(c, const _Group(_customize)),
+    words: 'رسائل sms بنك مرسل تجاهل',
+    group: _customize,
+  ),
+  _Entry(
+    Icons.shopping_basket_outlined,
+    'وضع التسوق',
+    'إخفاء كل شيء ما عدا قائمة التسوق',
+    (c) => _push(c, const _Group(_customize)),
+    words: 'تسوق بسيط',
+    group: _customize,
+  ),
+  _Entry(
+    Icons.fingerprint,
+    'قفل التطبيق بالبصمة',
+    'ومدة الغياب قبل طلبها',
+    (c) => _push(c, const _Group(_security)),
+    words: 'بصمة قفل امان',
+    group: _security,
+  ),
+  _Entry(
+    Icons.backup_outlined,
+    'نسخة احتياطية',
+    'حفظ نسخة أو استعادتها',
+    (c) => _backup(c),
+    words: 'نسخ استعادة احتياطي',
+    group: _security,
+  ),
+  _Entry(
+    Icons.table_chart_outlined,
+    'استيراد وتصدير Excel',
+    'العمليات ومنتجات التسوق والمقتنيات',
+    (c) => _exportExcel(c),
+    words: 'اكسل excel تصدير استيراد',
+    group: _security,
+  ),
+  _Entry(
+    Icons.picture_as_pdf_outlined,
+    'تقرير شهري PDF وتصدير Excel',
+    'زر التصدير أعلى صفحة التقارير',
+    (c) => showReportExport(c),
+    words: 'pdf بي دي اف تقرير تصدير اكسل excel',
+    group: 'التقارير',
+  ),
+  _Entry(
+    Icons.history,
+    'سجل التعديلات والحذف',
+    'كل عملية عُدّلت أو حُذفت ومتى',
+    (c) => _push(c, const ChangeLogScreen()),
+    words: 'تعديل حذف سجل',
+    group: _help,
+  ),
+  _Entry(
+    Icons.rule,
+    'فحص سلامة الأرقام',
+    'أخطاء تجعل الأرصدة غير صحيحة',
+    (c) => _push(c, const IntegrityScreen()),
+    words: 'فحص سلامة ارقام',
+    group: _help,
+  ),
+  _Entry(
+    Icons.bug_report_outlined,
+    'سجل الأخطاء',
+    'انسخه وأرسله عند المشكلة',
+    (c) => _push(c, const ErrorLogScreen()),
+    words: 'خطا اخطاء',
+    group: _help,
+  ),
+  _Entry(
+    Icons.system_update_outlined,
+    'تحديث التطبيق',
+    'النسخة $appVersion وسجل النسخ',
+    (c) => _push(c, const UpdateScreen()),
+    words: 'تحديث نسخة اصدار',
+    group: _help,
+  ),
+  _Entry(
+    Icons.cloud_sync_outlined,
+    'الحساب والمزامنة',
+    'حفظ بياناتك في السحابة',
+    (c) => _push(c, const AccountScreen()),
+    words: 'سحابة مزامنة دخول كلمة مرور حساب',
+  ),
+  _Entry(
+    Icons.family_restroom,
+    'المساحة العائلية',
+    'حسابات ومصروفات مشتركة مع العائلة',
+    (c) => _push(c, const FamilyScreen()),
+    words: 'عائلة مساحة دعوة',
+  ),
+];
+
+class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
+
+  @override
+  State<MoreScreen> createState() => _MoreScreenState();
+}
+
+class _MoreScreenState extends State<MoreScreen> {
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final sync = context.watch<SyncService>();
     final s = context.watch<AppState>();
-    void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    final theme = Theme.of(context);
     final findings = s.checkRecords().length;
+    final tools = _tools(s);
+    final q = _q.text.trim();
+    final family = s.listSpaces.map((x) => x.name).join('، ');
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد')),
       body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         children: [
-          // Screens that are not in the bottom bar are reached from here.
-          for (final t in NavTab.values.where((t) => !s.navTabs.contains(t)))
-            ListTile(
-              leading: Icon(switch (t) {
-                NavTab.txns => Icons.list_alt_outlined,
-                NavTab.debts => Icons.handshake_outlined,
-                NavTab.purchases => Icons.shopping_basket_outlined,
-                NavTab.freelance => Icons.laptop_outlined,
-                NavTab.reports => Icons.bar_chart,
-              }),
-              title: Text(t.label),
-              subtitle: t == NavTab.reports ? const Text('الدخل والمصروف والديون ورسوم الشهور') : null,
-              onTap: () => open(switch (t) {
-                NavTab.txns => const TxnsScreen(),
-                NavTab.debts => const DebtsScreen(),
-                NavTab.purchases => const PurchasesScreen(),
-                NavTab.freelance => const FreelanceScreen(),
-                NavTab.reports => const ReportsScreen(),
-              }),
-            ),
-          ListTile(
-            leading: const Icon(Icons.account_balance_wallet_outlined),
-            title: const Text('الحسابات'),
-            subtitle: const Text('النقدي والبنوك والبطاقات وأرصدتها'),
-            onTap: () => open(const AccountsScreen()),
+          SearchBar(
+            controller: _q,
+            hintText: 'ابحث: بصمة، نسخة، زكاة…',
+            leading: const Icon(Icons.search),
+            elevation: const WidgetStatePropertyAll(0),
+            trailing: [
+              if (q.isNotEmpty)
+                IconButton(tooltip: 'مسح', icon: const Icon(Icons.close), onPressed: () => setState(_q.clear)),
+            ],
+            onChanged: (_) => setState(() {}),
           ),
-          ListTile(
-            leading: const Icon(Icons.category_outlined),
-            title: const Text('التصنيفات'),
-            subtitle: const Text('ترتيب التصنيفات والتسوق والمقتنيات والسيارة'),
-            onTap: () => open(const CategoriesScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.shopping_basket_outlined),
-            title: const Text('وضع التسوق'),
-            subtitle: const Text('إخفاء كل شيء ما عدا قائمة التسوق (مناسب لأفراد العائلة)'),
-            onTap: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (d) => AlertDialog(
-                  title: const Text('التحويل إلى وضع التسوق؟'),
-                  content: const Text(
-                    'تظهر قائمة التسوق فقط. بياناتك لا تُحذف، وترجع لكل الخصائص من القائمة ⋮ أعلى الشاشة.',
+          const SizedBox(height: 12),
+          if (q.isNotEmpty)
+            ..._results(context, [...tools, ..._inGroups()], q)
+          else ...[
+            Card(
+              margin: EdgeInsets.zero,
+              color: theme.colorScheme.primaryContainer,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: CircleAvatar(
+                      child: Icon(sync.signedIn ? Icons.cloud_done_outlined : Icons.cloud_off_outlined),
+                    ),
+                    title: Text(sync.signedIn ? (sync.username ?? 'حسابك') : 'الحساب والمزامنة'),
+                    subtitle: Text(
+                      !sync.signedIn
+                          ? 'غير مسجّل: احفظ بياناتك في السحابة'
+                          : sync.error != null
+                          ? 'تعذّرت آخر مزامنة، اضغط للتفاصيل'
+                          : 'محفوظ في السحابة ✓',
+                    ),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => _push(context, const AccountScreen()),
                   ),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-                    FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('تحويل')),
-                  ],
-                ),
-              );
-              if (ok == true) await s.setSimpleMode(true);
-            },
-          ),
-          ValueListenableBuilder<UpdateInfo?>(
-            valueListenable: Updater.available,
-            builder: (context, u, _) => ListTile(
-              leading: Badge(isLabelVisible: u != null, child: const Icon(Icons.system_update_outlined)),
-              title: const Text('تحديث التطبيق'),
-              subtitle: Text(
-                u == null ? 'النسخة $appVersion · تحقق من وجود نسخة جديدة' : 'نسخة جديدة متاحة، اضغط للتحديث',
-              ),
-              onTap: () => open(const UpdateScreen()),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.history),
-            title: const Text('سجل التعديلات والحذف'),
-            subtitle: const Text('كل عملية عُدّلت أو حُذفت ومتى'),
-            onTap: () => open(const ChangeLogScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.pie_chart_outline),
-            title: const Text('الميزانيات'),
-            subtitle: const Text('حد شهري لكل تصنيف مع تنبيه عند الاقتراب'),
-            onTap: () => open(const BudgetsScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.savings_outlined),
-            title: const Text('أهداف الادخار'),
-            subtitle: const Text('حدّد هدفاً وتابع تقدّمك'),
-            onTap: () => open(const GoalsScreen()),
-          ),
-          const BankSmsTile(),
-          ListTile(
-            leading: const Icon(Icons.fact_check_outlined),
-            title: const Text('مطابقة كشف البنك'),
-            subtitle: const Text('قارن رصيد حساب بالبنك واعثر على العملية الناقصة'),
-            onTap: () => open(const ReconcileScreen()),
-          ),
-          ListTile(
-            leading: Badge(isLabelVisible: findings > 0, label: Text('$findings'), child: const Icon(Icons.rule)),
-            title: const Text('فحص سلامة الأرقام'),
-            subtitle: Text(findings == 0 ? 'كل السجلات سليمة' : '$findings ملاحظة تحتاج مراجعة'),
-            onTap: () => open(const IntegrityScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.volunteer_activism_outlined),
-            title: const Text('حاسبة الزكاة'),
-            subtitle: const Text('من أرصدتك وديونك، مع تذكير بالموعد'),
-            onTap: () => open(const ZakatScreen()),
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.palette_outlined),
-            title: const Text('المظهر والخصوصية'),
-            subtitle: const Text('فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ'),
-            onTap: () => open(const AppearanceScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.table_chart_outlined),
-            title: const Text('استيراد وتصدير Excel'),
-            subtitle: const Text('العمليات، ومنتجات التسوق والمقتنيات (تصدير واستيراد)'),
-            onTap: () => _exportExcel(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.picture_as_pdf_outlined),
-            title: const Text('تقرير شهري PDF'),
-            onTap: () async {
-              final m = await pickMonth(context);
-              if (m != null && context.mounted) {
-                await _run(context, () => Exporter(context.read<AppState>()).sharePdf(m));
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.backup_outlined),
-            title: const Text('نسخة احتياطية'),
-            subtitle: const Text('نسخة تلقائية يومية في مجلد «مالي» داخل Documents، ويمكنك حفظ نسخة أو استعادتها'),
-            onTap: () => _backup(context),
-          ),
-          const Divider(),
-          SwitchListTile(
-            secondary: const Icon(Icons.fingerprint),
-            title: const Text('قفل التطبيق بالبصمة'),
-            subtitle: Text('يُطلب عند فتح التطبيق، أو عند رجوعك بعد غياب أكثر من ${minutesLabel(s.lockMinutes)}'),
-            value: s.lockEnabled,
-            onChanged: (v) async {
-              final messenger = ScaffoldMessenger.of(context);
-              if (v) {
-                final err = await verifyLockAvailable();
-                if (err != null) {
-                  messenger.showSnackBar(SnackBar(content: Text(err)));
-                  return;
-                }
-              }
-              await s.setLock(v);
-            },
-          ),
-          if (s.lockEnabled)
-            ListTile(
-              leading: const SizedBox(width: 24),
-              title: const Text('اطلب البصمة بعد غياب'),
-              trailing: DropdownButton<int>(
-                value: s.lockMinutes,
-                underline: const SizedBox(),
-                items: const [
-                  DropdownMenuItem(value: 1, child: Text('دقيقة')),
-                  DropdownMenuItem(value: 5, child: Text('5 دقائق')),
-                  DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
-                  DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
-                  DropdownMenuItem(value: 60, child: Text('ساعة')),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.family_restroom),
+                    title: Text(family.isEmpty ? 'المساحة العائلية' : 'العائلة: $family'),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => _push(context, const FamilyScreen()),
+                  ),
                 ],
-                onChanged: (v) => s.setLockMinutes(v ?? 5),
               ),
             ),
-          ListTile(
-            leading: const Icon(Icons.cloud_sync_outlined),
-            title: const Text('الحساب والمزامنة'),
-            subtitle: Text(sync.signedIn ? 'مسجّل باسم ${sync.username}' : 'احفظ بياناتك في السحابة'),
-            onTap: () => open(const AccountScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.family_restroom),
-            title: const Text('المساحة العائلية'),
-            subtitle: const Text('حسابات ومصروفات مشتركة مع العائلة'),
-            onTap: () => open(const FamilyScreen()),
-          ),
-          ValueListenableBuilder<List<ErrorEntry>>(
-            valueListenable: ErrorLog.entries,
-            builder: (context, list, _) => ListTile(
-              leading: const Icon(Icons.bug_report_outlined),
-              title: const Text('سجل الأخطاء'),
-              subtitle: Text(list.isEmpty ? 'لا أخطاء مسجلة' : '${list.length} خطأ مسجل، انسخه وأرسله عند المشكلة'),
-              onTap: () => open(const ErrorLogScreen()),
+            ValueListenableBuilder<UpdateInfo?>(
+              valueListenable: Updater.available,
+              builder: (context, u, _) => u == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        color: theme.colorScheme.tertiaryContainer,
+                        child: ListTile(
+                          leading: const Icon(Icons.system_update),
+                          title: Text('نسخة جديدة ${u.version.isEmpty ? u.build : u.version} جاهزة'),
+                          trailing: const Text('تحديث'),
+                          onTap: () => _push(context, const UpdateScreen()),
+                        ),
+                      ),
+                    ),
             ),
-          ),
-          const AboutListTile(
-            icon: Icon(Icons.info_outline),
-            applicationName: 'مالي',
-            applicationVersion: appVersion,
-            child: Text('عن التطبيق'),
-          ),
+            const SizedBox(height: 16),
+            Text('أدواتي', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 1.35,
+              children: [for (final e in tools) _ToolCard(e)],
+            ),
+            const SizedBox(height: 16),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _groupTile(context, Icons.tune, _customize, 'المظهر · رسائل البنك · وضع التسوق'),
+                  const Divider(height: 1),
+                  _groupTile(context, Icons.shield_outlined, _security, 'قفل البصمة · النسخة الاحتياطية · Excel'),
+                  const Divider(height: 1),
+                  _groupTile(
+                    context,
+                    Icons.help_outline,
+                    _help,
+                    'سجل التعديلات · فحص الأرقام · الأخطاء · التحديث',
+                    badge: findings,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _groupTile(BuildContext context, IconData icon, String title, String sub, {int badge = 0}) => ListTile(
+    leading: Icon(icon),
+    title: Text(title),
+    subtitle: Text(sub),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (badge > 0) Badge(label: Text('$badge')),
+        const SizedBox(width: 6),
+        const Icon(Icons.chevron_left),
+      ],
+    ),
+    onTap: () => _push(context, _Group(title)),
+  );
+
+  /// Matches in titles, descriptions and extra words; Arabic letters folded.
+  List<Widget> _results(BuildContext context, List<_Entry> all, String q) {
+    final hits = all.where((e) => matchesAr('${e.title} ${e.sub} ${e.words} ${e.group ?? ''}', q)).toList();
+    if (hits.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('لا يوجد «$q» في الإعدادات والأدوات', textAlign: TextAlign.center),
+        ),
+      ];
+    }
+    return [
+      for (final e in hits)
+        ListTile(
+          leading: Icon(e.icon),
+          title: Text(e.title),
+          subtitle: Text(e.group == null ? e.sub : 'في: ${e.group}'),
+          onTap: () => e.open(context),
+        ),
+    ];
+  }
+}
+
+class _ToolCard extends StatelessWidget {
+  final _Entry e;
+  const _ToolCard(this.e);
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => e.open(context),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(e.icon, size: 28),
+          const SizedBox(height: 6),
+          Text(e.title, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    ),
+  );
+}
+
+/// One of the three groups of «المزيد», opened.
+class _Group extends StatelessWidget {
+  final String title;
+  const _Group(this.title);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final findings = s.checkRecords().length;
+    void open(Widget w) => _push(context, w);
+    final children = switch (title) {
+      _customize => <Widget>[
+        ListTile(
+          leading: const Icon(Icons.palette_outlined),
+          title: const Text('المظهر والخصوصية'),
+          subtitle: const Text('فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ'),
+          onTap: () => open(const AppearanceScreen()),
+        ),
+        const BankSmsTile(),
+        ListTile(
+          leading: const Icon(Icons.shopping_basket_outlined),
+          title: const Text('وضع التسوق'),
+          subtitle: const Text('إخفاء كل شيء ما عدا قائمة التسوق (مناسب لأفراد العائلة)'),
+          onTap: () async {
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (d) => AlertDialog(
+                title: const Text('التحويل إلى وضع التسوق؟'),
+                content: const Text(
+                  'تظهر قائمة التسوق فقط. بياناتك لا تُحذف، وترجع لكل الخصائص من القائمة ⋮ أعلى الشاشة.',
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                  FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('تحويل')),
+                ],
+              ),
+            );
+            if (ok == true) {
+              await s.setSimpleMode(true);
+              if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+            }
+          },
+        ),
+      ],
+      _security => <Widget>[
+        SwitchListTile(
+          secondary: const Icon(Icons.fingerprint),
+          title: const Text('قفل التطبيق بالبصمة'),
+          subtitle: Text('يُطلب عند فتح التطبيق، أو عند رجوعك بعد غياب أكثر من ${minutesLabel(s.lockMinutes)}'),
+          value: s.lockEnabled,
+          onChanged: (v) async {
+            final messenger = ScaffoldMessenger.of(context);
+            if (v) {
+              final err = await verifyLockAvailable();
+              if (err != null) {
+                messenger.showSnackBar(SnackBar(content: Text(err)));
+                return;
+              }
+            }
+            await s.setLock(v);
+          },
+        ),
+        if (s.lockEnabled)
+          ListTile(
+            leading: const SizedBox(width: 24),
+            title: const Text('اطلب البصمة بعد غياب'),
+            trailing: DropdownButton<int>(
+              value: s.lockMinutes,
+              underline: const SizedBox(),
+              items: const [
+                DropdownMenuItem(value: 1, child: Text('دقيقة')),
+                DropdownMenuItem(value: 5, child: Text('5 دقائق')),
+                DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
+                DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
+                DropdownMenuItem(value: 60, child: Text('ساعة')),
+              ],
+              onChanged: (v) => s.setLockMinutes(v ?? 5),
+            ),
+          ),
+        ListTile(
+          leading: const Icon(Icons.backup_outlined),
+          title: const Text('نسخة احتياطية'),
+          subtitle: const Text('نسخة تلقائية يومية في مجلد «مالي» داخل Documents، ويمكنك حفظ نسخة أو استعادتها'),
+          onTap: () => _backup(context),
+        ),
+        ListTile(
+          leading: const Icon(Icons.table_chart_outlined),
+          title: const Text('استيراد وتصدير Excel'),
+          subtitle: const Text('العمليات، ومنتجات التسوق والمقتنيات (تصدير واستيراد)'),
+          onTap: () => _exportExcel(context),
+        ),
+      ],
+      _ => <Widget>[
+        ListTile(
+          leading: const Icon(Icons.history),
+          title: const Text('سجل التعديلات والحذف'),
+          subtitle: const Text('كل عملية عُدّلت أو حُذفت ومتى'),
+          onTap: () => open(const ChangeLogScreen()),
+        ),
+        ListTile(
+          leading: Badge(isLabelVisible: findings > 0, label: Text('$findings'), child: const Icon(Icons.rule)),
+          title: const Text('فحص سلامة الأرقام'),
+          subtitle: Text(findings == 0 ? 'كل السجلات سليمة' : '$findings ملاحظة تحتاج مراجعة'),
+          onTap: () => open(const IntegrityScreen()),
+        ),
+        ValueListenableBuilder<List<ErrorEntry>>(
+          valueListenable: ErrorLog.entries,
+          builder: (context, list, _) => ListTile(
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('سجل الأخطاء'),
+            subtitle: Text(list.isEmpty ? 'لا أخطاء مسجلة' : '${list.length} خطأ مسجل، انسخه وأرسله عند المشكلة'),
+            onTap: () => open(const ErrorLogScreen()),
+          ),
+        ),
+        ValueListenableBuilder<UpdateInfo?>(
+          valueListenable: Updater.available,
+          builder: (context, u, _) => ListTile(
+            leading: Badge(isLabelVisible: u != null, child: const Icon(Icons.system_update_outlined)),
+            title: const Text('تحديث التطبيق'),
+            subtitle: Text(
+              u == null ? 'النسخة $appVersion · تحقق من وجود نسخة جديدة' : 'نسخة جديدة متاحة، اضغط للتحديث',
+            ),
+            onTap: () => open(const UpdateScreen()),
+          ),
+        ),
+        const AboutListTile(
+          icon: Icon(Icons.info_outline),
+          applicationName: 'مالي',
+          applicationVersion: appVersion,
+          child: Text('عن التطبيق'),
+        ),
+      ],
+    };
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(children: children),
+    );
+  }
+}
+
+/// Reports' export button: the monthly PDF, or transactions to Excel.
+Future<void> showReportExport(BuildContext context) async {
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ListTile(dense: true, title: Text('تصدير')),
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined),
+            title: const Text('تقرير شهري PDF'),
+            onTap: () => Navigator.pop(c, 'pdf'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.table_chart_outlined),
+            title: const Text('عمليات شهر إلى Excel'),
+            onTap: () => Navigator.pop(c, 'month'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.table_chart_outlined),
+            title: const Text('كل العمليات إلى Excel'),
+            onTap: () => Navigator.pop(c, 'all'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  final ex = Exporter(context.read<AppState>());
+  if (choice == 'all') return _run(context, () => ex.shareExcel());
+  final m = await pickMonth(context);
+  if (m == null || !context.mounted) return;
+  await _run(context, () => choice == 'pdf' ? ex.sharePdf(m) : ex.shareExcel(month: m));
 }
 
 Future<void> _run(BuildContext context, Future<void> Function() job) async {

@@ -52,3 +52,4 @@ app.*.map.json
 *.keystore
 key.properties
 test/shots/
+test/mock/

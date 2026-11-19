@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../state/reports.dart';
 import '../util/format.dart';
 import 'space_switcher.dart';
+import 'more_screen.dart';
 import 'widgets.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -49,7 +50,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final biggest = s.biggestExpenses(list);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('التقارير'), actions: const [SpaceSwitcher()]),
+      appBar: AppBar(
+        title: const Text('التقارير'),
+        actions: [
+          IconButton(
+            tooltip: 'تصدير PDF أو Excel',
+            icon: const Icon(Icons.ios_share),
+            onPressed: () => showReportExport(context),
+          ),
+          const SpaceSwitcher(),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
         children: [

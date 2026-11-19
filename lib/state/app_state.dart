@@ -10,6 +10,7 @@ import '../util/error_log.dart';
 import '../util/format.dart';
 import 'freelance.dart';
 import 'insights.dart';
+import 'prefs.dart';
 import 'reports.dart';
 import 'requests.dart';
 
@@ -447,6 +448,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     } catch (e, st) {
       logError('prefs', e, st);
     }
+    await moveTabsOnce();
     amountsHidden = prefs['hide_amounts'] == '1';
     lockMinutes = int.tryParse(await _db.getMeta('lock_minutes') ?? '') ?? 5;
     final mode = await _db.getMeta('simple_mode');

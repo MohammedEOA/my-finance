@@ -14,6 +14,7 @@ import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/prefs.dart';
+import 'package:my_finance/ui/accounts_screen.dart';
 import 'package:my_finance/ui/add_txn_screen.dart';
 import 'package:my_finance/ui/change_log_screen.dart';
 import 'package:my_finance/ui/feedback.dart';
@@ -28,6 +29,7 @@ import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/ui/reports_screen.dart';
 import 'package:my_finance/ui/tools_screens.dart';
 import 'package:my_finance/ui/txns_screen.dart';
+import 'package:my_finance/ui/widgets.dart';
 import 'package:my_finance/util/bank_sms.dart';
 import 'package:my_finance/util/format.dart';
 import 'package:provider/provider.dart';
@@ -155,6 +157,7 @@ void main() {
           ChangeNotifierProvider<SyncService>.value(value: _NoSync(s)),
         ],
         child: MaterialApp(
+          key: UniqueKey(), // a fresh navigator for each page
           debugShowCheckedModeBanner: false,
           scaffoldMessengerKey: messengerKey,
           locale: const Locale('ar'),
@@ -198,7 +201,28 @@ void main() {
   testWidgets('more, appearance, tabs and home layout', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const MoreScreen(), name: 'more');
-    expect(find.text('التقارير'), findsOneWidget);
+    expect(find.text('أدواتي'), findsOneWidget);
+    expect(find.text('التقارير'), findsOneWidget); // not in the bottom bar by default
+    expect(find.text('العمل الحر'), findsNothing); // in the bar
+    await tester.enterText(find.byType(TextField), 'بصمه');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('قفل التطبيق بالبصمة'), findsOneWidget);
+    expect(find.text('في: الأمان والنسخ'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/more_search.png'));
+    await tester.tap(find.text('قفل التطبيق بالبصمة'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SwitchListTile), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/more_security.png'));
+    await show(tester, s, const AccountsScreen(), name: 'accounts');
+    await tester.tap(find.byType(CategoryAvatar).first);
+    await tester.pumpAndSettle();
+    expect(find.text('مطابقة مع كشف البنك'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/account_actions.png'));
+    await show(tester, s, const ReportsScreen(), name: 'reports_bar');
+    await tester.tap(find.byTooltip('تصدير PDF أو Excel'));
+    await tester.pumpAndSettle();
+    expect(find.text('تقرير شهري PDF'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/report_export.png'));
     await show(tester, s, const AppearanceScreen(), name: 'appearance');
     await show(tester, s, const TabsScreen(), name: 'tabs');
     await show(tester, s, const HomeLayoutScreen(), name: 'home_layout');
@@ -272,6 +296,10 @@ void main() {
       await s.selectListSpace('f-1');
       await s.saveShopItem(const ShopItem(id: 'r1', name: 'حليب', needed: true, requestedBy: 'sara', stdQty: 2));
       await s.saveShopItem(const ShopItem(id: 'r2', name: 'خبز', needed: true, requestedBy: 'sara'));
+      for (var i = 0; i < 6; i++) {
+        await s.saveShopItem(ShopItem(id: 'x$i', name: 'صنف $i', needed: true, requestedBy: 'sara'));
+      }
+      await s.saveShopItem(const ShopItem(id: 'mine', name: 'قهوة', needed: true));
       await s.selectListSpace('f-2');
       await s.saveShopItem(const ShopItem(id: 'r3', name: 'أرز', needed: true, requestedBy: 'ahmad'));
       await s.setPeople({'sara': 'سارة', 'ahmad': 'أحمد'});
@@ -281,7 +309,7 @@ void main() {
       await s.setRequestReminder(hour: 18, lateHours: 24);
       await s.logNotif('طلب سارة 2 صنف', 'حليب، خبز', 'shop');
     });
-    expect(s!.allRequests.length, 3);
+    expect(s!.allRequests.length, 9);
     expect(s.isLate(s.allRequests.firstWhere((i) => i.id == 'r1')), isTrue);
     expect(s.isLate(s.allRequests.firstWhere((i) => i.id == 'r2')), isFalse);
     await show(
@@ -293,6 +321,15 @@ void main() {
     expect(find.text('بيتنا'), findsOneWidget);
     expect(find.text('بيت أهلي'), findsOneWidget);
     expect(find.textContaining('1 متأخر'), findsOneWidget);
+    // 5 of each family first, then «رؤية الكل» shows the rest on the same page.
+    expect(find.text('رؤية الكل (8)'), findsOneWidget);
+    expect(find.text('صنف 5'), findsNothing);
+    expect(find.text('9 في القائمة · 8 من العائلة'), findsOneWidget);
+    await tester.tap(find.text('رؤية الكل (8)'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('صنف 5'), findsOneWidget);
+    expect(find.text('عرض أقل'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/requests_all.png'));
     await show(tester, s, const NotifLogScreen(), name: 'notif_log');
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump();

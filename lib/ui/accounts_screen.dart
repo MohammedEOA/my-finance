@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'pickers.dart';
+import 'tools_screens.dart';
 import 'widgets.dart';
 
 class AccountsScreen extends StatelessWidget {
@@ -13,8 +14,20 @@ class AccountsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final active = s.accounts.where((a) => !a.archived).toList();
+    final total = active.fold<int>(0, (t, a) => t + s.balanceOf(a.id));
     return Scaffold(
-      appBar: AppBar(title: const Text('الحسابات')),
+      appBar: AppBar(
+        title: const Text('الحسابات'),
+        actions: [
+          IconButton(
+            tooltip: 'مطابقة كشف البنك',
+            icon: const Icon(Icons.fact_check_outlined),
+            onPressed: () => _reconcile(context, null),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _edit(context, null),
         icon: const Icon(Icons.add),
@@ -23,18 +36,73 @@ class AccountsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
+          Card(
+            margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            color: theme.colorScheme.primaryContainer,
+            child: ListTile(
+              title: const Text('مجموع أرصدتك'),
+              subtitle: Text('${active.length} حساب'),
+              trailing: AmountText(total, style: theme.textTheme.titleLarge),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text(
+              'اضغط على الحساب لتعديله أو مطابقته مع كشف البنك أو تسوية رصيده.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
           for (final a in s.accounts)
             ListTile(
               leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
               title: Text(a.name),
               subtitle: Text(a.archived ? '${accountTypeLabels[a.type]} · مؤرشف' : accountTypeLabels[a.type]!),
               trailing: AmountText(s.balanceOf(a.id)),
-              onTap: () => _edit(context, a),
+              onTap: () => _actions(context, a),
             ),
         ],
       ),
     );
   }
+
+  void _reconcile(BuildContext context, String? id) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReconcileScreen(accountId: id)));
+
+  /// What can be done with one account.
+  void _actions(BuildContext context, Account a) => showModalBottomSheet<void>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
+            title: Text(a.name, style: Theme.of(c).textTheme.titleMedium),
+            trailing: AmountText(context.read<AppState>().balanceOf(a.id)),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.fact_check_outlined),
+            title: const Text('مطابقة مع كشف البنك'),
+            subtitle: const Text('قارن رصيده برصيد البنك واعثر على العملية الناقصة'),
+            onTap: () {
+              Navigator.pop(c);
+              _reconcile(context, a.id);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('تعديل الحساب'),
+            subtitle: const Text('الاسم والنوع واللون والرصيد الافتتاحي وتسوية الرصيد والأرشفة'),
+            onTap: () {
+              Navigator.pop(c);
+              _edit(context, a);
+            },
+          ),
+        ],
+      ),
+    ),
+  );
 
   void _edit(BuildContext context, Account? a) => showModalBottomSheet(
     context: context,

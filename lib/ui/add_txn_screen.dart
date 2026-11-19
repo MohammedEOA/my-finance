@@ -471,35 +471,6 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                 _error = null;
               }),
             ),
-            if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                key: ValueKey('bill-$_billId'),
-                initialValue: _billId ?? '',
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'هل هي فاتورة أو اشتراك؟',
-                  helperText: _billId == null
-                      ? null
-                      : _billSuggested
-                      ? 'اقترحتُها لتشابه المبلغ أو الجهة، غيّرها إن لزم. تُسجَّل سداداً لها لا عمليةً جديدة.'
-                      : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
-                  helperMaxLines: 3,
-                ),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('لا، عملية جديدة')),
-                  for (final r in s.billChoices)
-                    DropdownMenuItem(
-                      value: r.id,
-                      child: Text(_billName(s, r), overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => setState(() {
-                  _billId = v == null || v.isEmpty ? null : v;
-                  _billSuggested = false;
-                }),
-              ),
-            ],
             const SizedBox(height: 16),
             TextField(
               controller: _amount,
@@ -703,6 +674,36 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   'تُسجّل الرسوم كمصروف منفصل في التصنيف نفسه، فتظهر في إحصائياته.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+            ],
+            // After the category and before the date (his order).
+            if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                key: ValueKey('bill-$_billId'),
+                initialValue: _billId ?? '',
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'هل هي فاتورة أو اشتراك؟',
+                  helperText: _billId == null
+                      ? null
+                      : _billSuggested
+                      ? 'اقترحتُها لتشابه المبلغ أو الجهة، غيّرها إن لزم. تُسجَّل سداداً لها لا عمليةً جديدة.'
+                      : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
+                  helperMaxLines: 3,
+                ),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('لا، عملية جديدة')),
+                  for (final r in s.billChoices)
+                    DropdownMenuItem(
+                      value: r.id,
+                      child: Text(_billName(s, r), overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  _billId = v == null || v.isEmpty ? null : v;
+                  _billSuggested = false;
+                }),
+              ),
             ],
             const SizedBox(height: 16),
             ListTile(

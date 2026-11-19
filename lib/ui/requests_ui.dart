@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/purchases.dart';
 import '../state/app_state.dart';
+import '../state/prefs.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
 import 'purchases_screen.dart';
@@ -26,9 +27,18 @@ String sinceLabel(DateTime t, [DateTime? now]) {
   };
 }
 
-/// Home card: every request from the family, in every family space.
-class FamilyRequestsCard extends StatelessWidget {
+/// Home card: every request from the family, in every family space: the
+/// first 5 of each, and «رؤية الكل» shows the rest right here.
+class FamilyRequestsCard extends StatefulWidget {
   const FamilyRequestsCard({super.key});
+
+  @override
+  State<FamilyRequestsCard> createState() => _FamilyRequestsCardState();
+}
+
+class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
+  static const _first = 5;
+  final _open = <String>{}; // spaces shown in full
 
   @override
   Widget build(BuildContext context) {
@@ -38,9 +48,12 @@ class FamilyRequestsCard extends StatelessWidget {
     final theme = Theme.of(context);
     final spaces = s.listSpaces;
     final late = all.where(s.isLate).length;
-    void open(String spaceId) {
+
+    /// «افتح القائمة» goes to the purchases tab, on that space's shopping list.
+    void openList(String spaceId) {
       s.selectListSpace(spaceId);
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PurchasesScreen()));
+      purchasesTab.value = 0;
+      openTab.value = NavTab.purchases;
     }
 
     Widget item(ShopItem i) {
@@ -57,11 +70,38 @@ class FamilyRequestsCard extends StatelessWidget {
           ['طلبه ${s.nameOf(i.requestedBy)}', if (since != null) sinceLabel(since)].join(' · '),
           style: isLate ? TextStyle(color: theme.colorScheme.error) : null,
         ),
-        onTap: () => open(i.spaceId),
+        onTap: () => openList(i.spaceId),
       );
     }
 
+    List<Widget> group(String id, String? name, List<ShopItem> mine) {
+      final full = _open.contains(id);
+      final onList = s.allShopItems.where((i) => i.spaceId == id && i.needed && !isBrandLine(i.id)).length;
+      return [
+        if (name != null)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.groups_outlined),
+            title: Text(name, style: theme.textTheme.titleSmall),
+            subtitle: Text('$onList في القائمة · ${mine.length} من العائلة'),
+            trailing: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text('افتح القائمة'), Icon(Icons.chevron_left)],
+            ),
+            onTap: () => openList(id),
+          ),
+        for (final i in full ? mine : mine.take(_first)) item(i),
+        if (mine.length > _first)
+          TextButton.icon(
+            onPressed: () => setState(() => full ? _open.remove(id) : _open.add(id)),
+            icon: Icon(full ? Icons.expand_less : Icons.expand_more),
+            label: Text(full ? 'عرض أقل' : 'رؤية الكل (${mine.length})'),
+          ),
+      ];
+    }
+
     final hour = s.requestRemindHour;
+    final orphans = all.where((i) => !spaces.any((sp) => sp.id == i.spaceId)).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -80,28 +120,13 @@ class FamilyRequestsCard extends StatelessWidget {
         ),
         Card(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final sp in spaces)
-                if (all.where((i) => i.spaceId == sp.id).toList() case final mine when mine.isNotEmpty) ...[
-                  if (spaces.length > 1)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.groups_outlined),
-                      title: Text(sp.name, style: theme.textTheme.titleSmall),
-                      subtitle: Text(
-                        '${mine.length} من العائلة · '
-                        '${s.allShopItems.where((i) => i.spaceId == sp.id && i.needed).length} في القائمة كلها',
-                      ),
-                      trailing: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [Text('افتح القائمة'), Icon(Icons.chevron_left)],
-                      ),
-                      onTap: () => open(sp.id),
-                    ),
-                  for (final i in mine) item(i),
-                ],
+                if (all.where((i) => i.spaceId == sp.id).toList() case final mine when mine.isNotEmpty)
+                  ...group(sp.id, sp.name, mine),
               // Requests in a space that is no longer listed (rare).
-              for (final i in all.where((i) => !spaces.any((sp) => sp.id == i.spaceId))) item(i),
+              if (orphans.isNotEmpty) ...group('', null, orphans),
               const Divider(height: 1),
               ListTile(
                 dense: true,

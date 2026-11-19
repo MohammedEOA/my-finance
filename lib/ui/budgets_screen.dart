@@ -34,7 +34,7 @@ class BudgetsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (s.budgets.isEmpty)
-            const EmptyHint(icon: Icons.savings_outlined, text: 'لا توجد ميزانيات بعد')
+            const EmptyHint(icon: Icons.pie_chart_outline, text: 'لا توجد ميزانيات بعد')
           else ...[
             Card(
               color: theme.colorScheme.secondaryContainer,

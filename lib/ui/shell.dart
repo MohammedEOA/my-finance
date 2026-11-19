@@ -47,6 +47,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
     Reminders.tapped.addListener(_fromNotification);
+    openTab.addListener(_openTab);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fromNotification();
       _checkUpdate();
@@ -90,6 +91,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         'update',
       ),
     );
+  }
+
+  void _openTab() {
+    final t = openTab.value;
+    if (t == null || !mounted) return;
+    openTab.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _go(t);
   }
 
   /// A tapped notification opens the tab it is about.
@@ -162,6 +171,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void dispose() {
     _widgetClicks?.cancel();
     Reminders.tapped.removeListener(_fromNotification);
+    openTab.removeListener(_openTab);
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

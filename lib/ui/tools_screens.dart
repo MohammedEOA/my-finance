@@ -348,14 +348,15 @@ class _ZakatScreenState extends State<ZakatScreen> {
 
 /// Compares one account with the bank's statement and helps find what differs.
 class ReconcileScreen extends StatefulWidget {
-  const ReconcileScreen({super.key});
+  final String? accountId;
+  const ReconcileScreen({super.key, this.accountId});
 
   @override
   State<ReconcileScreen> createState() => _ReconcileScreenState();
 }
 
 class _ReconcileScreenState extends State<ReconcileScreen> {
-  String? _accountId;
+  late String? _accountId = widget.accountId;
   DateTime _date = DateTime.now();
   final _actual = TextEditingController();
   final _checked = <String>{};

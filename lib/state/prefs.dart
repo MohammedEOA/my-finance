@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show ThemeMode, ValueNotifier;
 
 import '../util/format.dart';
 import 'app_state.dart';
 
 /// A screen that can sit in the bottom bar.
+/// Asks the main screen to show a tab (its own tab when in the bar, otherwise as a page).
+final openTab = ValueNotifier<NavTab?>(null);
+
 enum NavTab {
   txns('العمليات'),
   debts('الديون'),
@@ -60,9 +63,27 @@ extension Prefs on AppState {
   /// The screens between «الرئيسية» and «المزيد» in the bottom bar.
   List<NavTab> get navTabs {
     final raw = prefs['tabs'];
-    if (raw == null) return const [NavTab.txns, NavTab.debts, NavTab.purchases, NavTab.freelance];
+    if (raw == null) return const [NavTab.txns, NavTab.purchases, NavTab.freelance, NavTab.debts];
     final out = <NavTab>[for (final k in raw.split(',')) ?NavTab.values.where((t) => t.name == k).firstOrNull];
     return out.isEmpty ? const [NavTab.txns] : out;
+  }
+
+  /// Once (asked on 2026-11-19): debts take the place of freelance, freelance
+  /// the place of purchases, and purchases go to the middle (debts' old place).
+  Future<void> moveTabsOnce() async {
+    if (prefs['tabs_v2'] == '1') return;
+    final raw = prefs['tabs'];
+    if (raw != null) {
+      final list = navTabs.toList();
+      final d = list.indexOf(NavTab.debts), p = list.indexOf(NavTab.purchases), f = list.indexOf(NavTab.freelance);
+      if (d >= 0 && p >= 0 && f >= 0) {
+        list[d] = NavTab.purchases;
+        list[p] = NavTab.freelance;
+        list[f] = NavTab.debts;
+        await setNavTabs(list);
+      }
+    }
+    await setPref('tabs_v2', '1');
   }
 
   Future<void> setNavTabs(List<NavTab> tabs) => setPref('tabs', tabs.map((t) => t.name).join(','));
