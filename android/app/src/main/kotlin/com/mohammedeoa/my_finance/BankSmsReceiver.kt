@@ -57,7 +57,7 @@ class BankSmsReceiver : BroadcastReceiver() {
             .any { t.contains(it) }
         // A real bank transaction names the card or account it touched; a shop's or
         // an instalment app's notice (Amazon, Tabby …) does not.
-        val account = Regex("((من|الى|إلى|from|to)\\s*[:：]\\s*[0-9٠-٩]{4}|\\*+\\s*[0-9٠-٩]{3,4}|[0-9٠-٩]{4}\\s*\\*|بطاقة|بطاقه|حساب|مدى|مدي|فيزا|ماستر|محفظة|محفظه|card|wallet|account|acct|a/c|iban|mada|visa|mastercard|apple pay)")
+        val account = Regex("((من|الى|إلى|from|to)\\s*[:：]\\s*[0-9٠-٩]{3,4}|\\*+\\s*[0-9٠-٩]{3,4}|[0-9٠-٩]{4}\\s*\\*|بطاقة|بطاقه|حساب|مدى|مدي|فيزا|ماستر|محفظة|محفظه|card|wallet|account|acct|a/c|iban|mada|visa|mastercard|apple pay)")
             .containsMatchIn(t)
         return money && account && !code && !notice
     }

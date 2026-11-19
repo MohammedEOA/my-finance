@@ -121,4 +121,19 @@ void main() {
     expect(parseBankSms('شحن محفظة STC Pay\nبطاقة:4321;مدى\nمبلغ:SAR 100')!.kind, TxnKind.expense);
     expect(parseBankSms('سيتم خصم القسط 450 SAR من حسابك *5566 بتاريخ 20/11'), isNull);
   });
+
+  test('incoming internal transfer with a 3-digit account', () {
+    final m = parseBankSms(
+      'حوالة داخلية واردة\nبـ: 150 رس\nمن:محمد\nمن:848\nفي:19/11/26 21:23',
+      now: DateTime(2026, 11, 19, 22),
+    )!;
+    expect(m.amount, 15000);
+    expect(m.kind, TxnKind.income);
+    expect(m.last4, '848');
+    expect(m.date, DateTime(2026, 11, 19, 21, 23));
+  });
+
+  test('a sum after «من» is not an account', () {
+    expect(parseBankSms('خصم 20% على مشترياتك بأكثر من 500 ريال'), isNull);
+  });
 }

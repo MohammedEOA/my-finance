@@ -196,10 +196,14 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
 
   // Card or account numbers: the first is mine; after «إلى/to» is the other side.
   const masked = r'[*xX•.\s]{0,10}(\d{4})(?!\d)';
-  final mine = RegExp(
-    '(?:بطاقة|البطاقة|مدى|حساب|الحساب|من|card|account|acct|a/c|from)\\s*[:：]?\\s*(?:رقم\\s*)?$masked',
-    caseSensitive: false,
-  ).firstMatch(text);
+  final mine =
+      RegExp(
+        '(?:بطاقة|البطاقة|مدى|حساب|الحساب|من|card|account|acct|a/c|from)\\s*[:：]?\\s*(?:رقم\\s*)?$masked',
+        caseSensitive: false,
+      ).firstMatch(text) ??
+      // Some banks show only 3 digits of the account («من:848»); only after a colon,
+      // so «أكثر من 500 ريال» is not taken for an account.
+      RegExp(r'(?:من|حساب|بطاقة|from|account|card)\s*[:：]\s*(\d{3})(?!\d)', caseSensitive: false).firstMatch(text);
   final other = RegExp(
     '(?:الى|إلى|الي|لحساب|المستفيد|to)\\s*[:：]?\\s*(?:حساب\\s*)?(?:رقم\\s*)?$masked',
     caseSensitive: false,
