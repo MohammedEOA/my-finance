@@ -54,7 +54,7 @@ extension FamilyRequests on AppState {
     }
     if (fresh.isEmpty) return;
     for (final (i, c) in fresh) {
-      onAlert?.call(
+      await familyAlert(
         'اعتذار من ${nameOf(c.by)}: لم يُشترَ «${i.name}»',
         c.reason.isEmpty ? 'أُزيل من القائمة.' : c.reason,
         'shop:${i.spaceId}',

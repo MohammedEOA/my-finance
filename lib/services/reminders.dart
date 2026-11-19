@@ -41,9 +41,17 @@ class Reminders {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) tapped.value = launch!.notificationResponse?.payload;
     } catch (_) {}
-    await _plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+    // The channel the server's instant notices arrive on (family requests, apologies).
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'family',
+        'طلبات العائلة',
+        description: 'طلبات المشتريات من العائلة والاعتذار عنها',
+        importance: Importance.high,
+      ),
+    );
     _ready = true;
   }
 

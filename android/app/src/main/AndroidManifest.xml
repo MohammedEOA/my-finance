@@ -14,6 +14,9 @@
         android:dataExtractionRules="@xml/data_extraction_rules">
         <!-- Older renderer: avoids the half-blank screen seen on some phones. -->
         <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
+        <!-- Instant family notices (Firebase push): their channel and icon. -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="family" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/ic_launcher" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -6,6 +6,7 @@ import '../data/db.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'push.dart';
 import 'receipts.dart';
 
 /// Sign-in plus two-way sync with Supabase.
@@ -193,6 +194,7 @@ class SyncService extends ChangeNotifier {
     await _db.setMeta('personal_space', personalId);
     await _db.setMeta('current_space', personalId);
     await sync();
+    await Push.register(state);
   }
 
   Future<String?> changePassword(String password) async {
@@ -213,6 +215,7 @@ class SyncService extends ChangeNotifier {
     if (await _db.dirtyCount() > 0) {
       return 'توجد تغييرات لم تُرفع بعد. اتصل بالإنترنت وحاول مرة أخرى.';
     }
+    await Push.unregister(state);
     await _c.auth.signOut();
     await _db.resetAll();
     lastSync = null;

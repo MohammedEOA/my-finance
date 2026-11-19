@@ -548,6 +548,27 @@ void main() {
     expect(s.shopItem('a')!.requestedBy, 'sara');
   });
 
+  test('with instant notices on, the app logs family notices without showing them twice', () async {
+    final alerts = <String>[];
+    s.onAlert = (title, body, [payload]) => alerts.add(title);
+    s.whoAmI = () => 'mohamed';
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'خبز', needed: true, requestedBy: 'sara'));
+    await s.cancelWithApology(s.shopItem('a')!, 'نفد من المتجر');
+    s.whoAmI = () => 'sara';
+    s.pushActive = true;
+    await s.notifyCancels();
+    expect(alerts, isEmpty);
+    final log = (await s.notifHistory()).past;
+    expect(log.first.title, contains('لم يُشترَ «خبز»'));
+    // Without push (not set up, or the server refused the phone): shown as before.
+    s.pushActive = false;
+    await s.saveShopItem(s.shopItem('a')!.copyWith(needed: true, requestedBy: 'mohamed'));
+    await s.cancelWithApology(s.shopItem('a')!, '');
+    s.whoAmI = () => 'mohamed';
+    await s.notifyCancels();
+    expect(alerts, hasLength(1));
+  });
+
   test('subsections belong to their section and keep their order', () async {
     await s.saveShopItem(const ShopItem(id: '1', name: 'حليب', section: 'طعام', subsection: 'ألبان'));
     await s.saveShopItem(const ShopItem(id: '2', name: 'تفاح', section: 'طعام', subsection: 'فواكه'));

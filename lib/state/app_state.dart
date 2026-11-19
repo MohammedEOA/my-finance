@@ -627,7 +627,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       final items = fresh;
       final who = {for (final i in items) nameOf(i.requestedBy)}.join('، ');
       final names = [for (final i in items) i.name];
-      onAlert?.call(
+      await familyAlert(
         'طلب $who ${names.length} صنف',
         names.take(6).join('، ') + (names.length > 6 ? ' و${names.length - 6} غيرها' : ''),
         // A tap opens the list of the space the request is in.
@@ -662,6 +662,19 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Shows a notification (set in main); used for budget warnings.
   void Function(String title, String body, [String? payload])? onAlert;
+
+  /// The server already pushed family notices to this phone (see Push): the
+  /// app only records them in its log instead of showing them a second time.
+  bool pushActive = false;
+
+  /// A family notice (request, apology): shown, unless the server pushed it.
+  Future<void> familyAlert(String title, String body, String payload) async {
+    if (pushActive) {
+      await logNotif(title, body, payload);
+    } else {
+      onAlert?.call(title, body, payload);
+    }
+  }
 
   // ---------------- budgets ----------------
 

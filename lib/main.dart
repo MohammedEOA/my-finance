@@ -12,6 +12,7 @@ import 'config.dart';
 
 import 'data/db.dart';
 import 'services/auto_backup.dart';
+import 'services/push.dart';
 import 'services/reminders.dart';
 import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
@@ -78,6 +79,7 @@ Future<void> main() async {
     await sync.init();
     state.onLocalEdit = sync.sync;
     unawaited(sync.sync());
+    unawaited(Push.init(state, reminders));
   }
 
   runApp(
