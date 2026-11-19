@@ -337,6 +337,34 @@ void main() {
     expect(find.text('طلب سارة 2 صنف'), findsOneWidget);
   });
 
+  testWidgets('freelance form asks before leaving with something typed', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await show(
+      tester,
+      s!,
+      Builder(
+        builder: (c) => Scaffold(
+          body: TextButton(
+            onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const FreelanceForm())),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    // Nothing typed: back leaves at once.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '500');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
   testWidgets('lists with the Arabic typeface', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const TxnsScreen(), name: 'txns');
