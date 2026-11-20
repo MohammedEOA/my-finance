@@ -80,18 +80,17 @@ void main() {
         TripSpec(sid: 'b', name: 'فلانة', amount: 7000, paidNow: false),
       ]
       ..dests = [Dest(id: 'x', amount: 35000, fee: 10000)];
-    expect(
-      groupMessage(t, previous: 90000),
-      'كاش 350\nفلان 50\nفلانة 70\nمندوب 100\nتمام 130\nالجلسة 200\nالاجمالي 900+200=1100',
-    );
-    expect(groupMessage(t, previous: 0).split('\n').last, 'الاجمالي 200', reason: 'first trip of the week');
+    expect(groupMessage(t), 'كاش 350\nفلان 50\nفلانة 70\nمندوب 100\nتمام 130');
+    expect(weekMessage(t, previous: 90000), '900\n+200\n= 1100');
+    expect(weekMessage(t, previous: 0), 'الأسبوع الجديد = 200', reason: 'first trip of the week');
   });
 
   test('group message with a transfer: no تمام, the session is below zero', () {
     final t = Trip(id: 't', no: 4, createdAt: DateTime(2026, 11, 20, 18))
       ..specs = [TripSpec(sid: 'a', name: 'فلان', amount: 5000)]
       ..dests = [Dest(id: 'x', amount: 35000, prepaid: true, fee: 10000)];
-    expect(groupMessage(t, previous: 90000), 'تحويل 350\nفلان 50\nمندوب 100\nالجلسة -150\nالاجمالي 900-150=750');
+    expect(groupMessage(t), 'تحويل 350\nفلان 50\nمندوب 100');
+    expect(weekMessage(t, previous: 90000), '900\n-150\n= 750');
   });
 
   test('مندوب: district price, each hour after the first, each specialist after the first', () {

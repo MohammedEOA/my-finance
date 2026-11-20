@@ -417,7 +417,11 @@ class MishwarStore extends ChangeNotifier {
         (p.nationality.isNotEmpty && sameNationality(x.nationality, p.nationality) ? 0 : 2) +
         (p.male != null && x.male != p.male ? 1 : 0);
     double far(Specialist x) => x.loc == null || p.loc == null ? 1e6 : distanceKm(x.loc!, p.loc!);
-    return List.of(specialists)..sort((a, b) {
+    // Only those paid on the spot are asked; the centre's own (paid later) aren't suggested.
+    return [
+      for (final x in specialists)
+        if (!x.later || p.specIds.contains(x.id)) x,
+    ]..sort((a, b) {
       final c = score(a).compareTo(score(b));
       return c != 0 ? c : far(a).compareTo(far(b));
     });
@@ -587,7 +591,8 @@ class MishwarStore extends ChangeNotifier {
     t.doneAt = DateTime.now();
     t.fin = fin;
     t.accountId = accountId;
-    t.groupMsg = groupMessage(t, previous: weekBefore(t, weekOf));
+    t.groupMsg = groupMessage(t);
+    t.weekMsg = weekMessage(t, previous: weekBefore(t, weekOf));
     lastDoneId = t.id;
     await save(now: true);
   }
@@ -597,6 +602,7 @@ class MishwarStore extends ChangeNotifier {
     t.done = false;
     t.fin = '';
     t.groupMsg = '';
+    t.weekMsg = '';
     if (lastDoneId == t.id) lastDoneId = null;
     await save(now: true);
   }

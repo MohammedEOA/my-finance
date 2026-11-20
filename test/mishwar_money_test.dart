@@ -96,7 +96,7 @@ void main() {
     final key = await s.recordTrip(tr, cash);
     await m.finish(tr, weekOf: TripMoney.weekOfMoment, fin: key, accountId: cash);
     expect(m.active, isNull);
-    expect(tr.groupMsg, contains('الجلسة'));
+    expect(tr.weekMsg, contains('='));
     final again = MishwarStore(m.db);
     await again.load();
     expect(again.trips.single.fin, key);

@@ -32,29 +32,31 @@ String customerMessage(String template, Dest d, String districtName) {
       .replaceAll('{المبلغ}', tripMoney(d.amount, withCurrency: false));
 }
 
-/// The short message for the WhatsApp group when the trip ends, e.g.
-/// كاش 350 / فلان 50 / فلانة 70 / مندوب 100 / تمام 130 / الجلسة 200 /
-/// الاجمالي 900+200=1100. [previous] is this week's sessions before it.
-String groupMessage(Trip t, {required int previous}) {
-  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
+/// The first group message when the trip ends, e.g.
+/// كاش 300 / سارة 150 / مندوب 30 / تمام 120 (one item per line).
+/// With a transfer: تحويل instead of كاش and no تمام.
+String groupMessage(Trip t) {
   final l = <String>[];
-  if (t.collected > 0 || t.transferred == 0) l.add('كاش ${n(t.collected)}');
-  if (t.transferred > 0) l.add('تحويل ${n(t.transferred)}');
+  if (t.collected > 0 || t.transferred == 0) l.add('كاش ${_n(t.collected)}');
+  if (t.transferred > 0) l.add('تحويل ${_n(t.transferred)}');
   for (final s in t.specs) {
-    l.add('${s.name} ${n(s.amount)}');
+    l.add('${s.name} ${_n(s.amount)}');
   }
-  l.add('مندوب ${n(t.fees)}');
-  if (t.transferred == 0) l.add('تمام ${n(t.tamam)}');
-  final session = t.remaining;
-  l.add('الجلسة ${n(session)}');
-  final total = previous + session;
-  if (previous == 0) {
-    l.add('الاجمالي ${n(total)}');
-  } else {
-    l.add('الاجمالي ${n(previous)}${session < 0 ? '-' : '+'}${n(session.abs())}=${n(total)}');
-  }
+  l.add('مندوب ${_n(t.fees)}');
+  if (t.transferred == 0) l.add('تمام ${_n(t.tamam)}');
   return l.join('\n');
 }
+
+/// The second group message: this week's sessions before it, this one, and
+/// the total, numbers only (900 / +120 / = 1020); the week's first trip:
+/// «الأسبوع الجديد = 120».
+String weekMessage(Trip t, {required int previous}) {
+  final session = t.remaining;
+  if (previous == 0) return 'الأسبوع الجديد = ${_n(session)}';
+  return '${_n(previous)}\n${session < 0 ? '-' : '+'}${_n(session.abs())}\n= ${_n(previous + session)}';
+}
+
+String _n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
 
 /// A wa.me link; with no phone WhatsApp asks which chat (groups included).
 String whatsappUrl(String phone, String text) => 'https://wa.me/$phone?text=${Uri.encodeComponent(text)}';

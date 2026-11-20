@@ -5,11 +5,10 @@ import '../../state/app_state.dart';
 import '../../ui/freelance_screen.dart' show forName;
 import '../../state/freelance.dart';
 import '../../util/format.dart';
-import '../device.dart';
 import '../finance.dart';
-import '../messages.dart';
 import '../store.dart';
 import '../text.dart';
+import 'trip_screen.dart' show GroupMessageBox;
 import 'widgets.dart';
 
 /// Finished trips with their group messages; reopen or delete one.
@@ -58,20 +57,16 @@ class TripHistoryScreen extends StatelessWidget {
                 trailing: Text(formatMoney(t.remaining), style: const TextStyle(fontWeight: FontWeight.w700)),
                 childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 children: [
-                  SelectableText(t.groupMsg),
+                  GroupMessageBox(label: 'الرسالة الأولى', text: t.groupMsg),
+                  if (t.weekMsg.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: t.weekMsg),
+                  ],
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      WhatsAppButton(label: 'إرسال', onPressed: () => openLink(whatsappUrl('', t.groupMsg))),
-                      OutlinedButton(
-                        onPressed: () async {
-                          await copyText(t.groupMsg);
-                          if (context.mounted) toast(context, 'تم النسخ');
-                        },
-                        child: const Text('نسخ'),
-                      ),
                       if (s.active == null)
                         OutlinedButton(
                           onPressed: () async {

@@ -346,6 +346,9 @@ class Trip {
   List<TripSpec> specs;
   List<Dest> dests;
   String groupMsg;
+
+  /// The second group message: the week's running total.
+  String weekMsg;
   TripRates rates;
 
   /// Where I set off from (my location when the route or pickups were worked out).
@@ -373,6 +376,7 @@ class Trip {
     List<TripSpec>? specs,
     List<Dest>? dests,
     this.groupMsg = '',
+    this.weekMsg = '',
     this.rates = const TripRates(),
     this.startLoc,
     this.kmSpecs = 0,
@@ -432,6 +436,7 @@ class Trip {
     'specs': specs.map((e) => e.toJson()).toList(),
     'dests': dests.map((e) => e.toJson()).toList(),
     'groupMsg': groupMsg,
+    'weekMsg': weekMsg,
     'rates': rates.toJson(),
     'startLoc': startLoc?.toJson(),
     'kmSpecs': kmSpecs,
@@ -452,6 +457,7 @@ class Trip {
     specs: [for (final s in (j['specs'] as List? ?? const [])) TripSpec.fromJson(Map<String, dynamic>.from(s as Map))],
     dests: [for (final d in (j['dests'] as List? ?? const [])) Dest.fromJson(Map<String, dynamic>.from(d as Map))],
     groupMsg: (j['groupMsg'] ?? '') as String,
+    weekMsg: (j['weekMsg'] ?? '') as String,
     rates: TripRates.fromJson(j['rates']),
     startLoc: LatLng.fromJson(j['startLoc']),
     kmSpecs: (j['kmSpecs'] as num?)?.toDouble() ?? 0,

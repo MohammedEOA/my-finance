@@ -165,10 +165,9 @@ void main() {
     await settle(tester);
     expect(t.done, isTrue);
     expect(find.text('رسالة المجموعة — مشوار 1'), findsOneWidget);
-    expect(
-      t.groupMsg,
-      'كاش 500\n${t.specs.map((x) => '${x.name} ${x.amount ~/ 100}').join('\n')}\nمندوب 30\nتمام 70\nالجلسة 170\nالاجمالي 170',
-    );
+    expect(t.groupMsg, 'كاش 500\n${t.specs.map((x) => '${x.name} ${x.amount ~/ 100}').join('\n')}\nمندوب 30\nتمام 70');
+    expect(t.weekMsg, 'الأسبوع الجديد = 170');
+    expect(find.text('الرسالة الثانية (الأسبوع)'), findsOneWidget);
     expect(s.freelanceOwed, 17000);
     final r = s.freelanceReceipts.single;
     expect((r.mine, r.firstPart, r.secondPart), (3000, 17000, 30000));
@@ -326,6 +325,7 @@ void main() {
   testWidgets('district categories, nationality, and the check after reading with no specialist named', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;
     m.specialists.add(Specialist(id: 'f', name: 'ماريا', nationality: 'فلبينية', fee: 14000));
+    m.specialists[1].later = true;
     await show(tester, s, m, const TripListsScreen());
     // Prices by how far the district is.
     await tester.enterText(find.widgetWithText(TextField, 'حي قريبة'), '30');
@@ -366,6 +366,7 @@ void main() {
     final sara = find.text('سارة');
     expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(sara).dy), reason: 'the asked nationality first');
     expect(find.text('متاح؟'), findsWidgets);
+    expect(find.text('نورة'), findsNothing, reason: 'paid later (the centre\'s own): not suggested');
     await shot(tester, 'trip-review');
     await tester.ensureVisible(first);
     await tester.pump();

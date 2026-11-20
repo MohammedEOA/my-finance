@@ -993,43 +993,68 @@ class GroupMessageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = trip.groupMsg;
     return Section(
       title: 'رسالة المجموعة — مشوار ${trip.no}',
       trailing: onHide == null ? null : TextButton(onPressed: onHide, child: const Text('إخفاء')),
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: SelectableText(m),
+        GroupMessageBox(label: 'الرسالة الأولى', text: trip.groupMsg),
+        if (trip.weekMsg.isNotEmpty) GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: trip.weekMsg),
+        Text(
+          'كل رسالة تُنسخ أو تُرسل وحدها. زر الإرسال يفتح واتساب لتختار المجموعة.',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
-        Row(
-          children: [
-            Expanded(
-              child: WhatsAppButton(label: 'إرسال للمجموعة', onPressed: () => openLink(whatsappUrl('', m))),
-            ),
-            const SizedBox(width: 8),
-            IconButton.outlined(
-              tooltip: 'مشاركة',
-              onPressed: () => shareText(m),
-              icon: const Icon(Icons.share_outlined),
-            ),
-            const SizedBox(width: 4),
-            IconButton.outlined(
-              tooltip: 'نسخ',
-              onPressed: () async {
-                await copyText(m);
-                if (context.mounted) toast(context, 'تم النسخ');
-              },
-              icon: const Icon(Icons.copy),
-            ),
-          ],
-        ),
-        const Text('زر الإرسال يفتح واتساب لتختار المجموعة.'),
       ],
+    );
+  }
+}
+
+/// One group message with its own copy and send buttons.
+class GroupMessageBox extends StatelessWidget {
+  final String label;
+  final String text;
+  const GroupMessageBox({super.key, required this.label, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                Text(label, style: theme.textTheme.labelSmall),
+                SelectableText(text, style: const TextStyle(fontSize: 16)),
+              ],
+            ),
+          ),
+          Column(
+            children: [
+              IconButton.filledTonal(
+                tooltip: 'نسخ $label',
+                onPressed: () async {
+                  await copyText(text);
+                  if (context.mounted) toast(context, 'نُسخت $label');
+                },
+                icon: const Icon(Icons.copy),
+              ),
+              IconButton(
+                tooltip: 'إرسال $label',
+                onPressed: () => openLink(whatsappUrl('', text)),
+                icon: const Icon(Icons.send_outlined),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1344,10 +1369,10 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
               else ...[
                 if (p.loc != null) Text('الأقرب للعميل أولاً.', style: theme.textTheme.bodySmall),
                 for (final x in _all ? s.suggested(p) : s.suggested(p).take(6)) _specRow(s, p, x),
-                if (!_all && s.specialists.length > 6)
+                if (!_all && s.suggested(p).length > 6)
                   TextButton(
                     onPressed: () => setState(() => _all = true),
-                    child: Text('عرض الكل (${s.specialists.length})'),
+                    child: Text('عرض الكل (${s.suggested(p).length})'),
                   ),
               ],
               const SizedBox(height: 4),
