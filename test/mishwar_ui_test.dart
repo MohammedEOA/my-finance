@@ -12,6 +12,7 @@ import 'package:my_finance/main.dart' show appTheme;
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart' show districtAt;
+import 'package:my_finance/mishwar/smart.dart' show SmartEngine;
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/ui/lists_screen.dart';
@@ -678,4 +679,45 @@ void main() {
     expect(find.byType(DateRangePickerDialog), findsOneWidget);
     await shot(tester, 'trip-report-range');
   });
+
+  testWidgets('the model on the phone: its settings, and an order the rules could not fully read', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    await show(tester, s, m, const TripListsScreen());
+    final card = find.text('القراءة الذكية (بدون إنترنت)');
+    await tester.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
+    await settle(tester);
+    expect(find.text('غير مفعّلة'), findsOneWidget);
+    expect(find.text('حمّل (0.6 غيغا)'), findsOneWidget);
+    expect(find.text('حمّل (2.4 غيغا)'), findsOneWidget);
+    await tester.ensureVisible(find.text('حمّل (2.4 غيغا)'));
+    await tester.pump();
+    await shot(tester, 'trip-smart');
+
+    m.smartModel = 'fast';
+    MishwarStore.smartEngine = _FakeEngine(
+      '{"amount": 350, "service": "مساج", "hours": 1, "time": "21:00", "district": "الملقا", '
+      '"address": "", "specialists": [], "gender": "", "nationality": "", "prepaid": false}',
+    );
+    addTearDown(() => MishwarStore.smartEngine = null);
+    await show(tester, s, m, const TripScreen());
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0551234567\nمساج\nالفلوس ثلاث مية وخمسين\nبعد صلاة العشاء\nسارة\nحي الملقا',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('هذا ما فهمته من الرسالة'), findsOneWidget);
+    expect(find.text('9:00 مساءً'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'المبلغ (ريال)'), findsWidgets);
+    expect(find.textContaining('فهم النموذج'), findsOneWidget);
+    await shot(tester, 'trip-smart-read');
+  });
+}
+
+class _FakeEngine implements SmartEngine {
+  final String reply;
+  _FakeEngine(this.reply);
+  @override
+  Future<String?> ask(String system, String prompt) async => reply;
 }

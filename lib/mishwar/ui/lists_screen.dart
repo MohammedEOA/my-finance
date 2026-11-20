@@ -8,9 +8,11 @@ import '../messages.dart';
 import '../english.dart';
 import '../models.dart';
 import '../parser.dart' show norm;
+import '../smart.dart';
 import '../store.dart';
 import '../text.dart';
 import '../../ui/search_box.dart';
+import '../../util/error_log.dart';
 import 'widgets.dart';
 
 void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
@@ -52,6 +54,7 @@ class TripListsScreen extends StatelessWidget {
           ),
           _RatesCard(rates: s.rates),
           const MapsKeyCard(),
+          const SmartCard(),
           Section(
             title: 'تنبيه «تحرّك الآن»',
             children: [
@@ -913,6 +916,142 @@ class MapsKeyCard extends StatelessWidget {
               : 'يُحسب الوقت من قوقل مع الزحام الآن. وإن تعذّر ذلك يُحسب من الخدمة المجانية.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+      ],
+    );
+  }
+}
+
+/// The order-reading model: download once (on Wi-Fi), then it reads with no internet.
+class SmartCard extends StatefulWidget {
+  const SmartCard({super.key});
+
+  @override
+  State<SmartCard> createState() => _SmartCardState();
+}
+
+class _SmartCardState extends State<SmartCard> {
+  /// Downloads in progress (model id → percent), kept if the page is left.
+  static final _progress = <String, int>{};
+  static final _installed = <String, bool>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    for (final m in smartModels) {
+      try {
+        _installed[m.id] = await GemmaEngine.installed(m);
+      } catch (_) {
+        _installed[m.id] = false;
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _download(MishwarStore s, SmartModel m) async {
+    setState(() => _progress[m.id] = 0);
+    try {
+      await GemmaEngine.install(m, (p) {
+        _progress[m.id] = p;
+        if (mounted) setState(() {});
+      });
+      _installed[m.id] = true;
+      s.setSmartModel(m.id);
+      if (mounted) toast(context, 'تم تحميل النموذج «${m.label}». سيُستخدم في قراءة الطلبات.');
+    } catch (e, st) {
+      logError('smart.install', e, st);
+      if (mounted) toast(context, 'تعذّر التحميل. تأكد من الإنترنت وحاول مرة أخرى.');
+    }
+    _progress.remove(m.id);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _remove(MishwarStore s, SmartModel m) async {
+    try {
+      await GemmaEngine.remove(m);
+    } catch (e, st) {
+      logError('smart.remove', e, st);
+    }
+    _installed[m.id] = false;
+    if (s.smartModel == m.id) s.setSmartModel('');
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final theme = Theme.of(context);
+    final on = smartModelById(s.smartModel);
+    return Section(
+      title: 'القراءة الذكية (بدون إنترنت)',
+      trailing: Pill(
+        on == null ? 'غير مفعّلة' : 'مفعّلة: ${on.label}',
+        on == null ? const Color(0xFF9A5F06) : const Color(0xFF0B7A5F),
+      ),
+      children: [
+        Text(
+          'نموذج يُحمَّل مرة واحدة داخل التطبيق، ثم يفهم رسائل الطلب بدون إنترنت ويكمّل ما فات القراءة العادية. '
+          'حمّله على الواي فاي.',
+          style: theme.textTheme.bodySmall,
+        ),
+        for (final m in smartModels)
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              border: Border.all(color: s.smartModel == m.id ? theme.colorScheme.primary : theme.dividerColor),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(m.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 8),
+                    Text(m.size, style: theme.textTheme.bodySmall),
+                    const Spacer(),
+                    if (_installed[m.id] == true && s.smartModel == m.id)
+                      const Pill('يُستخدم', Color(0xFF0B7A5F))
+                    else if (_installed[m.id] == true)
+                      const Pill('محمّل', Color(0xFF5B6B7A)),
+                  ],
+                ),
+                Text(
+                  m.id == 'fast' ? 'أسرع وأصغر، وفهمه للعربي مقبول.' : 'أفضل فهماً للعربي، وأكبر حجماً.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 6),
+                if (_progress.containsKey(m.id)) ...[
+                  LinearProgressIndicator(value: _progress[m.id]! / 100),
+                  const SizedBox(height: 4),
+                  Text('جاري التحميل ${_progress[m.id]}٪', style: theme.textTheme.bodySmall),
+                ] else if (_installed[m.id] == true)
+                  Row(
+                    children: [
+                      if (s.smartModel != m.id)
+                        FilledButton(onPressed: () => s.setSmartModel(m.id), child: const Text('استخدمه')),
+                      if (s.smartModel == m.id)
+                        OutlinedButton(onPressed: () => s.setSmartModel(''), child: const Text('أوقفه')),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () => _remove(s, m),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('احذفه'),
+                      ),
+                    ],
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: _progress.isEmpty ? () => _download(s, m) : null,
+                    icon: const Icon(Icons.download_outlined, size: 18),
+                    label: Text('حمّل (${m.size})'),
+                  ),
+              ],
+            ),
+          ),
       ],
     );
   }

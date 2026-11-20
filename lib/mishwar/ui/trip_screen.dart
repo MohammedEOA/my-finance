@@ -7,6 +7,7 @@ import '../../data/models.dart' show Account;
 import '../../state/app_state.dart';
 import '../../ui/freelance_screen.dart' show forName;
 import '../../state/freelance.dart';
+import '../../util/error_log.dart';
 import '../../util/format.dart';
 import '../device.dart';
 import '../finance.dart';
@@ -15,6 +16,7 @@ import '../messages.dart';
 import '../english.dart';
 import '../models.dart';
 import '../parser.dart' show ParsedOrder, normPhone;
+import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
 import 'history_screen.dart';
@@ -662,6 +664,13 @@ class NewOrderCard extends StatelessWidget {
     }
     final s = context.read<MishwarStore>();
     final read = s.parse(m, l);
+    // The model on the phone fills what the rules missed.
+    if (s.smartModel.isNotEmpty && m.isNotEmpty && smartNeeded(read)) {
+      final got = await _understand(context, s, read, m);
+      if (!context.mounted) return;
+      if (got != null && got.isNotEmpty) toast(context, 'فهم النموذج: ${got.join('، ')}');
+    }
+    if (!context.mounted) return;
     // Show what was read so a mistake is put right before it is used.
     final what = await reviewOrder(context, read);
     // Used (started or kept as a draft): the fields empty for the next order.
@@ -669,6 +678,32 @@ class NewOrderCard extends StatelessWidget {
     OrderDraft.message.clear();
     OrderDraft.location.clear();
   }
+}
+
+/// Runs the model with a «أفهم الرسالة…» notice; null when it failed or took too long.
+Future<List<String>?> _understand(BuildContext context, MishwarStore s, ParsedOrder p, String text) async {
+  final nav = Navigator.of(context);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const AlertDialog(
+      content: Row(
+        children: [
+          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          SizedBox(width: 16),
+          Expanded(child: Text('أفهم الرسالة…')),
+        ],
+      ),
+    ),
+  );
+  List<String>? got;
+  try {
+    got = await s.smartFill(p, text).timeout(const Duration(seconds: 45));
+  } catch (e, st) {
+    logError('smart', e, st);
+  }
+  nav.pop();
+  return got;
 }
 
 /// Shows what was read from an order. «صحيح» adds it to the trip, «مسودة»

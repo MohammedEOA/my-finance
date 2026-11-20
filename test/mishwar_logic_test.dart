@@ -5,6 +5,7 @@ import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
 import 'package:my_finance/mishwar/parser.dart';
+import 'package:my_finance/mishwar/smart.dart';
 
 final specs = [
   Specialist(id: 'a', name: 'سارة', fee: 15000, loc: const LatLng(24.70, 46.60)),
@@ -161,5 +162,34 @@ void main() {
     ]) {
       expect(parseOrder('0551234567\nمساج\n$text', '').amount, want, reason: text);
     }
+  });
+
+  test('the model on the phone fills only what the rules missed', () {
+    final sara = Specialist(id: 'a', name: 'سارة');
+    final d = District(id: 'd1', name: 'الملقا');
+    final svc = Service(id: 's1', name: 'مساج علاجي');
+    final text = '0551234567\nابغى جلسة علاجية\nالتكلفه ثلاثمية\nبعد صلاة العشاء\nعند الملقا\nسارة لو سمحت';
+    final p = parseOrder(text, '', specialists: [sara], districts: [d], services: [svc]);
+    expect(smartNeeded(p), isTrue);
+    final before = (p.phone, p.specIds.toList());
+    final reply =
+        'Sure:\n```json\n{"amount": "300", "service": "مساج علاجي", "hours": 1.5, "time": "20:30", '
+        '"district": "حي الملقا", "address": "", "specialists": ["سارة"], "gender": "female", '
+        '"nationality": "", "prepaid": false}\n```';
+    final j = smartJson(reply)!;
+    final got = applySmart(p, j, specialists: [sara], districts: [d], services: [svc]);
+    expect(p.amount, 30000);
+    expect(p.hours, 1.5);
+    expect(p.time, '8:30 مساءً');
+    expect(p.districtId, 'd1');
+    expect(p.serviceIds, ['s1']);
+    expect(p.phone, before.$1, reason: 'what the rules read stays');
+    expect(p.specIds, ['a']);
+    expect(got, containsAll(['المبلغ', 'المدة', 'الوقت']));
+    // Nonsense is ignored.
+    expect(smartJson('لا أعرف'), isNull);
+    final q = ParsedOrder()..amount = 45000;
+    applySmart(q, {'amount': 999999, 'hours': 40, 'time': '25:99'});
+    expect((q.amount, q.hours, q.time), (45000, 0.0, ''));
   });
 }

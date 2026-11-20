@@ -11,6 +11,7 @@ import 'english.dart';
 import 'geo.dart';
 import 'messages.dart';
 import 'models.dart';
+import 'smart.dart';
 import 'parser.dart';
 
 /// The trips (المشاوير) part of the freelance section: specialists, districts,
@@ -53,6 +54,12 @@ class MishwarStore extends ChangeNotifier {
   /// His own Google Maps key (Routes API): drive times with traffic. Empty = the free service.
   String mapsKey = '';
 
+  /// The order-reading model in use ('' = none; see smart.dart).
+  String smartModel = '';
+
+  /// Set in tests instead of the model on the phone.
+  static SmartEngine? smartEngine;
+
   /// The finished trip whose group message is shown on the trips page.
   String? lastDoneId;
 
@@ -82,6 +89,7 @@ class MishwarStore extends ChangeNotifier {
     final tp = [for (final x in (j['tier_prices'] as List? ?? const [])) (x as num?)?.toInt() ?? 0];
     tierPrices = [for (var i = 0; i < districtTiers.length; i++) i < tp.length ? tp[i] : 0];
     mapsKey = (j['maps_key'] ?? '') as String;
+    smartModel = (j['smart_model'] ?? '') as String;
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
@@ -99,6 +107,7 @@ class MishwarStore extends ChangeNotifier {
     'rates': rates.toJson(),
     'tier_prices': tierPrices,
     'maps_key': mapsKey,
+    'smart_model': smartModel,
     'drafts': drafts.map((e) => e.toJson()).toList(),
     'seeded': seeded,
     'alert_lead': alertLead,
@@ -550,6 +559,22 @@ class MishwarStore extends ChangeNotifier {
       if (sp != null) x.amount = specAmount(t, sp);
     }
     save(now: true);
+  }
+
+  void setSmartModel(String id) {
+    smartModel = id;
+    save(now: true);
+  }
+
+  /// The model fills what the rules missed in [p] (read from [text]); the
+  /// names of what it filled, or null when it could not answer.
+  Future<List<String>?> smartFill(ParsedOrder p, String text) async {
+    final m = smartModelById(smartModel);
+    final engine = smartEngine ?? (m == null ? null : GemmaEngine(m));
+    if (engine == null) return null;
+    final j = smartJson(await engine.ask(smartSystem, smartPrompt(text)));
+    if (j == null) return null;
+    return applySmart(p, j, specialists: specialists, services: services, districts: districts);
   }
 
   void setMapsKey(String k) {
