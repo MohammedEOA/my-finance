@@ -1032,7 +1032,12 @@ class GroupMessageBox extends StatelessWidget {
               spacing: 4,
               children: [
                 Text(label, style: theme.textTheme.labelSmall),
-                SelectableText(text, style: const TextStyle(fontSize: 16)),
+                SelectableText(
+                  text,
+                  style: const TextStyle(fontSize: 16),
+                  // Numbers only (900 / +120 / = 1020) read left to right, as WhatsApp shows them.
+                  textDirection: RegExp('[ء-ي]').hasMatch(text) ? null : TextDirection.ltr,
+                ),
               ],
             ),
           ),
