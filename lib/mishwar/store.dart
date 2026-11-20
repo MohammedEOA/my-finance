@@ -240,6 +240,49 @@ class MishwarStore extends ChangeNotifier {
   ParsedOrder parse(String text, String loc) =>
       parseOrder(text, loc, specialists: specialists, services: services, districts: districts);
 
+  /// Learns from what was corrected on the check after reading, so the same
+  /// wording is read right next time. Returns what was learnt (for a note).
+  List<String> learn(ParsedOrder before, ParsedOrder after) {
+    final out = <String>[];
+    void alias(dynamic x, String name) {
+      final names = (x.names as List<String>).map(norm).toSet();
+      if (names.contains(norm(name))) return;
+      x.aliases = [if ((x.aliases as String).trim().isNotEmpty) (x.aliases as String).trim(), name].join('، ');
+      out.add('«$name» = ${x.name}');
+    }
+
+    // A district written another way: «غير مسجّل: ملقا» corrected to Al-Malqa.
+    final d = district(after.districtId);
+    if (d != null && before.districtId.isEmpty && before.districtGuess.trim().isNotEmpty) {
+      alias(d, before.districtGuess.trim());
+    }
+    // One specialist added by hand and one unknown short line left in the message: their other name.
+    final added = after.specIds.where((id) => !before.specIds.contains(id)).toList();
+    final unknown = [
+      for (final l in before.notes.split(' • '))
+        if (l.trim().isNotEmpty &&
+            !RegExp(r'\d').hasMatch(l) &&
+            l.trim().split(RegExp(r'\s+')).length <= 2 &&
+            !nationalities.any((n) => sameNationality(n, l.trim())) &&
+            !RegExp('مختص|معالج|مدلك|امراه|رجل|بنت').hasMatch(norm(l)))
+          l.trim(),
+    ];
+    if (added.length == 1 && unknown.length == 1) {
+      final x = specialist(added.single);
+      if (x != null) alias(x, unknown.single.replaceFirst(RegExp(r'^(?:مع|المختصه|المختص)\s+'), ''));
+    }
+    // A service read from nothing, typed as one of the message's own lines: a new service.
+    final svc = after.services.trim();
+    if (before.services.trim().isEmpty && svc.isNotEmpty && before.notes.split(' • ').any((l) => l.trim() == svc)) {
+      if (!services.any((x) => x.names.any((n) => norm(n) == norm(svc)))) {
+        services.add(Service(id: newId(), name: svc));
+        out.add('خدمة «$svc»');
+      }
+    }
+    if (out.isNotEmpty) save(now: true);
+    return out;
+  }
+
   /// Keeps [p] as a draft ([id] updates that one).
   Future<void> saveDraft(ParsedOrder p, {String? id}) {
     final old = id == null ? null : drafts.where((d) => d.id == id).firstOrNull;

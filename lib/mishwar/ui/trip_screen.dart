@@ -586,6 +586,7 @@ class NewOrderCard extends StatelessWidget {
 /// keeps it for later. Returns 'go', 'draft' or null (back).
 Future<String?> reviewOrder(BuildContext context, ParsedOrder p, {String? draftId}) async {
   final s = context.read<MishwarStore>();
+  final before = ParsedOrder.fromJson(p.toJson());
   final what = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -595,6 +596,11 @@ Future<String?> reviewOrder(BuildContext context, ParsedOrder p, {String? draftI
       child: OrderReviewSheet(order: p, first: s.active == null),
     ),
   );
+  if (what != null) {
+    // Each correction teaches the reading (another name of a district, a specialist, a service).
+    final learnt = s.learn(before, p);
+    if (learnt.isNotEmpty && context.mounted) toast(context, 'تعلّمت: ${learnt.join('، ')}');
+  }
   if (what == 'draft') {
     await s.saveDraft(p, id: draftId);
     if (context.mounted) toast(context, 'حُفظ الطلب في المسودات');

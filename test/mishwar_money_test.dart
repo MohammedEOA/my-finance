@@ -3,6 +3,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/models.dart';
+import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
@@ -118,5 +119,31 @@ void main() {
     expect(by['نورة']!.amount, 11000, reason: 'only the massage is hers');
     expect(by['نورة']!.paidNow, isFalse, reason: 'set to be paid later');
     expect(by['هند']!.amount, 7000, reason: 'no prices set: her usual amount');
+  });
+
+  test('it learns from what was corrected after reading', () async {
+    m.specialists.add(Specialist(id: 'a', name: 'سارة'));
+    m.districts.add(District(id: 'd', name: 'الملقا'));
+    final before = m.parse('0551234567\nسوسو\nتنظيف عميق\n300 ريال\nحي ملقا', '');
+    expect(before.specIds, isEmpty);
+    expect((before.districtId, before.districtGuess), ('', 'ملقا'));
+    final after = ParsedOrder.fromJson(before.toJson())
+      ..specIds = ['a']
+      ..districtId = 'd';
+    expect(before.services, 'تنظيف عميق', reason: 'a known word');
+    final learnt = m.learn(before, after);
+    expect(learnt, ['«ملقا» = الملقا', '«سوسو» = سارة']);
+    // Next time the same wording is read by itself.
+    final again = m.parse('0551234567\nسوسو\nمساج\n300 ريال\nحي ملقا', '');
+    expect(again.specIds, ['a']);
+    expect(again.districtId, 'd');
+    expect(m.learn(again, ParsedOrder.fromJson(again.toJson())), isEmpty, reason: 'nothing corrected');
+
+    // A service the reading didn't know, typed as the message's own line.
+    final b2 = m.parse('0551234567\nجلسة لومي\n200 ريال\nسارة', '');
+    expect(b2.services, isEmpty);
+    final a2 = ParsedOrder.fromJson(b2.toJson())..services = 'جلسة لومي';
+    expect(m.learn(b2, a2), ['خدمة «جلسة لومي»']);
+    expect(m.parse('0551234567\nجلسة لومي\n200 ريال', '').services, 'جلسة لومي');
   });
 }
