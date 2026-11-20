@@ -32,31 +32,27 @@ String customerMessage(String template, Dest d, String districtName) {
       .replaceAll('{المبلغ}', tripMoney(d.amount, withCurrency: false));
 }
 
-/// The message for the WhatsApp group when the trip ends.
-String groupMessage(Trip t, {required int previous, required String Function(Dest) districtName}) {
+/// The short message for the WhatsApp group when the trip ends, e.g.
+/// كاش 350 / فلان 50 / فلانة 70 / مندوب 100 / تمام 130 / الجلسة 200 /
+/// الاجمالي 900+200=1100. [previous] is this week's sessions before it.
+String groupMessage(Trip t, {required int previous}) {
+  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   final l = <String>[];
-  l.add('✅ تم الوصول — مشوار رقم ${t.no}');
-  l.add('📅 ${formatWhen(t.doneAt ?? DateTime.now())}');
-  final ds = t.dests.map(districtName).where((e) => e.isNotEmpty).toSet();
-  if (ds.isNotEmpty) l.add('📍 حي ${ds.join(' / ')}');
-  l.add('');
-  l.add('👥 المختصين:');
+  if (t.collected > 0 || t.transferred == 0) l.add('كاش ${n(t.collected)}');
+  if (t.transferred > 0) l.add('تحويل ${n(t.transferred)}');
   for (final s in t.specs) {
-    l.add('• ${s.name}: ${tripMoney(s.amount)} ${s.paidNow ? '✅ استلم' : '⏳ على الحساب'}');
+    l.add('${s.name} ${n(s.amount)}');
   }
-  l.add('');
-  if (t.dests.length > 1) {
-    for (var i = 0; i < t.dests.length; i++) {
-      final d = t.dests[i], n = districtName(d);
-      l.add('🏠 عميل ${i + 1}${n.isEmpty ? '' : ' ($n)'}: ${d.prepaid ? 'مدفوع مسبقاً' : tripMoney(d.amount)}');
-    }
-  } else if (t.dests.isNotEmpty && t.dests.first.prepaid) {
-    l.add('🏠 العميل: مدفوع مسبقاً');
+  l.add('مندوب ${n(t.fees)}');
+  if (t.transferred == 0) l.add('تمام ${n(t.tamam)}');
+  final session = t.remaining;
+  l.add('الجلسة ${n(session)}');
+  final total = previous + session;
+  if (previous == 0) {
+    l.add('الاجمالي ${n(total)}');
+  } else {
+    l.add('الاجمالي ${n(previous)}${session < 0 ? '-' : '+'}${n(session.abs())}=${n(total)}');
   }
-  l.add('💵 المحصّل من العميل: ${tripMoney(t.collected)}');
-  l.add('🚗 التوصيل: ${tripMoney(t.fees)}');
-  l.add('💰 المتبقي من المشوار: ${tripMoney(t.remaining)}');
-  l.add('📊 مجموع المتبقي مع المشاوير السابقة: ${tripMoney(previous + t.remaining)}');
   return l.join('\n');
 }
 

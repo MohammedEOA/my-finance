@@ -45,6 +45,7 @@ class TripListsScreen extends StatelessWidget {
             subtitle: const Text('رسالة الموعد ورسالة «وصلت» للعميل'),
             onTap: () => _push(context, const TemplatesScreen()),
           ),
+          _RatesCard(rates: s.rates),
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
@@ -248,6 +249,12 @@ class _SpecialistCardState extends State<_SpecialistCard> {
               label: const Text('موقعي الحالي'),
             ),
             const Spacer(),
+            if (s.specialists.length > 1)
+              IconButton(
+                tooltip: 'انسخ أسعاره لمختصين آخرين',
+                onPressed: () => _copyTo(context, s, x),
+                icon: const Icon(Icons.copy_all_outlined),
+              ),
             _deleteButton(context, 'المختص', () => s.removeSpecialist(x)),
           ],
         ),
@@ -315,7 +322,7 @@ class _DistrictCardState extends State<_DistrictCard> {
               width: 120,
               child: MoneyField(
                 halalas: x.price,
-                label: 'سعر التوصيل',
+                label: 'سعر الحي',
                 onChanged: (v) {
                   x.price = v;
                   save();
@@ -518,6 +525,106 @@ class _ServicePricesState extends State<_ServicePrices> {
                 ),
             ],
           ),
+      ],
+    );
+  }
+}
+
+/// Picks the specialists who take [from]'s prices and way of payment.
+Future<void> _copyTo(BuildContext context, MishwarStore s, Specialist from) async {
+  final picked = <String>{};
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) {
+        final others = s.specialists.where((x) => x.id != from.id).toList();
+        return AlertDialog(
+          title: Text('نفس أسعار ${from.name.isEmpty ? 'هذا المختص' : from.name}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Text(
+                  'تُنسخ أسعار الخدمات، والمبلغ المعتاد، و«يستلم الآن/على الحساب».',
+                  style: Theme.of(c).textTheme.bodySmall,
+                ),
+                for (final sex in [false, true])
+                  if (others.any((x) => x.male == sex))
+                    CheckboxListTile(
+                      dense: true,
+                      title: Text(sex ? 'كل الرجال' : 'كل النساء', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      value: others.where((x) => x.male == sex).every((x) => picked.contains(x.id)),
+                      onChanged: (v) => set(() {
+                        for (final x in others.where((x) => x.male == sex)) {
+                          v == true ? picked.add(x.id) : picked.remove(x.id);
+                        }
+                      }),
+                    ),
+                const Divider(),
+                for (final x in others)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text(x.name.isEmpty ? 'بدون اسم' : x.name),
+                    secondary: genderPill(x.male),
+                    value: picked.contains(x.id),
+                    onChanged: (v) => set(() => v == true ? picked.add(x.id) : picked.remove(x.id)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: picked.isEmpty ? null : () => Navigator.pop(c, true),
+              child: Text('انسخ (${picked.length})'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (ok != true) return;
+  s.copyPrices(from, s.specialists.where((x) => picked.contains(x.id)));
+  if (context.mounted) toast(context, 'نُسخت الأسعار إلى ${picked.length} مختص');
+}
+
+/// The driver's prices besides each district's: hours, specialists, fixed extra.
+class _RatesCard extends StatelessWidget {
+  final TripRates rates;
+  const _RatesCard({required this.rates});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<MishwarStore>();
+    TripRates r() => s.rates;
+    return Section(
+      title: 'أسعار المندوب',
+      children: [
+        Text(
+          'سعر الحي يشمل أول ساعة (نصف ساعة وساعة سعرهما واحد). '
+          'ثم يُضاف ما يلي:',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        MoneyField(
+          halalas: rates.extraHour,
+          label: 'زيادة كل ساعة بعد الأولى (ساعة ونص = ساعتين)',
+          onChanged: (v) => s.setRates(TripRates(extraHour: v, extraSpec: r().extraSpec, bonus: r().bonus)),
+        ),
+        MoneyField(
+          halalas: rates.extraSpec,
+          label: 'زيادة كل مختص بعد الأول',
+          onChanged: (v) => s.setRates(TripRates(extraHour: r().extraHour, extraSpec: v, bonus: r().bonus)),
+        ),
+        MoneyField(
+          halalas: rates.bonus,
+          label: 'مبلغك الإضافي الثابت في كل مشوار',
+          onChanged: (v) => s.setRates(TripRates(extraHour: r().extraHour, extraSpec: r().extraSpec, bonus: v)),
+        ),
+        Text(
+          'المبلغ الإضافي الثابت لا يُكتب في رسالة المجموعة، ويُخصم مما تدين به للعمل الحر.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
       ],
     );
   }

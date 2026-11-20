@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -107,4 +108,35 @@ class SharedIn {
       if (first != null && first.isNotEmpty) text.value = first;
     } catch (_) {}
   }
+}
+
+/// Minutes of driving through [points] in order, from OSRM (OpenStreetMap
+/// routing, free and without a key; it does not know about traffic). Null
+/// when it can't be reached.
+Future<int?> driveMinutes(List<LatLng> points) async {
+  if (points.length < 2) return null;
+  final path = points.map((p) => '${p.lng},${p.lat}').join(';');
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await client.getUrl(Uri.parse('https://router.project-osrm.org/route/v1/driving/$path?overview=false'));
+    final res = await req.close().timeout(const Duration(seconds: 12));
+    final body = await res.transform(utf8.decoder).join();
+    final j = jsonDecode(body);
+    final secs = (j['routes'] as List?)?.firstOrNull?['duration'];
+    return secs is num ? (secs / 60).ceil() : null;
+  } catch (e) {
+    debugPrint('route time failed: $e');
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Minutes rounded up to the next 5 (33 → 35).
+int roundUp5(int minutes) => (minutes + 4) ~/ 5 * 5;
+
+/// «6:35 مساءً»: a time of day as the customer message says it.
+String clockText(DateTime t) {
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'صباحاً' : 'مساءً'}';
 }

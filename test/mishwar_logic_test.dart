@@ -72,20 +72,53 @@ void main() {
     expect(order.map((e) => e.id), ['b', 'a']);
   });
 
-  test('money: remaining and group message', () {
-    final t = Trip(id: 't', no: 3, createdAt: DateTime(2026, 11, 20, 18), doneAt: DateTime(2026, 11, 20, 19))
+  test('group message: Mohamed\'s own example', () {
+    final t = Trip(id: 't', no: 3, createdAt: DateTime(2026, 11, 20, 18))
       ..specs = [
-        TripSpec(sid: 'a', name: 'سارة', amount: 15000),
-        TripSpec(sid: 'b', name: 'نورة', amount: 15000, paidNow: false),
+        TripSpec(sid: 'a', name: 'فلان', amount: 5000),
+        TripSpec(sid: 'b', name: 'فلانة', amount: 7000, paidNow: false),
       ]
-      ..dests = [Dest(id: 'x', amount: 50000, fee: 3000, districtId: 'd1')];
-    expect(t.remaining, 50000 - 15000 - 3000);
-    final m = groupMessage(t, previous: 10000, districtName: (_) => 'الملقا');
-    expect(m, contains('• سارة: 150 ريال ✅ استلم'));
-    expect(m, contains('• نورة: 150 ريال ⏳ على الحساب'));
-    expect(m, contains('💰 المتبقي من المشوار: 320 ريال'));
-    expect(m, contains('📊 مجموع المتبقي مع المشاوير السابقة: 420 ريال'));
-    expect(m, contains('📍 حي الملقا'));
+      ..dests = [Dest(id: 'x', amount: 35000, fee: 10000)];
+    expect(
+      groupMessage(t, previous: 90000),
+      'كاش 350\nفلان 50\nفلانة 70\nمندوب 100\nتمام 130\nالجلسة 200\nالاجمالي 900+200=1100',
+    );
+    expect(groupMessage(t, previous: 0).split('\n').last, 'الاجمالي 200', reason: 'first trip of the week');
+  });
+
+  test('group message with a transfer: no تمام, the session is below zero', () {
+    final t = Trip(id: 't', no: 4, createdAt: DateTime(2026, 11, 20, 18))
+      ..specs = [TripSpec(sid: 'a', name: 'فلان', amount: 5000)]
+      ..dests = [Dest(id: 'x', amount: 35000, prepaid: true, fee: 10000)];
+    expect(groupMessage(t, previous: 90000), 'تحويل 350\nفلان 50\nمندوب 100\nالجلسة -150\nالاجمالي 900-150=750');
+  });
+
+  test('مندوب: district price, each hour after the first, each specialist after the first', () {
+    final t =
+        Trip(
+            id: 't',
+            no: 5,
+            createdAt: DateTime.now(),
+            rates: const TripRates(extraHour: 2000, extraSpec: 1500, bonus: 1000),
+          )
+          ..specs = [TripSpec(sid: 'a', name: 'أ', amount: 0), TripSpec(sid: 'b', name: 'ب', amount: 0)]
+          ..dests = [Dest(id: 'x', amount: 50000, fee: 8000, hours: 1)];
+    expect(t.fees, 8000 + 1500);
+    t.dests.first.hours = 0.5;
+    expect(t.fees, 8000 + 1500, reason: 'half an hour costs as an hour');
+    t.dests.first.hours = 1.5;
+    expect(t.fees, 8000 + 2000 + 1500);
+    t.dests.first.hours = 2;
+    expect(t.fees, 8000 + 2000 + 1500, reason: 'an hour and a half costs as two');
+    expect(t.owed, t.remaining - 1000, reason: 'the fixed extra is kept');
+  });
+
+  test('hours and «by the drive» are read from the message', () {
+    expect(p('مساج ساعتين\n300 ريال').hours, 2);
+    expect(p('مساج ساعة ونص\n300 ريال').hours, 1.5);
+    expect(p('مساج 90 دقيقة\n300 ريال').hours, 1.5);
+    expect(p('مساج\n300 ريال\nالساعة 6 مساء').hours, 0, reason: 'a clock time is not a length');
+    expect(p('مساج\n300 ريال\nالوقت حسب مسافة الطريق').byRoute, isTrue);
   });
 
   test('customer message follows the template; prepaid drops the payment line', () {

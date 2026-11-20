@@ -21,6 +21,12 @@ class ParsedOrder {
   /// Registered services named in the message.
   List<String> serviceIds = [];
 
+  /// Length of the session in hours (0 = not said).
+  double hours = 0;
+
+  /// «حسب مسافة الطريق»: the time is worked out from the drive.
+  bool byRoute = false;
+
   /// The fields found, for the message shown after reading.
   List<String> get found => [
     if (phone.isNotEmpty) 'الجوال',
@@ -185,6 +191,11 @@ ParsedOrder parseOrder(
     }
   }
 
+  // Length: «ساعتين», «ساعة ونص», «90 دقيقة», «1.5 ساعة» (not «الساعة 6»).
+  r.hours = readHours(all);
+  r.byRoute = RegExp(r'حسب\s*(?:ال)?(?:مسافه|طريق|مشوار|وصول)|مسافه\s*الطريق').hasMatch(all);
+  if (r.byRoute && r.time.isEmpty) r.time = 'حسب الطريق';
+
   // Specialists: longest names first so "أم خالد" wins over "خالد".
   final specs = List.of(specialists)..sort((a, b) => b.name.length.compareTo(a.name.length));
   for (final s in specs) {
@@ -247,4 +258,19 @@ District? districtAt(LatLng p, List<District> districts) {
     if (poly.length >= 3 && inPolygon(p, poly)) return d;
   }
   return null;
+}
+
+/// The length of a session named in [text] (normalised), in hours; 0 when none.
+double readHours(String text) {
+  const half = r'(\s*و\s*(?:نص|نصف))?';
+  final two = RegExp('ساعتين$half').firstMatch(text);
+  if (two != null) return two[1] == null ? 2 : 2.5;
+  final n = RegExp('(?<![\\d:.])(\\d+(?:\\.\\d+)?)\\s*(?:ساعه|ساعات)$half').firstMatch(text);
+  if (n != null) return double.parse(n[1]!) + (n[2] == null ? 0 : 0.5);
+  final min = RegExp(r'(\d{2,3})\s*(?:دقيقه|دقايق|دقائق|د\b)').firstMatch(text);
+  if (min != null) return int.parse(min[1]!) / 60;
+  if (RegExp('(?:نص|نصف)\\s*ساعه').hasMatch(text)) return 0.5;
+  final one = RegExp('(?<!ال)ساعه$half(?![ \\t]*\\d)').firstMatch(text);
+  if (one != null) return one[1] == null ? 1 : 1.5;
+  return 0;
 }

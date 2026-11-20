@@ -150,6 +150,15 @@ class Dest {
   /// Registered services read from the message (they set the specialists' amounts).
   List<String> serviceIds;
 
+  /// Length of the session in hours (0 = not said: one hour).
+  double hours;
+
+  /// The message says the time depends on the drive: it is worked out from the route.
+  bool byRoute;
+
+  /// The arrival time worked out from the drive (its text goes in [time]).
+  DateTime? eta;
+
   Dest({
     required this.id,
     this.phone = '',
@@ -166,7 +175,13 @@ class Dest {
     this.locRaw = '',
     this.loc,
     List<String>? serviceIds,
+    this.hours = 0,
+    this.byRoute = false,
+    this.eta,
   }) : serviceIds = serviceIds ?? [];
+
+  /// Hours counted for prices: up to one hour is one; more is rounded up (1.5 and 2 are two).
+  int get blocks => hourBlocks(hours);
 
   int get collected => prepaid ? 0 : amount;
 
@@ -186,6 +201,9 @@ class Dest {
     'locRaw': locRaw,
     'loc': loc?.toJson(),
     'serviceIds': serviceIds,
+    'hours': hours,
+    'byRoute': byRoute,
+    'eta': eta?.toIso8601String(),
   };
 
   factory Dest.fromJson(Map<String, dynamic> j) => Dest(
@@ -204,7 +222,34 @@ class Dest {
     locRaw: (j['locRaw'] ?? '') as String,
     loc: LatLng.fromJson(j['loc']),
     serviceIds: [for (final x in (j['serviceIds'] as List? ?? const [])) '$x'],
+    hours: (j['hours'] as num?)?.toDouble() ?? 0,
+    byRoute: j['byRoute'] == true,
+    eta: DateTime.tryParse('${j['eta']}'),
   );
+}
+
+/// Hours counted for prices: up to one hour is one; more is rounded up.
+int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
+
+/// The driver's prices taken when the trip starts (later changes don't touch it).
+class TripRates {
+  /// Added for each hour after the first (same for every district).
+  final int extraHour;
+
+  /// Added for each specialist after the first.
+  final int extraSpec;
+
+  /// Fixed extra for the driver on every trip: not in the group message, kept from what is owed.
+  final int bonus;
+  const TripRates({this.extraHour = 0, this.extraSpec = 0, this.bonus = 0});
+
+  Map<String, dynamic> toJson() => {'extraHour': extraHour, 'extraSpec': extraSpec, 'bonus': bonus};
+
+  factory TripRates.fromJson(Object? j) {
+    if (j is! Map) return const TripRates();
+    int v(String k) => (j[k] as num?)?.toInt() ?? 0;
+    return TripRates(extraHour: v('extraHour'), extraSpec: v('extraSpec'), bonus: v('bonus'));
+  }
 }
 
 class Trip {
@@ -220,6 +265,7 @@ class Trip {
   List<TripSpec> specs;
   List<Dest> dests;
   String groupMsg;
+  TripRates rates;
 
   Trip({
     required this.id,
@@ -232,16 +278,33 @@ class Trip {
     List<TripSpec>? specs,
     List<Dest>? dests,
     this.groupMsg = '',
+    this.rates = const TripRates(),
   }) : specs = specs ?? [],
        dests = dests ?? [];
 
   int get collected => dests.fold(0, (a, d) => a + d.collected);
   int get paidNow => specs.fold(0, (a, s) => a + (s.paidNow ? s.amount : 0));
   int get deferred => specs.fold(0, (a, s) => a + (s.paidNow ? 0 : s.amount));
-  int get fees => dests.fold(0, (a, d) => a + d.fee);
+  int get allSpecs => paidNow + deferred;
 
-  /// What is owed to «العمل الحر» for this trip: collected − specialists paid now − delivery.
+  /// Paid by the customer beforehand (to the freelance party): «تحويل».
+  int get transferred => dests.fold(0, (a, d) => a + (d.prepaid ? d.amount : 0));
+
+  /// «مندوب»: each customer's district price with the hours after the first,
+  /// and the extra for each specialist after the first.
+  int get fees =>
+      dests.fold(0, (a, d) => a + d.fee + rates.extraHour * (d.blocks - 1)) +
+      rates.extraSpec * (specs.length > 1 ? specs.length - 1 : 0);
+
+  /// «تمام»: what is left of the cash after every specialist and the driver.
+  int get tamam => collected - allSpecs - fees;
+
+  /// «الجلسة»: what this trip adds to what is owed to «العمل الحر»
+  /// (cash − specialists paid now − «مندوب»); below zero when they hold the money.
   int get remaining => collected - paidNow - fees;
+
+  /// What is really owed after the driver's fixed extra is kept.
+  int get owed => remaining - rates.bonus;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -254,6 +317,7 @@ class Trip {
     'specs': specs.map((e) => e.toJson()).toList(),
     'dests': dests.map((e) => e.toJson()).toList(),
     'groupMsg': groupMsg,
+    'rates': rates.toJson(),
   };
 
   factory Trip.fromJson(Map<String, dynamic> j) => Trip(
@@ -267,5 +331,6 @@ class Trip {
     specs: [for (final s in (j['specs'] as List? ?? const [])) TripSpec.fromJson(Map<String, dynamic>.from(s as Map))],
     dests: [for (final d in (j['dests'] as List? ?? const [])) Dest.fromJson(Map<String, dynamic>.from(d as Map))],
     groupMsg: (j['groupMsg'] ?? '') as String,
+    rates: TripRates.fromJson(j['rates']),
   );
 }

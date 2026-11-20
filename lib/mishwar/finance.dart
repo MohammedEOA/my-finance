@@ -30,8 +30,9 @@ extension TripMoney on AppState {
     await toPersonalSpace();
     final cat = freelanceIncomeCategory ?? categoriesOf(TxnKind.income).firstOrNull?.id;
     return saveTripReceipt(
-      mine: t.fees,
-      owed: t.remaining,
+      // «مندوب» and the fixed extra are mine; the extra is kept from the session.
+      mine: t.fees + t.rates.bonus,
+      owed: t.owed,
       seconds: [
         for (final s in t.specs)
           if (s.paidNow) (s.name, s.amount),
@@ -43,6 +44,9 @@ extension TripMoney on AppState {
       note: '$tripNotePrefix${t.no}',
     );
   }
+
+  /// The freelance week of a moment (Saturday 4 am to Saturday 4 am).
+  static DateTime weekOfMoment(DateTime d) => freelanceWeekOf(freelanceWorkDay(d));
 
   /// Removes what [t] recorded (before reopening or deleting it).
   Future<void> unrecordTrip(Trip t) async {

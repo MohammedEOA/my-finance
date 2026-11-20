@@ -157,7 +157,10 @@ void main() {
     await settle(tester);
     expect(t.done, isTrue);
     expect(find.text('رسالة المجموعة — مشوار 1'), findsOneWidget);
-    expect(t.groupMsg, contains('⏳ على الحساب'));
+    expect(
+      t.groupMsg,
+      'كاش 500\n${t.specs.map((x) => '${x.name} ${x.amount ~/ 100}').join('\n')}\nمندوب 30\nتمام 70\nالجلسة 170\nالاجمالي 170',
+    );
     expect(s.freelanceOwed, 17000);
     final r = s.freelanceReceipts.single;
     expect((r.mine, r.firstPart, r.secondPart), (3000, 17000, 30000));
@@ -255,5 +258,53 @@ void main() {
     await settle(tester);
     expect(m.specialists.first.prices['s1'], 12000);
     await shot(tester, 'trip-specialist');
+  });
+
+  testWidgets('driver prices, copying a specialist\'s prices, hours and the time buttons', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.services.add(Service(id: 's1', name: 'مساج علاجي'));
+    m.specialists.first.prices['s1'] = 12000;
+    await show(tester, s, m, const TripListsScreen());
+    await tester.enterText(find.widgetWithText(TextField, 'زيادة كل ساعة بعد الأولى (ساعة ونص = ساعتين)'), '20');
+    await tester.enterText(find.widgetWithText(TextField, 'زيادة كل مختص بعد الأول'), '15');
+    await tester.enterText(find.widgetWithText(TextField, 'مبلغك الإضافي الثابت في كل مشوار'), '10');
+    await settle(tester);
+    expect((m.rates.extraHour, m.rates.extraSpec, m.rates.bonus), (2000, 1500, 1000));
+    await shot(tester, 'trip-rates');
+
+    // Sara's prices to every other woman.
+    await tester.tap(find.text('المختصون'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('انسخ أسعاره لمختصين آخرين').first);
+    await settle(tester);
+    await tester.tap(find.text('كل النساء'));
+    await tester.pump();
+    await shot(tester, 'trip-copy');
+    await tester.tap(find.text('انسخ (1)'));
+    await settle(tester);
+    expect(m.specialists[1].prices, {'s1': 12000}, reason: 'Noura');
+    expect(m.specialists[2].prices, isEmpty, reason: 'Ahmad is a man');
+
+    // A two-hour order: specialists ×2, the driver gets the extra hour and the extra specialist.
+    await tester.runAsync(() => m.addOrder('0551234567\nمساج علاجي ساعتين\n600 ريال\nسارة ونورة\nحي الملقا', ''));
+    final t = m.active!;
+    expect(t.dests.single.hours, 2);
+    expect(t.specs.map((x) => x.amount), [24000, 24000]);
+    expect(t.fees, 3000 + 2000 + 1500);
+    expect(t.owed, t.remaining - 1000);
+    await show(tester, s, m, const TripScreen());
+    final hours = find.widgetWithText(TextField, 'المدة (ساعة)');
+    await tester.scrollUntilVisible(hours, 300, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(hours, '1');
+    await settle(tester);
+    expect(t.specs.map((x) => x.amount), [12000, 12000], reason: 'one hour');
+    // Time from the drive, then a press on +5.
+    m.setEta(t.dests.single, DateTime(2026, 11, 20, 18, 33));
+    await settle(tester);
+    expect(t.dests.single.time, '6:35 مساءً');
+    await tester.tap(find.byTooltip('أبعد 5 دقائق'));
+    await settle(tester);
+    expect(t.dests.single.time, '6:40 مساءً');
+    await shot(tester, 'trip-hours');
   });
 }

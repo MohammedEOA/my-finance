@@ -94,9 +94,9 @@ void main() {
     expect(t.$2.amount, 30000);
     final tr = m.active!;
     final key = await s.recordTrip(tr, cash);
-    await m.finish(tr, previous: 5000, fin: key, accountId: cash);
+    await m.finish(tr, weekOf: TripMoney.weekOfMoment, fin: key, accountId: cash);
     expect(m.active, isNull);
-    expect(tr.groupMsg, contains('مجموع المتبقي مع المشاوير السابقة'));
+    expect(tr.groupMsg, contains('الجلسة'));
     final again = MishwarStore(m.db);
     await again.load();
     expect(again.trips.single.fin, key);

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/db.dart';
 import '../util/format.dart';
+import 'device.dart' show clockText;
 import 'geo.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -32,6 +33,9 @@ class MishwarStore extends ChangeNotifier {
   String arrivedTemplate = defaultArrivedTemplate;
   int _seq = 0;
 
+  /// The driver's prices besides the districts' (set in the trips settings).
+  TripRates rates = const TripRates();
+
   /// The finished trip whose group message is shown on the trips page.
   String? lastDoneId;
 
@@ -57,6 +61,7 @@ class MishwarStore extends ChangeNotifier {
     arrivedTemplate = (j['tpl_arrived'] as String?) ?? defaultArrivedTemplate;
     _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
     lastDoneId = j['last_done'] as String?;
+    rates = TripRates.fromJson(j['rates']);
   }
 
   Map<String, dynamic> toJson() => {
@@ -68,6 +73,7 @@ class MishwarStore extends ChangeNotifier {
     'tpl_arrived': arrivedTemplate,
     'seq': _seq,
     'last_done': lastDoneId,
+    'rates': rates.toJson(),
   };
 
   /// Restores what a backup file holds (it replaces what is here).
@@ -165,7 +171,7 @@ class MishwarStore extends ChangeNotifier {
     var t = active;
     if (t == null) {
       _seq++;
-      t = Trip(id: newId(), no: _seq, createdAt: DateTime.now());
+      t = Trip(id: newId(), no: _seq, createdAt: DateTime.now(), rates: rates);
       trips.add(t);
     }
     final d = Dest(
@@ -184,6 +190,8 @@ class MishwarStore extends ChangeNotifier {
       locRaw: p.locRaw,
       loc: p.loc,
       serviceIds: p.serviceIds,
+      hours: p.hours,
+      byRoute: p.byRoute,
     );
     t.dests.add(d);
     for (final id in p.specIds) {
@@ -200,9 +208,67 @@ class MishwarStore extends ChangeNotifier {
     final s = specialist(sid);
     if (s == null) return;
     // Their preset: paid now or later, and the price of the trip's services they give.
-    final svc = [for (final d in t.dests) ...d.serviceIds];
-    t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: s.amountFor(svc), paidNow: !s.later));
+    t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: specAmount(t, s), paidNow: !s.later));
     if (save) this.save(now: true);
+  }
+
+  /// A specialist's amount on [t]: their price per hour for its services,
+  /// doubled when the session is longer than an hour (2 for up to two hours …).
+  int specAmount(Trip t, Specialist s) {
+    final svc = [for (final d in t.dests) ...d.serviceIds];
+    final blocks = t.dests.fold<int>(1, (a, d) => d.blocks > a ? d.blocks : a);
+    return s.amountFor(svc) * blocks;
+  }
+
+  /// The arrival time of [d]: now plus [minutes] of driving, rounded up to 5 minutes.
+  void setEta(Dest d, DateTime at) {
+    final r = DateTime(at.year, at.month, at.day, at.hour, at.minute);
+    final up = r.minute % 5 == 0 ? r : r.add(Duration(minutes: 5 - r.minute % 5));
+    d.eta = up;
+    d.time = clockText(up);
+    save(now: true);
+  }
+
+  /// The points of the drive to [d]: the specialists in order, then the customer.
+  List<LatLng> drivePoints(Trip t, Dest d, LatLng? from) => [
+    ?from,
+    for (final x in t.specs) ?specialist(x.sid)?.loc,
+    ?d.loc,
+  ];
+
+  /// A new length for [d]: the specialists' amounts follow.
+  void setHours(Trip t, Dest d, double hours) {
+    d.hours = hours;
+    for (final x in t.specs) {
+      final sp = specialist(x.sid);
+      if (sp != null) x.amount = specAmount(t, sp);
+    }
+    save(now: true);
+  }
+
+  void setRates(TripRates r) {
+    rates = r;
+    // The open trip takes the new prices too.
+    active?.rates = r;
+    save();
+  }
+
+  /// Sessions of the finished trips in the freelance week of [t], before it.
+  int weekBefore(Trip t, DateTime Function(DateTime) weekOf) {
+    final w = weekOf(t.doneAt ?? DateTime.now());
+    return trips
+        .where((x) => x.done && x.id != t.id && weekOf(x.doneAt ?? x.createdAt) == w)
+        .fold(0, (a, x) => a + x.remaining);
+  }
+
+  /// Copies [from]'s prices and way of payment to [to].
+  void copyPrices(Specialist from, Iterable<Specialist> to) {
+    for (final x in to) {
+      x.prices = {...from.prices};
+      x.later = from.later;
+      x.fee = from.fee;
+    }
+    save(now: true);
   }
 
   /// Sets a customer's location and, if no district is set, finds it.
@@ -241,13 +307,19 @@ class MishwarStore extends ChangeNotifier {
 
   String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d));
 
-  /// Marks the trip as arrived; [previous] is what was owed to «العمل الحر» before it.
-  Future<void> finish(Trip t, {required int previous, required String fin, required String accountId}) async {
+  /// Marks the trip as arrived; [weekOf] gives the freelance week of a moment
+  /// (the group message adds up this week's sessions).
+  Future<void> finish(
+    Trip t, {
+    required DateTime Function(DateTime) weekOf,
+    required String fin,
+    required String accountId,
+  }) async {
     t.done = true;
     t.doneAt = DateTime.now();
     t.fin = fin;
     t.accountId = accountId;
-    t.groupMsg = groupMessage(t, previous: previous, districtName: districtName);
+    t.groupMsg = groupMessage(t, previous: weekBefore(t, weekOf));
     lastDoneId = t.id;
     await save(now: true);
   }

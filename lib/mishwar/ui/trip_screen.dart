@@ -12,6 +12,7 @@ import '../geo.dart';
 import '../messages.dart';
 import '../models.dart';
 import '../store.dart';
+import '../text.dart';
 import 'history_screen.dart';
 import 'lists_screen.dart';
 import 'widgets.dart';
@@ -261,14 +262,23 @@ class _TripScreenState extends State<TripScreen> {
       Section(
         title: 'الحساب',
         children: [
-          _row('المحصّل من العميل', formatMoney(t.collected)),
-          _row('للمختصين الآن', '− ${formatMoney(t.paidNow)}'),
-          _row('التوصيل', '− ${formatMoney(t.fees)}'),
+          if (t.collected > 0 || t.transferred == 0) _row('كاش (استلمته أنت)', formatMoney(t.collected)),
+          if (t.transferred > 0) _row('تحويل (دُفع للعمل الحر)', formatMoney(t.transferred)),
+          if (t.paidNow > 0) _row('للمختصين الآن', '− ${formatMoney(t.paidNow)}'),
+          if (t.deferred > 0) _row('للمختصين على الحساب', formatMoney(t.deferred)),
+          _row(
+            'مندوب${t.dests.any((d) => d.blocks > 1) ? ' (مع الساعات)' : ''}${t.specs.length > 1 && t.rates.extraSpec > 0 ? ' (مع المختصين)' : ''}',
+            '− ${formatMoney(t.fees)}',
+          ),
           const Divider(height: 1),
-          _row('المتبقي من المشوار', formatMoney(t.remaining), bold: true, color: gold),
-          _row('مستحق للعمل الحر قبله', formatMoney(owed)),
-          _row('المجموع للعمل الحر', formatMoney(owed + t.remaining), bold: true, color: gold),
-          if (t.deferred > 0) Text('مبالغ على الحساب (${formatMoney(t.deferred)}) محسوبة ضمن المتبقي.'),
+          _row('الجلسة', formatMoney(t.remaining), bold: true, color: gold),
+          _row('الإجمالي هذا الأسبوع', formatMoney(s.weekBefore(t, TripMoney.weekOfMoment) + t.remaining)),
+          if (t.rates.bonus > 0)
+            Text(
+              'ومبلغك الإضافي الثابت (${formatMoney(t.rates.bonus)}) يُخصم مما تدين به للعمل الحر، ولا يُكتب في الرسالة.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          _row('مستحق للعمل الحر الآن (قبل المشوار)', formatMoney(owed)),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: () async {
@@ -486,6 +496,26 @@ class DestCard extends StatefulWidget {
 
 class _DestCardState extends State<DestCard> {
   bool _busy = false;
+  bool _timing = false;
+
+  static String _hoursText(double h) => h == h.roundToDouble() ? '${h.toInt()}' : '$h';
+
+  /// From here, past the specialists, to this customer; rounded up to 5 minutes.
+  Future<void> _timeFromRoute(MishwarStore s, Trip t, Dest d) async {
+    if (d.loc == null) return toast(context, 'حدّد موقع العميل أولاً');
+    setState(() => _timing = true);
+    final here = await currentLocation();
+    final pts = s.drivePoints(t, d, here);
+    final min = await driveMinutes(pts);
+    if (!mounted) return;
+    setState(() => _timing = false);
+    if (min == null) return toast(context, 'تعذّر حساب مدة الطريق. اكتب الوقت بنفسك.');
+    s.setEta(d, DateTime.now().add(Duration(minutes: roundUp5(min))));
+    toast(
+      context,
+      'الطريق ${roundUp5(min)} دقيقة${here == null ? ' (من أول مختص، لم يُحدَّد موقعك)' : ''} · بدون حساب الزحام',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -537,6 +567,50 @@ class _DestCardState extends State<DestCard> {
             ),
           ],
         ),
+        Row(
+          children: [
+            SizedBox(
+              width: 110,
+              child: FieldText(
+                key: ValueKey('$k-hours'),
+                value: d.hours == 0 ? '' : _hoursText(d.hours),
+                label: 'المدة (ساعة)',
+                hint: '1',
+                keyboard: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (v) => s.setHours(t, d, double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _timing ? null : () => _timeFromRoute(s, t, d),
+                icon: _timing
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.schedule, size: 18),
+                label: const Text('من الطريق'),
+              ),
+            ),
+            if (d.eta != null) ...[
+              IconButton(
+                tooltip: 'أبكر 5 دقائق',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => s.setEta(d, d.eta!.subtract(const Duration(minutes: 5))),
+                icon: const Icon(Icons.remove_circle_outline),
+              ),
+              IconButton(
+                tooltip: 'أبعد 5 دقائق',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => s.setEta(d, d.eta!.add(const Duration(minutes: 5))),
+                icon: const Icon(Icons.add_circle_outline),
+              ),
+            ],
+          ],
+        ),
+        if (d.byRoute && d.eta == null)
+          Text(
+            'الرسالة تقول إن الوقت حسب الطريق: اضغط «من الطريق» قبل إرسال رسالة الموعد.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
         FieldText(
           key: ValueKey('$k-svc'),
           value: d.services,
@@ -608,7 +682,7 @@ class _DestCardState extends State<DestCard> {
               child: MoneyField(
                 key: ValueKey('$k-fee'),
                 halalas: d.fee,
-                label: 'سعر التوصيل',
+                label: 'سعر الحي',
                 onChanged: (v) {
                   d.fee = v;
                   save();
@@ -762,9 +836,8 @@ Future<bool> arrive(BuildContext context, Trip t) async {
     builder: (c) => _ArriveSheet(trip: t, accounts: app.accounts, weekly: app.tripWeeklyName, paidNow: paidNow),
   );
   if (accountId == null) return false;
-  final before = app.freelanceOwed;
   final key = await app.recordTrip(t, accountId);
-  await store.finish(t, previous: before, fin: key, accountId: accountId);
+  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId);
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
   return true;
 }
@@ -809,18 +882,22 @@ class _ArriveSheetState extends State<_ArriveSheet> {
               const SizedBox(height: 8),
               Text('يُسجَّل في العمل الحر هكذا:', style: theme.textTheme.bodyMedium),
               const SizedBox(height: 6),
-              line('المحصّل من العميل', t.collected),
-              line('التوصيل (دخل لك)', t.fees),
+              line('كاش استلمته', t.collected),
+              line('مندوب (دخل لك)', t.fees),
+              if (t.rates.bonus > 0) line('مبلغك الإضافي الثابت (دخل لك)', t.rates.bonus),
               for (final x in widget.paidNow) line('${x.name} (جهة ثانية، تُسدَّد الآن)', x.amount),
               line(
-                t.remaining >= 0 ? 'يُضاف لما تدين به ${forName(widget.weekly)}' : 'لك عند ${widget.weekly}',
-                t.remaining.abs(),
+                t.owed >= 0 ? 'يُضاف لما تدين به ${forName(widget.weekly)}' : 'لك عند ${widget.weekly}',
+                t.owed.abs(),
                 bold: true,
               ),
               if (t.deferred > 0)
                 Text('منه للمختصين على الحساب: ${formatMoney(t.deferred)}', style: theme.textTheme.bodySmall),
               const Divider(height: 24),
-              Text('أين المبلغ الذي استلمته؟', style: theme.textTheme.titleSmall),
+              Text(
+                t.collected > 0 ? 'أين الكاش الذي استلمته؟' : 'من أي حساب دفعت للمختصين؟',
+                style: theme.textTheme.titleSmall,
+              ),
               RadioGroup<String>(
                 groupValue: _account,
                 onChanged: (v) => setState(() => _account = v),
