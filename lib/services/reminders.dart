@@ -197,4 +197,49 @@ class Reminders {
       );
     }
   }
+
+  static const _tripDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'trip_alerts',
+      'تنبيهات المشاوير',
+      channelDescription: 'وقت التحرك للمرور على المختص',
+      importance: Importance.max,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.alarm,
+    ),
+  );
+
+  /// «تحرّك الآن» notices of the open trip (ids 300–319, replaced each time).
+  Future<void> scheduleTrip(List<({DateTime when, String title, String body})> items) async {
+    if (!_ready) return;
+    for (var n = 300; n < 320; n++) {
+      await _plugin.cancel(id: n);
+    }
+    for (var k = 0; k < items.length && k < 20; k++) {
+      final i = items[k];
+      final when = tz.TZDateTime.from(i.when, tz.local);
+      try {
+        await _plugin.zonedSchedule(
+          id: 300 + k,
+          title: i.title,
+          body: i.body,
+          payload: 'trip',
+          scheduledDate: when,
+          notificationDetails: _tripDetails,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+      } catch (_) {
+        // No exact alarms allowed: a few minutes late is better than nothing.
+        await _plugin.zonedSchedule(
+          id: 300 + k,
+          title: i.title,
+          body: i.body,
+          payload: 'trip',
+          scheduledDate: when,
+          notificationDetails: _tripDetails,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+      }
+    }
+  }
 }

@@ -6,7 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../data/db.dart';
 import '../util/format.dart';
-import 'device.dart' show clockText, driveMinutes, roundUp5;
+import 'device.dart' show Drive, clockText, driveInfo, roundUp5;
 import 'english.dart';
 import 'geo.dart';
 import 'messages.dart';
@@ -44,6 +44,12 @@ class MishwarStore extends ChangeNotifier {
   /// Orders kept to finish later (e.g. the specialist isn't known yet).
   List<SavedDraft> drafts = [];
 
+  /// Minutes before a pickup that the «تحرّك الآن» notice comes.
+  int alertLead = 20;
+
+  /// Schedules the «تحرّك الآن» notices (set by the app; replaced on every save).
+  static void Function(List<({DateTime when, String title, String body})>)? onAlerts;
+
   /// His own Google Maps key (Routes API): drive times with traffic. Empty = the free service.
   String mapsKey = '';
 
@@ -78,6 +84,7 @@ class MishwarStore extends ChangeNotifier {
     mapsKey = (j['maps_key'] ?? '') as String;
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
     seeded = j['seeded'] == true;
+    alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
   }
 
   Map<String, dynamic> toJson() => {
@@ -94,6 +101,7 @@ class MishwarStore extends ChangeNotifier {
     'maps_key': mapsKey,
     'drafts': drafts.map((e) => e.toJson()).toList(),
     'seeded': seeded,
+    'alert_lead': alertLead,
   };
 
   /// Restores what a backup file holds (it replaces what is here).
@@ -110,6 +118,7 @@ class MishwarStore extends ChangeNotifier {
   /// Writes everything; typing in a field writes once it pauses.
   Future<void> save({bool now = false}) {
     notifyListeners();
+    _alerts();
     _timer?.cancel();
     if (now) return _write();
     _timer = Timer(const Duration(milliseconds: 400), _write);
@@ -120,6 +129,34 @@ class MishwarStore extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     await db.setMeta(_key, jsonEncode(toJson()));
+  }
+
+  String _alertSig = '';
+
+  /// «تحرّك الآن» before each pickup of the open trip still ahead.
+  void _alerts() {
+    final cb = onAlerts;
+    if (cb == null) return;
+    final now = DateTime.now();
+    final t = active;
+    final list = [
+      for (final x in t?.specs ?? const <TripSpec>[])
+        if (x.pickup != null && x.pickup!.subtract(Duration(minutes: alertLead)).isAfter(now))
+          (
+            when: x.pickup!.subtract(Duration(minutes: alertLead)),
+            title: 'تحرّك الآن إلى ${x.name}',
+            body: 'وقت المرور عليه ${clockText(x.pickup!)} · مشوار ${t!.no}',
+          ),
+    ];
+    final sig = list.map((e) => '${e.when}|${e.title}').join(';');
+    if (sig == _alertSig) return;
+    _alertSig = sig;
+    cb(list);
+  }
+
+  void setAlertLead(int m) {
+    alertLead = m;
+    save();
   }
 
   /// Writes what is waiting (before leaving a page).
@@ -255,7 +292,8 @@ class MishwarStore extends ChangeNotifier {
   /// [here]. Returns how many got a time.
   Future<int> setPickups(Trip t, {LatLng? here, DateTime? now, Future<int?> Function(List<LatLng>)? drive}) async {
     final at = now ?? DateTime.now();
-    final go = drive ?? (pts) => driveMinutes(pts, googleKey: mapsKey);
+    final go = drive ?? (pts) async => (await driveInfo(pts, googleKey: mapsKey))?.minutes;
+    if (here != null) t.startLoc = here;
     final d = t.dests.where((x) => x.loc != null).firstOrNull;
     if (d == null) return 0;
     final session = d.eta ?? (d.byRoute ? null : parseClock(d.time, at));
@@ -281,6 +319,89 @@ class MishwarStore extends ChangeNotifier {
     return n;
   }
 
+  /// The kilometres of [t] at «وصلت»: from where I set off past the
+  /// specialists, then on to the customers.
+  Future<void> measure(Trip t, {Future<Drive?> Function(List<LatLng>)? drive}) async {
+    final go = drive ?? (pts) => driveInfo(pts, googleKey: mapsKey);
+    final specs = [for (final x in t.specs) ?specialist(x.sid)?.loc];
+    final custs = [for (final d in t.dests) ?d.loc];
+    final toSpecs = [?t.startLoc, ...specs];
+    if (toSpecs.length >= 2) t.kmSpecs = (await go(toSpecs))?.km ?? 0;
+    final last = specs.isNotEmpty ? specs.last : t.startLoc;
+    final toCusts = [?last, ...custs];
+    if (toCusts.length >= 2) t.kmCustomers = (await go(toCusts))?.km ?? 0;
+    await save(now: true);
+  }
+
+  /// The order to take the specialists back, from the last customer.
+  List<LatLng> returnPoints(Trip t) {
+    final from = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final homes = [for (final x in t.specs) ?specialist(x.sid)?.loc];
+    if (from == null || homes.isEmpty) return const [];
+    return [from, ...bestOrder(homes, (p) => p, origin: from)];
+  }
+
+  /// «انتهت الجلسة»: the real length is kept; with [back] the drive taking the
+  /// specialists home is counted too.
+  Future<void> endSession(
+    Trip t, {
+    bool back = false,
+    DateTime? at,
+    Future<Drive?> Function(List<LatLng>)? drive,
+  }) async {
+    t.sessionEnd = at ?? DateTime.now();
+    t.returned = back;
+    await save(now: true);
+    if (!back) return;
+    final pts = returnPoints(t);
+    if (pts.length < 2) return;
+    final go = drive ?? (p) => driveInfo(p, googleKey: mapsKey);
+    t.kmReturn = (await go(pts))?.km ?? 0;
+    await save(now: true);
+  }
+
+  /// Customers served before with this phone, one per place (newest first).
+  List<Dest> placesOf(String phone) {
+    final p = normPhone(phone);
+    if (p.length < 9) return const [];
+    final out = <Dest>[];
+    for (final t in trips.reversed) {
+      for (final d in t.dests) {
+        if (normPhone(d.phone) != p || (d.loc == null && d.address.isEmpty)) continue;
+        final same = out.any(
+          (o) =>
+              (o.loc != null && d.loc != null && distanceKm(o.loc!, d.loc!) < 0.15) ||
+              (o.loc == null && o.address == d.address),
+        );
+        if (!same) out.add(d);
+      }
+    }
+    return out;
+  }
+
+  /// «Are you available at 10:00 pm?» with the service and its length.
+  String availabilityMsg(ParsedOrder p, DateTime? at) {
+    final d = Dest(id: '', services: p.services, serviceIds: p.serviceIds, hours: p.hours);
+    return [
+      at == null ? 'Are you available now?' : 'Are you available at ${clockEn(at)}?',
+      '${destEnglish(d, services)} (${hoursEn(p.hours)})',
+    ].join('\n');
+  }
+
+  /// When I'd pick [x] up for [p]: back from its time by the drive to the customer.
+  Future<DateTime?> pickupFor(ParsedOrder p, Specialist x, {Future<Drive?> Function(List<LatLng>)? drive}) async {
+    final session = p.byRoute ? null : parseClock(p.time, DateTime.now());
+    if (session == null) return null;
+    int minutes;
+    if (x.loc != null && p.loc != null) {
+      final go = drive ?? (pts) => driveInfo(pts, googleKey: mapsKey);
+      minutes = (await go([x.loc!, p.loc!]))?.minutes ?? (distanceKm(x.loc!, p.loc!) * 1.4 / 40 * 60).ceil();
+    } else {
+      minutes = 20;
+    }
+    return session.subtract(Duration(minutes: pickupLead(minutes)));
+  }
+
   /// Moves a pickup time by [minutes].
   void shiftPickup(TripSpec sp, int minutes) {
     if (sp.pickup == null) return;
@@ -295,7 +416,11 @@ class MishwarStore extends ChangeNotifier {
     int score(Specialist x) =>
         (p.nationality.isNotEmpty && sameNationality(x.nationality, p.nationality) ? 0 : 2) +
         (p.male != null && x.male != p.male ? 1 : 0);
-    return List.of(specialists)..sort((a, b) => score(a).compareTo(score(b)));
+    double far(Specialist x) => x.loc == null || p.loc == null ? 1e6 : distanceKm(x.loc!, p.loc!);
+    return List.of(specialists)..sort((a, b) {
+      final c = score(a).compareTo(score(b));
+      return c != 0 ? c : far(a).compareTo(far(b));
+    });
   }
 
   /// Reads an order into the open trip (or a new one). Returns what was read and the new customer.

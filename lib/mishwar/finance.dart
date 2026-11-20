@@ -1,6 +1,7 @@
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
+import '../util/format.dart';
 import 'models.dart';
 
 /// A trip's money in the freelance records («العمل الحر»).
@@ -53,5 +54,28 @@ extension TripMoney on AppState {
     if (t.fin.isEmpty) return;
     await toPersonalSpace();
     await deleteFreelance(t.fin);
+  }
+}
+
+/// Checks each finished trip against what is in the freelance records.
+extension TripCheck on AppState {
+  /// Trips of [list] whose freelance record is gone or no longer matches, with why.
+  List<(Trip, String)> tripMismatches(Iterable<Trip> list) {
+    final byId = {for (final r in freelanceReceipts) r.id: r};
+    final out = <(Trip, String)>[];
+    for (final t in list) {
+      if (!t.done || t.fin.isEmpty) continue;
+      final r = byId[t.fin];
+      if (r == null) {
+        out.add((t, 'سجلّه في العمل الحر محذوف'));
+      } else if (r.mine != t.fees + t.rates.bonus) {
+        out.add((t, 'دخلك المسجّل ${formatMoney(r.mine)} بدل ${formatMoney(t.fees + t.rates.bonus)}'));
+      } else if (r.secondPart != t.paidNow) {
+        out.add((t, 'المدفوع للمختصين المسجّل ${formatMoney(r.secondPart)} بدل ${formatMoney(t.paidNow)}'));
+      } else if (t.owed >= 0 && r.firstPart != t.owed) {
+        out.add((t, 'المضاف للعمل الحر ${formatMoney(r.firstPart)} بدل ${formatMoney(t.owed)}'));
+      }
+    }
+    return out;
   }
 }

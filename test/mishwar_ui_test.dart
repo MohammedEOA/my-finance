@@ -13,7 +13,9 @@ import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart' show districtAt;
 import 'package:my_finance/mishwar/store.dart';
+import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/ui/lists_screen.dart';
+import 'package:my_finance/mishwar/ui/report_screen.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
@@ -358,10 +360,16 @@ void main() {
     expect(find.text('1.5'), findsOneWidget);
     expect(find.textContaining('لم يُذكر مختص في الرسالة: اختر بنفسك'), findsOneWidget);
     expect(find.textContaining('المطلوب: امرأة · فلبينية'), findsOneWidget);
-    final chips = tester.widgetList<FilterChip>(find.byType(FilterChip)).toList();
-    expect((chips.first.label as Text).data, 'ماريا · امرأة · فلبينية', reason: 'the asked nationality first');
+    final names = tester.widgetList<Checkbox>(find.byType(Checkbox)).length;
+    expect(names, greaterThanOrEqualTo(4));
+    final first = find.text('ماريا');
+    final sara = find.text('سارة');
+    expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(sara).dy), reason: 'the asked nationality first');
+    expect(find.text('متاح؟'), findsWidgets);
     await shot(tester, 'trip-review');
-    await tester.tap(find.text('ماريا · امرأة · فلبينية'));
+    await tester.ensureVisible(first);
+    await tester.pump();
+    await tester.tap(first);
     await tester.pump();
     // Correct the amount before starting.
     await tester.enterText(find.widgetWithText(TextField, 'المبلغ (ريال)').last, '500');
@@ -411,7 +419,9 @@ void main() {
     // Later: open it, pick Sara, start.
     await tester.tap(find.text('أكمل'));
     await settle(tester);
-    await tester.tap(find.text('سارة · امرأة'));
+    await tester.ensureVisible(find.text('سارة'));
+    await tester.pump();
+    await tester.tap(find.text('سارة'));
     await tester.pump();
     final go = find.text('صحيح، ابدأ المشوار');
     await tester.ensureVisible(go);
@@ -470,5 +480,110 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'بالإنجليزي (لرسالة المختص)'), 'Medical massage');
     await settle(tester);
     expect(m.services.single.en, 'Medical massage');
+  });
+
+  testWidgets('sorting districts by ticking them under a category', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.districts
+      ..clear()
+      ..addAll([
+        District(id: 'a', name: 'الروضة'),
+        District(id: 'b', name: 'الصفا'),
+        District(id: 'c', name: 'النعيم'),
+      ]);
+    m.tierPrices = [3000, 4000, 5000];
+    await show(tester, s, m, const DistrictSortScreen());
+    expect(find.text('غير مصنّفة (3)'), findsOneWidget);
+    // Near: tick Al-Rawdah and Al-Safa.
+    await tester.tap(find.text('الروضة'));
+    await tester.tap(find.text('الصفا'));
+    await settle(tester);
+    expect(m.districts.map((d) => d.tier), [0, 0, -1]);
+    // Middle: Al-Safa shows it is «قريبة»; a tap moves it.
+    await tester.tap(find.text('متوسطة (0)'));
+    await settle(tester);
+    expect(find.text('قريبة'), findsNWidgets(2));
+    await shot(tester, 'trip-sort');
+    await tester.tap(find.widgetWithText(ActionChip, 'قريبة').last);
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'متوسطة'));
+    await settle(tester);
+    expect(m.districts[1].tier, 1, reason: 'Al-Safa moved');
+    // The unsorted: one button per category.
+    await tester.tap(find.text('غير مصنّفة (1)'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ActionChip, 'سعر خاص'));
+    await settle(tester);
+    expect(m.districts[2].special, isTrue);
+    expect(find.text('غير مصنّفة (0)'), findsOneWidget);
+  });
+
+  testWidgets('a known customer\'s places, the end of the session, kilometres and the report', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    // A trip last week to this customer, in Al-Malqa.
+    final old = Trip(
+      id: 'old',
+      no: 1,
+      createdAt: DateTime.now().subtract(const Duration(days: 9)),
+      done: true,
+      doneAt: DateTime.now().subtract(const Duration(days: 9)),
+      dests: [
+        Dest(id: 'x', phone: '966551234567', districtId: 'd1', address: 'فيلا 12', loc: const LatLng(24.77, 46.60)),
+      ],
+    );
+    m.trips.add(old);
+    await show(tester, s, m, const TripScreen());
+    await tester.enterText(find.widgetWithText(TextField, 'رسالة الطلب'), '0551234567\nمساج\n300 ريال\nسارة\nالساعة 9');
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    expect(find.textContaining('عميل سابق'), findsOneWidget);
+    await tester.tap(find.text('حي الملقا · فيلا 12'));
+    await settle(tester);
+    final go = find.text('صحيح، ابدأ المشوار');
+    await tester.ensureVisible(go);
+    await tester.pump();
+    await tester.tap(go);
+    await settle(tester);
+    final t = m.active!;
+    expect(t.dests.single.loc, const LatLng(24.77, 46.60));
+    expect(OrderDraft.message.text, isEmpty, reason: 'the fields empty for the next order');
+    expect(t.dests.single.address, 'فيلا 12');
+    expect(t.dests.single.old, isTrue);
+
+    // Recorded at «وصلت» 70 minutes ago; kilometres measured.
+    final key = (await tester.runAsync(() => s.recordTrip(t, s.accounts.first.id)))!;
+    await tester.runAsync(
+      () => m.finish(t, weekOf: (d) => DateTime(d.year, d.month, d.day), fin: key, accountId: s.accounts.first.id),
+    );
+    t
+      ..startLoc = const LatLng(24.60, 46.60)
+      ..doneAt = DateTime.now().subtract(const Duration(minutes: 70));
+    await tester.runAsync(() => m.measure(t, drive: (pts) async => (minutes: 10, km: pts.length * 5.0)));
+    expect((t.kmSpecs, t.kmCustomers), (10.0, 10.0));
+    await show(tester, s, m, const TripScreen());
+    expect(find.text('جلسة مشوار ${t.no}'), findsOneWidget);
+    await shot(tester, 'trip-session');
+    await tester.tap(find.text('انتهت الجلسة'));
+    await settle(tester);
+    expect(find.text('أرجع المختصين لمواقعهم'), findsOneWidget);
+    await tester.tap(find.text('إنهاء فقط'));
+    await settle(tester);
+    expect(t.actualMinutes, inInclusiveRange(69, 71));
+    expect(find.text('جلسة مشوار ${t.no}'), findsNothing);
+    await tester.runAsync(
+      () => m.endSession(t, back: true, at: t.sessionEnd, drive: (pts) async => (minutes: 9, km: 7.5)),
+    );
+    expect(t.kmReturn, 7.5);
+
+    await show(tester, s, m, const TripReportScreen());
+    expect(find.text('مطابق'), findsOneWidget);
+    expect(find.text('27.5 كم'), findsOneWidget);
+    expect(find.text('أطول من المحدد'), findsOneWidget);
+    await shot(tester, 'trip-report');
+    // The freelance record is removed by hand: the report and the trips page say so.
+    await tester.runAsync(() => s.deleteFreelance(key));
+    await show(tester, s, m, const TripReportScreen());
+    expect(find.text('1 غير مطابق'), findsOneWidget);
+    expect(find.textContaining('سجلّه في العمل الحر محذوف'), findsOneWidget);
   });
 }

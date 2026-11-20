@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -17,6 +19,7 @@ import '../store.dart';
 import '../text.dart';
 import 'history_screen.dart';
 import 'lists_screen.dart';
+import 'report_screen.dart';
 import 'widgets.dart';
 
 /// The order text being typed or shared in, kept across tabs.
@@ -125,6 +128,11 @@ class _TripScreenState extends State<TripScreen> {
             ),
           ),
           IconButton(
+            tooltip: 'تقرير المشاوير',
+            icon: const Icon(Icons.insights_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripReportScreen())),
+          ),
+          IconButton(
             tooltip: 'سجل المشاوير',
             icon: const Icon(Icons.history),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripHistoryScreen())),
@@ -147,6 +155,8 @@ class _TripScreenState extends State<TripScreen> {
   List<Widget> _idle(MishwarStore s) {
     final done = s.lastDoneId == null ? null : s.trip(s.lastDoneId!);
     return [
+      const MismatchBanner(),
+      for (final x in s.finished.where((x) => x.inSession)) SessionCard(trip: x),
       if (done != null) GroupMessageCard(trip: done, onHide: s.hideGroupMessage),
       const DraftsCard(),
       const NewOrderCard(first: true),
@@ -167,6 +177,7 @@ class _TripScreenState extends State<TripScreen> {
     final free = s.specialists.where((x) => !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
+      for (final x in s.finished.where((x) => x.inSession)) SessionCard(trip: x),
       Section(
         title: 'المسار',
         trailing: TextButton.icon(
@@ -175,6 +186,7 @@ class _TripScreenState extends State<TripScreen> {
             final here = await currentLocation();
             if (!mounted) return;
             setState(() => _here = here);
+            if (here != null) t.startLoc = here;
             s.orderSpecs(t, from: here);
             s.save(now: true);
             toast(
@@ -563,7 +575,8 @@ class NewOrderCard extends StatelessWidget {
     final read = s.parse(m, l);
     // Show what was read so a mistake is put right before it is used.
     final what = await reviewOrder(context, read);
-    if (what == null || !context.mounted) return;
+    // Used (started or kept as a draft): the fields empty for the next order.
+    if (what == null) return;
     OrderDraft.message.clear();
     OrderDraft.location.clear();
   }
@@ -1041,6 +1054,8 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   if (accountId == null) return false;
   final key = await app.recordTrip(t, accountId);
   await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId);
+  // The kilometres for the reports, in the background.
+  unawaited(store.measure(t).catchError((Object _) {}));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
   return true;
 }
@@ -1138,6 +1153,62 @@ class OrderReviewSheet extends StatefulWidget {
 
 class _OrderReviewSheetState extends State<OrderReviewSheet> {
   static String _hoursText(double h) => h == h.roundToDouble() ? '${h.toInt()}' : '$h';
+  bool _all = false;
+  String? _asking;
+
+  /// One specialist: tick to take them; ask on WhatsApp if they are free.
+  Widget _specRow(MishwarStore s, ParsedOrder p, Specialist x) {
+    final on = p.specIds.contains(x.id);
+    final far = x.loc == null || p.loc == null ? null : distanceKm(x.loc!, p.loc!);
+    return Material(
+      color: on ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.5) : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => on ? p.specIds.remove(x.id) : p.specIds.add(x.id)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Checkbox(
+                value: on,
+                onChanged: (v) => setState(() => v == true ? p.specIds.add(x.id) : p.specIds.remove(x.id)),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(x.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(
+                      [x.about, if (far != null) '${far.toStringAsFixed(far < 10 ? 1 : 0)} كم'].join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _asking != null
+                    ? null
+                    : () async {
+                        setState(() => _asking = x.id);
+                        final at = await s.pickupFor(p, x);
+                        if (!mounted) return;
+                        setState(() => _asking = null);
+                        await openLink(
+                          whatsappUrl(x.phone.isEmpty ? '' : normPhone(x.phone), s.availabilityMsg(p, at)),
+                        );
+                      },
+                icon: _asking == x.id
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.chat_outlined, size: 18),
+                label: const Text('متاح؟'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1229,6 +1300,33 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 onChanged: (v) => setState(() => p.districtId = v ?? ''),
               ),
               Row(children: [const Text('الموقع  '), locPill(p.loc != null, p.locRaw)]),
+              if (s.placesOf(p.phone).isNotEmpty) ...[
+                Text('عميل سابق: اختر أحد مواقعه أو أبقِ الموقع الجديد', style: TextStyle(color: gold)),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final x in s.placesOf(p.phone))
+                      ChoiceChip(
+                        label: Text(
+                          [
+                            if (s.districtName(x).isNotEmpty) 'حي ${s.districtName(x)}',
+                            if (x.address.isNotEmpty) x.address,
+                          ].join(' · ').ifEmpty('موقع سابق'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        selected: p.loc != null && x.loc != null && distanceKm(p.loc!, x.loc!) < 0.15,
+                        onSelected: (_) => setState(() {
+                          p.old = true;
+                          p.loc = x.loc;
+                          p.locRaw = x.locRaw;
+                          if (x.districtId.isNotEmpty) p.districtId = x.districtId;
+                          if (x.address.isNotEmpty) p.address = x.address;
+                        }),
+                      ),
+                  ],
+                ),
+              ],
               if (p.address.isNotEmpty) FieldText(value: p.address, label: 'العنوان', onChanged: (v) => p.address = v),
               if (p.notes.isNotEmpty)
                 FieldText(value: p.notes, label: 'ملاحظات', maxLines: 3, onChanged: (v) => p.notes = v),
@@ -1243,19 +1341,15 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 Text('المطلوب: $asked', style: theme.textTheme.bodySmall),
               if (s.specialists.isEmpty)
                 const Text('لا يوجد مختصون مسجّلون بعد.')
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final x in s.suggested(p))
-                      FilterChip(
-                        label: Text('${x.name} · ${x.about}'),
-                        selected: p.specIds.contains(x.id),
-                        onSelected: (on) => setState(() => on ? p.specIds.add(x.id) : p.specIds.remove(x.id)),
-                      ),
-                  ],
-                ),
+              else ...[
+                if (p.loc != null) Text('الأقرب للعميل أولاً.', style: theme.textTheme.bodySmall),
+                for (final x in _all ? s.suggested(p) : s.suggested(p).take(6)) _specRow(s, p, x),
+                if (!_all && s.specialists.length > 6)
+                  TextButton(
+                    onPressed: () => setState(() => _all = true),
+                    child: Text('عرض الكل (${s.specialists.length})'),
+                  ),
+              ],
               const SizedBox(height: 4),
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
@@ -1272,6 +1366,121 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// «A session in progress»: its set length, the time so far, and «انتهت الجلسة».
+class SessionCard extends StatelessWidget {
+  final Trip trip;
+  const SessionCard({super.key, required this.trip});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = trip;
+    final so = DateTime.now().difference(t.doneAt!).inMinutes;
+    final over = so - t.plannedMinutes;
+    return Section(
+      title: 'جلسة مشوار ${t.no}',
+      accent: const Color(0xFF0B7A5F).withValues(alpha: 0.5),
+      children: [
+        Text('بدأت ${clockText(t.doneAt!)} · المحددة ${minutesText(t.plannedMinutes)}'),
+        Text(
+          over > 0 ? 'مضى ${minutesText(so)} (زادت ${minutesText(over)})' : 'مضى ${minutesText(so)}',
+          style: TextStyle(fontWeight: FontWeight.w600, color: over > 0 ? Theme.of(context).colorScheme.error : null),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          onPressed: () => endSession(context, t),
+          icon: const Icon(Icons.flag_outlined),
+          label: const Text('انتهت الجلسة'),
+        ),
+      ],
+    );
+  }
+}
+
+/// «90 دقيقة» / «ساعة و10 د».
+String minutesText(int m) {
+  if (m < 60) return '$m دقيقة';
+  final h = m ~/ 60, r = m % 60;
+  final hs = h == 1 ? 'ساعة' : (h == 2 ? 'ساعتين' : '$h ساعات');
+  return r == 0 ? hs : '$hs و$r د';
+}
+
+/// «انتهت الجلسة»: take the specialists back, go on to the next trip, or just end.
+Future<void> endSession(BuildContext context, Trip t) async {
+  final s = context.read<MishwarStore>();
+  final next = s.drafts.isNotEmpty || s.active != null;
+  final back = s.returnPoints(t).length >= 2;
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Text('انتهت جلسة مشوار ${t.no}', style: Theme.of(c).textTheme.titleLarge),
+            Text(
+              'المحددة ${minutesText(t.plannedMinutes)} · استغرقت ${minutesText(DateTime.now().difference(t.doneAt!).inMinutes)}',
+            ),
+            if (back)
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(c, 'back'),
+                icon: const Icon(Icons.u_turn_left),
+                label: const Text('أرجع المختصين لمواقعهم'),
+              ),
+            if (next)
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(c, 'next'),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('انتقل للمشوار التالي'),
+              ),
+            OutlinedButton(onPressed: () => Navigator.pop(c, 'end'), child: const Text('إنهاء فقط')),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  await s.endSession(t, back: choice == 'back');
+  if (!context.mounted) return;
+  if (choice == 'back') {
+    final pts = s.returnPoints(t);
+    await openLink(routeUrl(pts.sublist(1), origin: pts.first));
+  } else if (choice == 'next' && s.active == null && s.drafts.isNotEmpty) {
+    await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
+  }
+}
+
+/// A warning when a trip of this week no longer matches the freelance records.
+class MismatchBanner extends StatelessWidget {
+  const MismatchBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final app = context.watch<AppState>();
+    final week = TripMoney.weekOfMoment(DateTime.now());
+    final bad = app.tripMismatches(s.finished.where((t) => TripMoney.weekOfMoment(t.doneAt ?? t.createdAt) == week));
+    if (bad.isEmpty) return const SizedBox.shrink();
+    final c = Theme.of(context).colorScheme;
+    return Card(
+      color: c.errorContainer,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: ListTile(
+        leading: Icon(Icons.warning_amber_rounded, color: c.onErrorContainer),
+        title: Text(
+          '${bad.length} مشوار هذا الأسبوع لا يطابق العمل الحر',
+          style: TextStyle(color: c.onErrorContainer, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text('مشوار ${bad.first.$1.no}: ${bad.first.$2}', style: TextStyle(color: c.onErrorContainer)),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripReportScreen())),
       ),
     );
   }

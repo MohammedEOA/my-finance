@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../state/app_state.dart';
+import '../../state/freelance.dart';
+import '../../util/format.dart';
+import '../finance.dart';
+import '../models.dart';
+import '../store.dart';
+import 'trip_screen.dart' show minutesText;
+import 'widgets.dart';
+
+enum _Period { week, month, lastMonth }
+
+/// The trips over a week or a month: money, sessions, kilometres, time kept,
+/// and whether everything matches the freelance records.
+class TripReportScreen extends StatefulWidget {
+  const TripReportScreen({super.key});
+
+  @override
+  State<TripReportScreen> createState() => _TripReportScreenState();
+}
+
+class _TripReportScreenState extends State<TripReportScreen> {
+  _Period _p = _Period.week;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppState>().toPersonalSpace();
+    });
+  }
+
+  (DateTime, DateTime) _range(DateTime now) => switch (_p) {
+    _Period.week => (TripMoney.weekOfMoment(now).add(const Duration(hours: 4)), now.add(const Duration(days: 1))),
+    _Period.month => (DateTime(now.year, now.month), DateTime(now.year, now.month + 1)),
+    _Period.lastMonth => (DateTime(now.year, now.month - 1), DateTime(now.year, now.month)),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final app = context.watch<AppState>();
+    final now = DateTime.now();
+    final (from, to) = _range(now);
+    final list = [
+      for (final t in s.finished)
+        if (!(t.doneAt ?? t.createdAt).isBefore(from) && (t.doneAt ?? t.createdAt).isBefore(to)) t,
+    ];
+    final ended = list.where((t) => t.actualMinutes != null).toList();
+    int diff(Trip t) => t.actualMinutes! - t.plannedMinutes;
+    final onTime = ended.where((t) => diff(t).abs() <= 5).length;
+    final longer = ended.where((t) => diff(t) > 5).length;
+    final shorter = ended.where((t) => diff(t) < -5).length;
+    final unmeasured = list.where((t) => t.kmSpecs == 0 && t.kmCustomers == 0).length;
+    final bad = app.tripMismatches(list);
+    double km(double Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
+    String kmText(double v) => '${v.toStringAsFixed(1)} كم';
+    int sum(int Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('تقرير المشاوير')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: SegmentedButton<_Period>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: _Period.week, label: Text('هذا الأسبوع')),
+                ButtonSegment(value: _Period.month, label: Text('هذا الشهر')),
+                ButtonSegment(value: _Period.lastMonth, label: Text('الشهر الماضي')),
+              ],
+              selected: {_p},
+              onSelectionChanged: (v) => setState(() => _p = v.first),
+            ),
+          ),
+          Section(
+            title: 'مطابقة العمل الحر',
+            trailing: Pill(
+              bad.isEmpty ? 'مطابق' : '${bad.length} غير مطابق',
+              bad.isEmpty ? const Color(0xFF0B7A5F) : theme.colorScheme.error,
+            ),
+            children: [
+              if (bad.isEmpty)
+                Text(
+                  list.isEmpty
+                      ? 'لا مشاوير في هذه الفترة.'
+                      : 'كل المشاوير (${list.length}) مسجّلة في العمل الحر بنفس مبالغها.',
+                )
+              else
+                for (final (t, why) in bad)
+                  Text('مشوار ${t.no}: $why', style: TextStyle(color: theme.colorScheme.error)),
+              _row('جلسات المشاوير (للعمل الحر)', formatMoney(sum((t) => t.remaining))),
+              _row('مستحق للعمل الحر الآن', formatMoney(app.freelanceOwed)),
+            ],
+          ),
+          Section(
+            title: 'المال والجلسات',
+            children: [
+              _row('عدد المشاوير', '${list.length}'),
+              _row('عدد الجلسات', '${list.fold(0, (a, t) => a + t.dests.length)}'),
+              _row('الكاش المستلم', formatMoney(sum((t) => t.collected))),
+              _row('دخلك (مندوب + الإضافي)', formatMoney(sum((t) => t.fees + t.rates.bonus)), bold: true),
+              _row('للمختصين', formatMoney(sum((t) => t.allSpecs))),
+            ],
+          ),
+          Section(
+            title: 'الكيلومترات',
+            children: [
+              _row('للوصول للمختصين', kmText(km((t) => t.kmSpecs))),
+              _row('من المختصين للعملاء', kmText(km((t) => t.kmCustomers))),
+              _row('إرجاع المختصين', kmText(km((t) => t.kmReturn))),
+              const Divider(height: 1),
+              _row('المجموع', kmText(km((t) => t.km)), bold: true),
+              if (unmeasured > 0)
+                Text(
+                  '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت).',
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
+          ),
+          Section(
+            title: 'وقت الجلسات',
+            children: [
+              if (ended.isEmpty)
+                const Text('لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.')
+              else ...[
+                _row('في وقتها (±5 دقائق)', '$onTime'),
+                _row('أطول من المحدد', '$longer'),
+                _row('أقصر من المحدد', '$shorter'),
+                const Divider(height: 1),
+                for (final t in ended)
+                  _row(
+                    'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
+                    '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
+                    color: diff(t).abs() <= 5
+                        ? null
+                        : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                  ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(String a, String b, {bool bold = false, Color? color}) {
+    final st = TextStyle(fontWeight: bold ? FontWeight.w700 : null, color: color);
+    return Row(
+      children: [
+        Expanded(child: Text(a, style: st)),
+        Text(b, style: st),
+      ],
+    );
+  }
+}

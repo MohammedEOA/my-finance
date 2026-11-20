@@ -110,20 +110,26 @@ class SharedIn {
   }
 }
 
-/// Minutes of driving through [points] in order, from OSRM (OpenStreetMap
-/// routing, free and without a key; it does not know about traffic). Null
-/// when it can't be reached.
-Future<int?> driveMinutes(List<LatLng> points, {String googleKey = ''}) async {
+/// A drive: its minutes and kilometres.
+typedef Drive = ({int minutes, double km});
+
+/// Minutes of driving through [points] in order. With his Google key the time
+/// counts today's traffic; otherwise (or if Google fails) it comes from OSRM
+/// (OpenStreetMap routing, free, no key, no traffic). Null when unreachable.
+Future<int?> driveMinutes(List<LatLng> points, {String googleKey = ''}) async =>
+    (await driveInfo(points, googleKey: googleKey))?.minutes;
+
+/// Minutes and kilometres of driving through [points] in order.
+Future<Drive?> driveInfo(List<LatLng> points, {String googleKey = ''}) async {
   if (points.length < 2) return null;
   if (googleKey.isNotEmpty) {
-    final g = await googleDriveMinutes(points, googleKey);
+    final g = await _google(points, googleKey);
     if (g != null) return g;
   }
-  return _osrmMinutes(points);
+  return _osrm(points);
 }
 
-/// The drive with today's traffic, from Google's Routes API (his own key).
-Future<int?> googleDriveMinutes(List<LatLng> points, String key) async {
+Future<Drive?> _google(List<LatLng> points, String key) async {
   Map<String, dynamic> wp(LatLng p) => {
     'location': {
       'latLng': {'latitude': p.lat, 'longitude': p.lng},
@@ -142,7 +148,7 @@ Future<int?> googleDriveMinutes(List<LatLng> points, String key) async {
     req.headers
       ..contentType = ContentType.json
       ..set('X-Goog-Api-Key', key)
-      ..set('X-Goog-FieldMask', 'routes.duration');
+      ..set('X-Goog-FieldMask', 'routes.duration,routes.distanceMeters');
     req.add(utf8.encode(body));
     final res = await req.close().timeout(const Duration(seconds: 12));
     final text = await res.transform(utf8.decoder).join();
@@ -150,9 +156,10 @@ Future<int?> googleDriveMinutes(List<LatLng> points, String key) async {
       debugPrint('google route ${res.statusCode}: $text');
       return null;
     }
-    final d = ((jsonDecode(text)['routes'] as List?)?.firstOrNull as Map?)?['duration'];
-    final secs = int.tryParse('$d'.replaceAll('s', ''));
-    return secs == null ? null : (secs / 60).ceil();
+    final r = (jsonDecode(text)['routes'] as List?)?.firstOrNull as Map?;
+    final secs = int.tryParse('${r?['duration']}'.replaceAll('s', ''));
+    if (secs == null) return null;
+    return (minutes: (secs / 60).ceil(), km: ((r?['distanceMeters'] as num?) ?? 0) / 1000);
   } catch (e) {
     debugPrint('google route failed: $e');
     return null;
@@ -161,16 +168,17 @@ Future<int?> googleDriveMinutes(List<LatLng> points, String key) async {
   }
 }
 
-Future<int?> _osrmMinutes(List<LatLng> points) async {
+Future<Drive?> _osrm(List<LatLng> points) async {
   final path = points.map((p) => '${p.lng},${p.lat}').join(';');
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await client.getUrl(Uri.parse('https://router.project-osrm.org/route/v1/driving/$path?overview=false'));
     final res = await req.close().timeout(const Duration(seconds: 12));
     final body = await res.transform(utf8.decoder).join();
-    final j = jsonDecode(body);
-    final secs = (j['routes'] as List?)?.firstOrNull?['duration'];
-    return secs is num ? (secs / 60).ceil() : null;
+    final r = (jsonDecode(body)['routes'] as List?)?.firstOrNull as Map?;
+    final secs = r?['duration'];
+    if (secs is! num) return null;
+    return (minutes: (secs / 60).ceil(), km: ((r?['distance'] as num?) ?? 0) / 1000);
   } catch (e) {
     debugPrint('route time failed: $e');
     return null;

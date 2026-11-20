@@ -9,6 +9,7 @@ import '../english.dart';
 import '../models.dart';
 import '../parser.dart' show norm;
 import '../store.dart';
+import '../text.dart';
 import 'widgets.dart';
 
 void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
@@ -50,6 +51,21 @@ class TripListsScreen extends StatelessWidget {
           ),
           _RatesCard(rates: s.rates),
           const MapsKeyCard(),
+          Section(
+            title: 'تنبيه «تحرّك الآن»',
+            children: [
+              FieldText(
+                value: '${s.alertLead}',
+                label: 'قبل وقت المرور على المختص بـ (دقيقة)',
+                keyboard: TextInputType.number,
+                onChanged: (v) => s.setAlertLead(int.tryParse(westernDigits(v)) ?? 20),
+              ),
+              Text(
+                'يصلك إشعار بهذا الوقت قبل كل مختص بعد حساب أوقات المرور.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
@@ -315,7 +331,7 @@ class _DistrictsScreenState extends State<DistrictsScreen> {
       for (final x in s.districts)
         if (q.isEmpty || x.names.any((n) => norm(n).contains(q))) x,
     ];
-    final unset = s.districts.where((x) => !x.hasTier && x.price == 0).length;
+    final unset = s.districts.where((x) => !x.sorted).length;
     return _ListPage(
       title: 'الأحياء (${s.districts.length})',
       addLabel: 'إضافة حي',
@@ -327,11 +343,11 @@ class _DistrictsScreenState extends State<DistrictsScreen> {
           const Text(
             'اختر بُعد كل حي، وسعره من «أسعار المندوب». يُعرف الحي من اسمه في الرسالة، وإن لم يُذكر فمن موقع العميل داخل حدوده.',
           ),
-          if (unset > 0)
-            Text(
-              '$unset حي بلا سعر بعد',
-              style: const TextStyle(color: Color(0xFF9A5F06), fontWeight: FontWeight.w600),
-            ),
+          FilledButton.icon(
+            onPressed: () => _push(context, const DistrictSortScreen()),
+            icon: const Icon(Icons.checklist, size: 18),
+            label: Text(unset > 0 ? 'صنّف الأحياء ($unset غير مصنّف)' : 'صنّف الأحياء'),
+          ),
           OutlinedButton.icon(
             onPressed: () => _importJeddah(s),
             icon: const Icon(Icons.download_outlined, size: 18),
@@ -384,6 +400,8 @@ class _DistrictCardState extends State<_DistrictCard> {
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                   ),
                 ),
+                if (!x.sorted) const Pill('غير مصنّف', Color(0xFF9A5F06)),
+                const SizedBox(width: 6),
                 Pill(n >= 3 ? 'له حدود' : 'بلا حدود', n >= 3 ? const Color(0xFF0B7A5F) : const Color(0xFF9A5F06)),
               ],
             ),
@@ -403,16 +421,16 @@ class _DistrictCardState extends State<_DistrictCard> {
                   ),
                 ChoiceChip(
                   visualDensity: VisualDensity.compact,
-                  label: Text(x.hasTier || x.price == 0 ? 'سعر خاص' : 'سعر خاص · ${formatMoney(x.price)}'),
-                  selected: !x.hasTier,
+                  label: Text(!x.special || x.price == 0 ? 'سعر خاص' : 'سعر خاص · ${formatMoney(x.price)}'),
+                  selected: x.special,
                   onSelected: (_) {
-                    x.tier = -1;
+                    x.tier = specialTier;
                     save();
                   },
                 ),
               ],
             ),
-            if (!x.hasTier)
+            if (x.special)
               MoneyField(
                 halalas: x.price,
                 label: 'السعر الخاص لهذا الحي',
@@ -772,6 +790,148 @@ class MapsKeyCard extends StatelessWidget {
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
+    );
+  }
+}
+
+/// Sorting the districts: pick a category, tick its districts. A district in
+/// another category shows it (a tap moves it); the unsorted ones have their own tab.
+class DistrictSortScreen extends StatefulWidget {
+  const DistrictSortScreen({super.key});
+
+  @override
+  State<DistrictSortScreen> createState() => _DistrictSortScreenState();
+}
+
+class _DistrictSortScreenState extends State<DistrictSortScreen> {
+  /// The category being filled; -1 = the unsorted ones.
+  int _tier = 0;
+  String _q = '';
+
+  static const _tiers = [0, 1, 2, specialTier, -1];
+  static String _label(int t) => t == -1 ? 'غير مصنّفة' : tierName(t);
+
+  void _set(MishwarStore s, District d, int tier) {
+    d.tier = tier;
+    s.save();
+  }
+
+  Future<void> _move(MishwarStore s, District d) async {
+    final to = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('نقل حي ${d.name} إلى', style: Theme.of(c).textTheme.titleMedium),
+            for (final t in _tiers)
+              ListTile(
+                title: Text(_label(t)),
+                trailing: d.tier == t ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(c, t),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (to != null) _set(s, d, to);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final q = norm(_q.trim());
+    int count(int t) => s.districts.where((d) => t == -1 ? !d.sorted : d.tier == t).length;
+    int rank(District d) => d.tier == _tier ? 0 : (!d.sorted ? 1 : 2);
+    final shown =
+        [
+          for (final d in s.districts)
+            if ((q.isEmpty || d.names.any((n) => norm(n).contains(q))) && (_tier != -1 || !d.sorted)) d,
+        ]..sort((a, b) {
+          // This category's districts first, then the unsorted, then the rest.
+          final r = rank(a).compareTo(rank(b));
+          return r != 0 ? r : a.name.compareTo(b.name);
+        });
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('تصنيف الأحياء')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in _tiers)
+                  ChoiceChip(
+                    label: Text('${_label(t)} (${count(t)})'),
+                    selected: _tier == t,
+                    onSelected: (_) => setState(() => _tier = t),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Text(
+              _tier == -1
+                  ? 'اختر لكل حي فئته.'
+                  : 'علّم على أحياء «${_label(_tier)}». الحي المصنّف في فئة أخرى تظهر فئته بجانبه، واضغطها لتغييرها.'
+                        '${_tier < districtTiers.length ? ' سعرها ${formatMoney(s.tierPrices[_tier])}.' : ''}',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن حي', isDense: true),
+              onChanged: (v) => setState(() => _q = v),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.only(bottom: 24),
+              itemCount: shown.length,
+              itemBuilder: (c, i) {
+                final d = shown[i];
+                if (_tier == -1) {
+                  return ListTile(
+                    title: Text(d.name),
+                    subtitle: Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final t in [0, 1, 2, specialTier])
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(tierName(t)),
+                            onPressed: () => _set(s, d, t),
+                          ),
+                      ],
+                    ),
+                  );
+                }
+                final other = d.sorted && d.tier != _tier;
+                return CheckboxListTile(
+                  value: d.tier == _tier,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(d.name),
+                  secondary: other
+                      ? ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: const Icon(Icons.swap_horiz, size: 16),
+                          label: Text(tierName(d.tier)),
+                          onPressed: () => _move(s, d),
+                        )
+                      : (d.sorted ? null : Text('غير مصنّف', style: theme.textTheme.bodySmall)),
+                  onChanged: (v) => _set(s, d, v == true ? _tier : -1),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -84,6 +84,13 @@ class Specialist {
 /// How far a district is; its delivery price is set once for each.
 const districtTiers = ['قريبة', 'متوسطة', 'بعيدة'];
 
+/// A district priced by hand.
+const specialTier = 3;
+
+/// The name of a district's category ('' when not sorted).
+String tierName(int tier) =>
+    tier >= 0 && tier < districtTiers.length ? districtTiers[tier] : (tier == specialTier ? 'سعر خاص' : '');
+
 /// A district with its distance category (or its own price) and its boundary (one point per line).
 class District {
   String id;
@@ -94,10 +101,13 @@ class District {
   int price; // halalas
   String polyText;
 
-  /// Index in [districtTiers]; -1 = none (its own price, «سعر خاص»).
+  /// Index in [districtTiers], [specialTier] for its own price («سعر خاص»),
+  /// or -1 when not sorted yet.
   int tier;
 
   bool get hasTier => tier >= 0 && tier < districtTiers.length;
+  bool get special => tier == specialTier;
+  bool get sorted => hasTier || special;
 
   District({required this.id, this.name = '', this.aliases = '', this.price = 0, this.polyText = '', this.tier = -1});
 
@@ -338,6 +348,20 @@ class Trip {
   String groupMsg;
   TripRates rates;
 
+  /// Where I set off from (my location when the route or pickups were worked out).
+  LatLng? startLoc;
+
+  /// Kilometres driven: to the specialists, from them to the customers, and taking them back.
+  double kmSpecs;
+  double kmCustomers;
+  double kmReturn;
+
+  /// When «انتهت الجلسة» was pressed (the session starts at «وصلت», [doneAt]).
+  DateTime? sessionEnd;
+
+  /// The specialists were taken back after it.
+  bool returned;
+
   Trip({
     required this.id,
     required this.no,
@@ -350,6 +374,12 @@ class Trip {
     List<Dest>? dests,
     this.groupMsg = '',
     this.rates = const TripRates(),
+    this.startLoc,
+    this.kmSpecs = 0,
+    this.kmCustomers = 0,
+    this.kmReturn = 0,
+    this.sessionEnd,
+    this.returned = false,
   }) : specs = specs ?? [],
        dests = dests ?? [];
 
@@ -377,6 +407,20 @@ class Trip {
   /// What is really owed after the driver's fixed extra is kept.
   int get owed => remaining - rates.bonus;
 
+  /// The session's set length in minutes (the longest customer's; one hour if not said).
+  int get plannedMinutes {
+    final h = dests.fold<double>(0, (a, d) => d.hours > a ? d.hours : a);
+    return h <= 0 ? 60 : (h * 60).round();
+  }
+
+  /// How long it really took, from «وصلت» to «انتهت الجلسة».
+  int? get actualMinutes => doneAt == null || sessionEnd == null ? null : sessionEnd!.difference(doneAt!).inMinutes;
+
+  /// Still in session: arrived, not ended, and not left open for more than a day.
+  bool get inSession => done && sessionEnd == null && doneAt != null && DateTime.now().difference(doneAt!).inHours < 24;
+
+  double get km => kmSpecs + kmCustomers + kmReturn;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'no': no,
@@ -389,6 +433,12 @@ class Trip {
     'dests': dests.map((e) => e.toJson()).toList(),
     'groupMsg': groupMsg,
     'rates': rates.toJson(),
+    'startLoc': startLoc?.toJson(),
+    'kmSpecs': kmSpecs,
+    'kmCustomers': kmCustomers,
+    'kmReturn': kmReturn,
+    'sessionEnd': sessionEnd?.toIso8601String(),
+    'returned': returned,
   };
 
   factory Trip.fromJson(Map<String, dynamic> j) => Trip(
@@ -403,5 +453,11 @@ class Trip {
     dests: [for (final d in (j['dests'] as List? ?? const [])) Dest.fromJson(Map<String, dynamic>.from(d as Map))],
     groupMsg: (j['groupMsg'] ?? '') as String,
     rates: TripRates.fromJson(j['rates']),
+    startLoc: LatLng.fromJson(j['startLoc']),
+    kmSpecs: (j['kmSpecs'] as num?)?.toDouble() ?? 0,
+    kmCustomers: (j['kmCustomers'] as num?)?.toDouble() ?? 0,
+    kmReturn: (j['kmReturn'] as num?)?.toDouble() ?? 0,
+    sessionEnd: DateTime.tryParse('${j['sessionEnd']}'),
+    returned: j['returned'] == true,
   );
 }
