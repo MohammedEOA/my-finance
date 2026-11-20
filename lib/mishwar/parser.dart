@@ -27,6 +27,10 @@ class ParsedOrder {
   /// «حسب مسافة الطريق»: the time is worked out from the drive.
   bool byRoute = false;
 
+  /// A nationality asked for (one written for a specialist), and a gender if said.
+  String nationality = '';
+  bool? male;
+
   /// The fields found, for the message shown after reading.
   List<String> get found => [
     if (phone.isNotEmpty) 'الجوال',
@@ -180,7 +184,15 @@ ParsedOrder parseOrder(
       var p = m[2] ?? '';
       if (RegExp(r'^(صباح|صباحا|ص)$').hasMatch(p)) p = 'صباحاً';
       if (RegExp(r'^(مساء|مساءا|م)$').hasMatch(p)) p = 'مساءً';
+      // A time with no part of the day («10:30», «الساعة 9») means the evening.
+      if (p.isEmpty && (int.tryParse(m[1]!.split(RegExp('[:.]')).first) ?? 0) <= 12) p = 'مساءً';
       r.time = '${m[1]} $p'.trim();
+      used[i] = true;
+      break;
+    }
+    final bare = RegExp(r'(?:^|[^\d:])(\d{1,2}):(\d{2})(?![\d:])').firstMatch(n);
+    if (bare != null && int.parse(bare[1]!) <= 12 && int.parse(bare[2]!) < 60) {
+      r.time = '${bare[1]}:${bare[2]} مساءً';
       used[i] = true;
       break;
     }
@@ -195,6 +207,19 @@ ParsedOrder parseOrder(
   r.hours = readHours(all);
   r.byRoute = RegExp(r'حسب\s*(?:ال)?(?:مسافه|طريق|مشوار|وصول)|مسافه\s*الطريق').hasMatch(all);
   if (r.byRoute && r.time.isEmpty) r.time = 'حسب الطريق';
+
+  // Nationality and gender asked for.
+  for (final x in specialists) {
+    final n = x.nationality.trim();
+    if (n.isEmpty || r.nationality.isNotEmpty) continue;
+    final stem = nationalityStem(n);
+    if (stem.length >= 3 &&
+        RegExp('(?:^|[^$_letters])(?:ال)?$stem(?:يه|يات|يين|ي|ه)?(?![$_letters])').hasMatch(' $all ')) {
+      r.nationality = n;
+    }
+  }
+  if (RegExp('(?:مختص|معالج|مدلك)(?![$_letters])|(?:^|\\s)رجل(?![$_letters])').hasMatch(all)) r.male = true;
+  if (RegExp('مختصه|معالجه|مدلكه|امراه|بنت|نسائي').hasMatch(all)) r.male = false;
 
   // Specialists: longest names first so "أم خالد" wins over "خالد".
   final specs = List.of(specialists)..sort((a, b) => b.name.length.compareTo(a.name.length));
@@ -251,6 +276,16 @@ ParsedOrder parseOrder(
   r.notes = notes.join(' • ');
   return r;
 }
+
+/// «فلبينية» → «فلبين»: a nationality without its endings, to match its forms.
+String nationalityStem(String n) {
+  var x = norm(n).trim().replaceFirst(RegExp('^ال'), '');
+  x = x.replaceFirst(RegExp(r'(يه|يات|يين|ي|ه)$'), '');
+  return RegExp.escape(x);
+}
+
+bool sameNationality(String a, String b) =>
+    a.trim().isNotEmpty && b.trim().isNotEmpty && nationalityStem(a) == nationalityStem(b);
 
 District? districtAt(LatLng p, List<District> districts) {
   for (final d in districts) {

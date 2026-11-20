@@ -11,6 +11,7 @@ import '../finance.dart';
 import '../geo.dart';
 import '../messages.dart';
 import '../models.dart';
+import '../parser.dart' show ParsedOrder;
 import '../store.dart';
 import '../text.dart';
 import 'history_screen.dart';
@@ -232,16 +233,17 @@ class _TripScreenState extends State<TripScreen> {
       Section(
         title: 'المختصين (${t.specs.length})',
         children: [
-          if (t.specs.isEmpty) const Text('لم يُتعرّف على مختص في الرسالة. اختر من القائمة.'),
+          if (t.specs.isEmpty)
+            Text(
+              'لم يُذكر مختص في الرسالة: اختر بنفسك من القائمة.',
+              style: TextStyle(color: gold, fontWeight: FontWeight.w600),
+            ),
           for (final sp in t.specs) _specTile(s, t, sp),
           if (free.isNotEmpty)
             DropdownButtonFormField<String>(
               key: ValueKey('add-${t.specs.length}'),
               decoration: const InputDecoration(labelText: 'إضافة مختص', isDense: true),
-              items: [
-                for (final x in free)
-                  DropdownMenuItem(value: x.id, child: Text('${x.name} (${x.male ? 'رجل' : 'امرأة'})')),
-              ],
+              items: [for (final x in free) DropdownMenuItem(value: x.id, child: Text('${x.name} (${x.about})'))],
               onChanged: (v) {
                 if (v != null) s.addSpecToTrip(t, v);
               },
@@ -350,6 +352,10 @@ class _TripScreenState extends State<TripScreen> {
               Text(sp.name, style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(width: 6),
               genderPill(sp.male),
+              if ((s.specialist(sp.sid)?.nationality ?? '').trim().isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Pill(s.specialist(sp.sid)!.nationality.trim(), const Color(0xFF5B6B7A)),
+              ],
               const Spacer(),
               TextButton(
                 onPressed: () {
@@ -465,12 +471,23 @@ class NewOrderCard extends StatelessWidget {
       return;
     }
     final s = context.read<MishwarStore>();
+    final read = s.parse(m, l);
+    // Show what was read so a mistake is put right before it is used.
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => ChangeNotifierProvider.value(
+        value: s,
+        child: OrderReviewSheet(order: read, first: s.active == null),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
     OrderDraft.message.clear();
     OrderDraft.location.clear();
-    final (p, d) = await s.addOrder(m, l);
+    final (p, d) = await s.addParsed(read);
     if (!context.mounted) return;
-    final f = p.found;
-    toast(context, f.isEmpty ? 'راجع البيانات وعدّلها' : 'تم التعرّف على: ${f.join('، ')}');
+    if (p.specIds.isEmpty) toast(context, 'لم تختر مختصاً بعد: اختره من قسم المختصين');
     if (d.loc == null && isShortLink(d.locRaw)) {
       final ll = await resolveShort(d.locRaw);
       final t = s.active;
@@ -506,14 +523,14 @@ class _DestCardState extends State<DestCard> {
     setState(() => _timing = true);
     final here = await currentLocation();
     final pts = s.drivePoints(t, d, here);
-    final min = await driveMinutes(pts);
+    final min = await driveMinutes(pts, googleKey: s.mapsKey);
     if (!mounted) return;
     setState(() => _timing = false);
     if (min == null) return toast(context, 'تعذّر حساب مدة الطريق. اكتب الوقت بنفسك.');
     s.setEta(d, DateTime.now().add(Duration(minutes: roundUp5(min))));
     toast(
       context,
-      'الطريق ${roundUp5(min)} دقيقة${here == null ? ' (من أول مختص، لم يُحدَّد موقعك)' : ''} · بدون حساب الزحام',
+      'الطريق ${roundUp5(min)} دقيقة${here == null ? ' (من أول مختص، لم يُحدَّد موقعك)' : ''}${s.mapsKey.isEmpty ? ' · بدون حساب الزحام' : ''}',
     );
   }
 
@@ -558,7 +575,7 @@ class _DestCardState extends State<DestCard> {
               child: FieldText(
                 key: ValueKey('$k-time'),
                 value: d.time,
-                label: 'الوقت',
+                label: 'وقت الوصول',
                 onChanged: (v) {
                   d.time = v;
                   save();
@@ -570,11 +587,11 @@ class _DestCardState extends State<DestCard> {
         Row(
           children: [
             SizedBox(
-              width: 110,
+              width: 120,
               child: FieldText(
                 key: ValueKey('$k-hours'),
                 value: d.hours == 0 ? '' : _hoursText(d.hours),
-                label: 'المدة (ساعة)',
+                label: 'مدة الجلسة',
                 hint: '1',
                 keyboard: const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (v) => s.setHours(t, d, double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0),
@@ -671,7 +688,7 @@ class _DestCardState extends State<DestCard> {
                 onChanged: (v) {
                   d.districtId = v ?? '';
                   final x = s.district(d.districtId);
-                  if (x != null) d.fee = x.price;
+                  if (x != null) d.fee = s.districtPrice(x);
                   s.save(now: true);
                 },
               ),
@@ -915,6 +932,152 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                 icon: const Icon(Icons.check_circle_outline),
                 label: const Text('سجّل وجهّز رسالة المجموعة'),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What was read from the order, every part open to correction, before it is used.
+class OrderReviewSheet extends StatefulWidget {
+  final ParsedOrder order;
+  final bool first;
+  const OrderReviewSheet({super.key, required this.order, required this.first});
+
+  @override
+  State<OrderReviewSheet> createState() => _OrderReviewSheetState();
+}
+
+class _OrderReviewSheetState extends State<OrderReviewSheet> {
+  static String _hoursText(double h) => h == h.roundToDouble() ? '${h.toInt()}' : '$h';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<MishwarStore>();
+    final p = widget.order;
+    final theme = Theme.of(context);
+    final gold = const Color(0xFF9A5F06);
+    final named = p.specIds.isNotEmpty;
+    final asked = [
+      if (p.male != null) p.male! ? 'رجل' : 'امرأة',
+      if (p.nationality.isNotEmpty) p.nationality,
+    ].join(' · ');
+    final known = s.district(p.districtId) != null;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Text('هذا ما فهمته من الرسالة', style: theme.textTheme.titleLarge),
+              Text('صحّح أي خطأ ثم اضغط الزر بالأسفل.', style: theme.textTheme.bodySmall),
+              FieldText(
+                value: p.phone,
+                label: 'جوال العميل',
+                ltr: true,
+                keyboard: TextInputType.phone,
+                onChanged: (v) => p.phone = v.trim(),
+              ),
+              FieldText(value: p.services, label: 'الخدمة', maxLines: 3, onChanged: (v) => p.services = v),
+              Row(
+                children: [
+                  Expanded(
+                    child: MoneyField(halalas: p.amount, label: 'المبلغ (ريال)', onChanged: (v) => p.amount = v),
+                  ),
+                  Expanded(
+                    child: CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: p.prepaid,
+                      title: const Text('مدفوع مسبقاً'),
+                      onChanged: (v) => setState(() => p.prepaid = v == true),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: FieldText(
+                      value: p.time,
+                      label: 'وقت الوصول',
+                      hint: 'مثال: 10:30 مساءً',
+                      onChanged: (v) => p.time = v,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FieldText(
+                      value: p.hours == 0 ? '' : _hoursText(p.hours),
+                      label: 'مدة الجلسة (ساعات)',
+                      hint: '1',
+                      keyboard: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (v) => p.hours = double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0,
+                    ),
+                  ),
+                ],
+              ),
+              if (p.byRoute) Text('الوقت حسب الطريق: احسبه بزر «من الطريق» بعد البدء.', style: TextStyle(color: gold)),
+              DropdownButtonFormField<String>(
+                initialValue: known ? p.districtId : '',
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'الحي', isDense: true),
+                items: [
+                  DropdownMenuItem(
+                    value: '',
+                    child: Text(
+                      p.districtGuess.isEmpty ? 'غير محدد' : 'غير مسجّل: ${p.districtGuess}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  for (final x in s.districts)
+                    DropdownMenuItem(
+                      value: x.id,
+                      child: Text('${x.name} · ${formatMoney(s.districtPrice(x))}', overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() => p.districtId = v ?? ''),
+              ),
+              Row(children: [const Text('الموقع  '), locPill(p.loc != null, p.locRaw)]),
+              if (p.address.isNotEmpty) FieldText(value: p.address, label: 'العنوان', onChanged: (v) => p.address = v),
+              if (p.notes.isNotEmpty)
+                FieldText(value: p.notes, label: 'ملاحظات', maxLines: 3, onChanged: (v) => p.notes = v),
+              const Divider(height: 8),
+              Text('المختصون', style: theme.textTheme.titleSmall),
+              if (!named)
+                Text(
+                  'لم يُذكر مختص في الرسالة: اختر بنفسك.${asked.isEmpty ? '' : ' المطلوب: $asked'}',
+                  style: TextStyle(color: gold, fontWeight: FontWeight.w600),
+                )
+              else if (asked.isNotEmpty)
+                Text('المطلوب: $asked', style: theme.textTheme.bodySmall),
+              if (s.specialists.isEmpty)
+                const Text('لا يوجد مختصون مسجّلون بعد.')
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final x in s.suggested(p))
+                      FilterChip(
+                        label: Text('${x.name} · ${x.about}'),
+                        selected: p.specIds.contains(x.id),
+                        onSelected: (on) => setState(() => on ? p.specIds.add(x.id) : p.specIds.remove(x.id)),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 4),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.check),
+                label: Text(widget.first ? 'صحيح، ابدأ المشوار' : 'صحيح، أضف الوجهة'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع للرسالة')),
             ],
           ),
         ),

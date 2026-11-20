@@ -118,6 +118,10 @@ void main() {
     );
     await tester.tap(find.text('اقرأ الطلب وابدأ'));
     await settle(tester);
+    expect(find.text('هذا ما فهمته من الرسالة'), findsOneWidget);
+    expect(m.active, isNull, reason: 'nothing starts before it is checked');
+    await tester.tap(find.text('صحيح، ابدأ المشوار'));
+    await settle(tester);
     final t = m.active!;
     expect(find.text('مشوار رقم 1'), findsOneWidget);
     expect(t.specs.map((x) => x.name).toSet(), {'سارة', 'نورة', 'أحمد'});
@@ -293,11 +297,18 @@ void main() {
     expect(t.fees, 3000 + 2000 + 1500);
     expect(t.owed, t.remaining - 1000);
     await show(tester, s, m, const TripScreen());
-    final hours = find.widgetWithText(TextField, 'المدة (ساعة)');
+    final hours = find.widgetWithText(TextField, 'مدة الجلسة');
     await tester.scrollUntilVisible(hours, 300, scrollable: find.byType(Scrollable).first);
     await tester.enterText(hours, '1');
     await settle(tester);
     expect(t.specs.map((x) => x.amount), [12000, 12000], reason: 'one hour');
+    await tester.enterText(hours, '1.5');
+    await settle(tester);
+    expect(t.specs.map((x) => x.amount), [18000, 18000], reason: 'an hour and a half: 1.5 times');
+    expect(t.fees, 3000 + 2000 + 1500, reason: 'the driver: 1.5 hours count as two');
+    await tester.enterText(hours, '2');
+    await settle(tester);
+    expect(t.specs.map((x) => x.amount), [24000, 24000]);
     // Time from the drive, then a press on +5.
     m.setEta(t.dests.single, DateTime(2026, 11, 20, 18, 33));
     await settle(tester);
@@ -306,5 +317,64 @@ void main() {
     await settle(tester);
     expect(t.dests.single.time, '6:40 مساءً');
     await shot(tester, 'trip-hours');
+  });
+
+  testWidgets('district categories, nationality, and the check after reading with no specialist named', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.specialists.add(Specialist(id: 'f', name: 'ماريا', nationality: 'فلبينية', fee: 14000));
+    await show(tester, s, m, const TripListsScreen());
+    // Prices by how far the district is.
+    await tester.enterText(find.widgetWithText(TextField, 'حي قريبة'), '30');
+    await tester.enterText(find.widgetWithText(TextField, 'حي متوسطة'), '40');
+    await tester.enterText(find.widgetWithText(TextField, 'حي بعيدة'), '50');
+    await tester.enterText(find.widgetWithText(TextField, 'حي بعيدة جدا'), '70');
+    await settle(tester);
+    expect(m.tierPrices, [3000, 4000, 5000, 7000]);
+    await shot(tester, 'trip-rates');
+    await tester.tap(find.text('الأحياء'));
+    await settle(tester);
+    await tester.tap(find.textContaining('بعيدة · '));
+    await settle(tester);
+    expect(m.districts.single.tier, 2);
+    await shot(tester, 'trip-district');
+    await show(tester, s, m, const TripListsScreen());
+
+    // Her nationality, written once.
+    await tester.tap(find.text('المختصون'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'الجنسية'), findsWidgets);
+
+    // An order with no name, asking for a Filipina, arriving at 10:30.
+    await show(tester, s, m, const TripScreen());
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0551234567\nمساج ساعة ونص\nمختصة فلبينية\n10:30\n450 ريال\nحي الملقا',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    expect(find.text('هذا ما فهمته من الرسالة'), findsOneWidget);
+    expect(find.text('10:30 مساءً'), findsOneWidget, reason: 'a bare time is the evening');
+    expect(find.text('1.5'), findsOneWidget);
+    expect(find.textContaining('لم يُذكر مختص في الرسالة: اختر بنفسك'), findsOneWidget);
+    expect(find.textContaining('المطلوب: امرأة · فلبينية'), findsOneWidget);
+    final chips = tester.widgetList<FilterChip>(find.byType(FilterChip)).toList();
+    expect((chips.first.label as Text).data, 'ماريا · امرأة · فلبينية', reason: 'the asked nationality first');
+    await shot(tester, 'trip-review');
+    await tester.tap(find.text('ماريا · امرأة · فلبينية'));
+    await tester.pump();
+    // Correct the amount before starting.
+    await tester.enterText(find.widgetWithText(TextField, 'المبلغ (ريال)').last, '500');
+    final go = find.text('صحيح، ابدأ المشوار');
+    await tester.ensureVisible(go);
+    await tester.pump();
+    await tester.tap(go);
+    await settle(tester);
+    final t = m.active!;
+    expect(t.specs.single.name, 'ماريا');
+    expect(t.specs.single.amount, 21000, reason: '140 × 1.5');
+    expect(t.dests.single.amount, 50000);
+    expect(t.dests.single.time, '10:30 مساءً');
+    expect(t.dests.single.fee, 5000, reason: 'a far district');
+    await shot(tester, 'trip-nationality');
   });
 }

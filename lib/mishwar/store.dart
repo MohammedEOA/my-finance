@@ -36,6 +36,12 @@ class MishwarStore extends ChangeNotifier {
   /// The driver's prices besides the districts' (set in the trips settings).
   TripRates rates = const TripRates();
 
+  /// Delivery price of each district category ([districtTiers]).
+  List<int> tierPrices = [0, 0, 0, 0];
+
+  /// His own Google Maps key (Routes API): drive times with traffic. Empty = the free service.
+  String mapsKey = '';
+
   /// The finished trip whose group message is shown on the trips page.
   String? lastDoneId;
 
@@ -62,6 +68,9 @@ class MishwarStore extends ChangeNotifier {
     _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
     lastDoneId = j['last_done'] as String?;
     rates = TripRates.fromJson(j['rates']);
+    final tp = [for (final x in (j['tier_prices'] as List? ?? const [])) (x as num?)?.toInt() ?? 0];
+    tierPrices = [for (var i = 0; i < districtTiers.length; i++) i < tp.length ? tp[i] : 0];
+    mapsKey = (j['maps_key'] ?? '') as String;
   }
 
   Map<String, dynamic> toJson() => {
@@ -74,6 +83,8 @@ class MishwarStore extends ChangeNotifier {
     'seq': _seq,
     'last_done': lastDoneId,
     'rates': rates.toJson(),
+    'tier_prices': tierPrices,
+    'maps_key': mapsKey,
   };
 
   /// Restores what a backup file holds (it replaces what is here).
@@ -110,6 +121,24 @@ class MishwarStore extends ChangeNotifier {
   Specialist? specialist(String id) => specialists.where((s) => s.id == id).firstOrNull;
   District? district(String id) => districts.where((d) => d.id == id).firstOrNull;
   String districtName(Dest d) => district(d.districtId)?.name ?? d.districtGuess;
+
+  /// A district's delivery price (its category's, or its own).
+  int districtPrice(District d) => d.priceWith(tierPrices);
+
+  /// A new price for a category: open trips' customers in it follow.
+  void setTierPrice(int tier, int price) {
+    tierPrices[tier] = price;
+    for (final d in active?.dests ?? const <Dest>[]) {
+      if (district(d.districtId)?.tier == tier) d.fee = price;
+    }
+    save();
+  }
+
+  /// Every nationality written for a specialist.
+  List<String> get nationalities => {
+    for (final x in specialists)
+      if (x.nationality.trim().isNotEmpty) x.nationality.trim(),
+  }.toList();
   Trip? trip(String id) => trips.where((t) => t.id == id).firstOrNull;
 
   /// The trip a freelance receipt was recorded from.
@@ -165,9 +194,19 @@ class MishwarStore extends ChangeNotifier {
   ParsedOrder parse(String text, String loc) =>
       parseOrder(text, loc, specialists: specialists, services: services, districts: districts);
 
+  /// Specialists to offer for [p]: the asked nationality and gender first.
+  List<Specialist> suggested(ParsedOrder p) {
+    int score(Specialist x) =>
+        (p.nationality.isNotEmpty && sameNationality(x.nationality, p.nationality) ? 0 : 2) +
+        (p.male != null && x.male != p.male ? 1 : 0);
+    return List.of(specialists)..sort((a, b) => score(a).compareTo(score(b)));
+  }
+
   /// Reads an order into the open trip (or a new one). Returns what was read and the new customer.
-  Future<(ParsedOrder, Dest)> addOrder(String text, String loc) async {
-    final p = parse(text, loc);
+  Future<(ParsedOrder, Dest)> addOrder(String text, String loc) => addParsed(parse(text, loc));
+
+  /// Adds an order read (and maybe corrected) into the open trip (or a new one).
+  Future<(ParsedOrder, Dest)> addParsed(ParsedOrder p) async {
     var t = active;
     if (t == null) {
       _seq++;
@@ -184,7 +223,10 @@ class MishwarStore extends ChangeNotifier {
       old: p.old,
       districtId: p.districtId,
       districtGuess: p.districtGuess,
-      fee: district(p.districtId)?.price ?? 0,
+      fee: switch (district(p.districtId)) {
+        final x? => districtPrice(x),
+        null => 0,
+      },
       address: p.address,
       notes: p.notes,
       locRaw: p.locRaw,
@@ -213,11 +255,11 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// A specialist's amount on [t]: their price per hour for its services,
-  /// doubled when the session is longer than an hour (2 for up to two hours …).
+  /// with each half hour after the first hour (1.5 hours = 1.5 times).
   int specAmount(Trip t, Specialist s) {
     final svc = [for (final d in t.dests) ...d.serviceIds];
-    final blocks = t.dests.fold<int>(1, (a, d) => d.blocks > a ? d.blocks : a);
-    return s.amountFor(svc) * blocks;
+    final units = t.dests.fold<double>(1, (a, d) => specUnits(d.hours) > a ? specUnits(d.hours) : a);
+    return (s.amountFor(svc) * units).round();
   }
 
   /// The arrival time of [d]: now plus [minutes] of driving, rounded up to 5 minutes.
@@ -244,6 +286,11 @@ class MishwarStore extends ChangeNotifier {
       if (sp != null) x.amount = specAmount(t, sp);
     }
     save(now: true);
+  }
+
+  void setMapsKey(String k) {
+    mapsKey = k.trim();
+    save();
   }
 
   void setRates(TripRates r) {
@@ -278,7 +325,7 @@ class MishwarStore extends ChangeNotifier {
       final x = districtAt(loc, districts);
       if (x != null) {
         d.districtId = x.id;
-        d.fee = x.price;
+        d.fee = districtPrice(x);
       }
     }
     save();

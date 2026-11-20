@@ -113,8 +113,55 @@ class SharedIn {
 /// Minutes of driving through [points] in order, from OSRM (OpenStreetMap
 /// routing, free and without a key; it does not know about traffic). Null
 /// when it can't be reached.
-Future<int?> driveMinutes(List<LatLng> points) async {
+Future<int?> driveMinutes(List<LatLng> points, {String googleKey = ''}) async {
   if (points.length < 2) return null;
+  if (googleKey.isNotEmpty) {
+    final g = await googleDriveMinutes(points, googleKey);
+    if (g != null) return g;
+  }
+  return _osrmMinutes(points);
+}
+
+/// The drive with today's traffic, from Google's Routes API (his own key).
+Future<int?> googleDriveMinutes(List<LatLng> points, String key) async {
+  Map<String, dynamic> wp(LatLng p) => {
+    'location': {
+      'latLng': {'latitude': p.lat, 'longitude': p.lng},
+    },
+  };
+  final body = jsonEncode({
+    'origin': wp(points.first),
+    'destination': wp(points.last),
+    if (points.length > 2) 'intermediates': [for (final p in points.sublist(1, points.length - 1)) wp(p)],
+    'travelMode': 'DRIVE',
+    'routingPreference': 'TRAFFIC_AWARE',
+  });
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await client.postUrl(Uri.parse('https://routes.googleapis.com/directions/v2:computeRoutes'));
+    req.headers
+      ..contentType = ContentType.json
+      ..set('X-Goog-Api-Key', key)
+      ..set('X-Goog-FieldMask', 'routes.duration');
+    req.add(utf8.encode(body));
+    final res = await req.close().timeout(const Duration(seconds: 12));
+    final text = await res.transform(utf8.decoder).join();
+    if (res.statusCode != 200) {
+      debugPrint('google route ${res.statusCode}: $text');
+      return null;
+    }
+    final d = ((jsonDecode(text)['routes'] as List?)?.firstOrNull as Map?)?['duration'];
+    final secs = int.tryParse('$d'.replaceAll('s', ''));
+    return secs == null ? null : (secs / 60).ceil();
+  } catch (e) {
+    debugPrint('google route failed: $e');
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<int?> _osrmMinutes(List<LatLng> points) async {
   final path = points.map((p) => '${p.lng},${p.lat}').join(';');
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {

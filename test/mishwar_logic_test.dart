@@ -51,7 +51,7 @@ void main() {
     expect(r.specIds.toSet(), {'a', 'b', 'c'});
     expect(r.amount, 35000);
     expect(r.phone, '966559876543');
-    expect(r.time, '10');
+    expect(r.time, '10 مساءً', reason: 'no part of the day: evening');
     expect(r.districtId, 'd1');
   });
 

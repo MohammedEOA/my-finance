@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../util/format.dart';
 import '../device.dart';
 import '../geo.dart';
 import '../messages.dart';
@@ -46,6 +47,7 @@ class TripListsScreen extends StatelessWidget {
             onTap: () => _push(context, const TemplatesScreen()),
           ),
           _RatesCard(rates: s.rates),
+          const MapsKeyCard(),
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
@@ -144,7 +146,13 @@ class _SpecialistCardState extends State<_SpecialistCard> {
     void save() => s.save();
     return Section(
       title: x.name.isEmpty ? 'مختص جديد' : x.name,
-      trailing: genderPill(x.male),
+      trailing: Wrap(
+        spacing: 6,
+        children: [
+          genderPill(x.male),
+          if (x.nationality.trim().isNotEmpty) Pill(x.nationality.trim(), const Color(0xFF5B6B7A)),
+        ],
+      ),
       children: [
         FieldText(
           value: x.name,
@@ -164,6 +172,15 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             x.male = v.first;
             save();
             setState(() {});
+          },
+        ),
+        FieldText(
+          value: x.nationality,
+          label: 'الجنسية',
+          hint: 'مثال: فلبينية',
+          onChanged: (v) {
+            x.nationality = v;
+            save();
           },
         ),
         Row(
@@ -303,7 +320,13 @@ class _DistrictCardState extends State<_DistrictCard> {
 
     return Section(
       title: x.name.isEmpty ? 'حي جديد' : x.name,
-      trailing: Pill('$n نقاط', n >= 4 ? const Color(0xFF0B7A5F) : const Color(0xFF9A5F06)),
+      trailing: Wrap(
+        spacing: 6,
+        children: [
+          if (x.tier >= 0) Pill(districtTiers[x.tier], const Color(0xFF5B6B7A)),
+          Pill('$n نقاط', n >= 4 ? const Color(0xFF0B7A5F) : const Color(0xFF9A5F06)),
+        ],
+      ),
       children: [
         Row(
           children: [
@@ -317,17 +340,43 @@ class _DistrictCardState extends State<_DistrictCard> {
                 },
               ),
             ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 120,
-              child: MoneyField(
-                halalas: x.price,
-                label: 'سعر الحي',
-                onChanged: (v) {
-                  x.price = v;
+            if (x.tier < 0) ...[
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 120,
+                child: MoneyField(
+                  halalas: x.price,
+                  label: 'سعر خاص',
+                  onChanged: (v) {
+                    x.price = v;
+                    save();
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+        Text('بُعد الحي', style: Theme.of(context).textTheme.titleSmall),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (var i = 0; i < districtTiers.length; i++)
+              ChoiceChip(
+                label: Text('${districtTiers[i]} · ${formatMoney(s.tierPrices[i])}'),
+                selected: x.tier == i,
+                onSelected: (_) {
+                  x.tier = i;
                   save();
                 },
               ),
+            ChoiceChip(
+              label: const Text('سعر خاص'),
+              selected: x.tier < 0,
+              onSelected: (_) {
+                x.tier = -1;
+                save();
+              },
             ),
           ],
         ),
@@ -602,10 +651,26 @@ class _RatesCard extends StatelessWidget {
       title: 'أسعار المندوب',
       children: [
         Text(
-          'سعر الحي يشمل أول ساعة (نصف ساعة وساعة سعرهما واحد). '
-          'ثم يُضاف ما يلي:',
+          'سعر الحي حسب بُعده، ويشمل أول ساعة (نصف ساعة وساعة سعرهما واحد):',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+        for (var i = 0; i < districtTiers.length; i += 2)
+          Row(
+            children: [
+              for (final j in [i, i + 1]) ...[
+                if (j > i) const SizedBox(width: 10),
+                Expanded(
+                  child: MoneyField(
+                    key: ValueKey('tier-$j'),
+                    halalas: s.tierPrices[j],
+                    label: 'حي ${districtTiers[j]}',
+                    onChanged: (v) => s.setTierPrice(j, v),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        Text('ثم يُضاف ما يلي:', style: Theme.of(context).textTheme.bodySmall),
         MoneyField(
           halalas: rates.extraHour,
           label: 'زيادة كل ساعة بعد الأولى (ساعة ونص = ساعتين)',
@@ -623,6 +688,32 @@ class _RatesCard extends StatelessWidget {
         ),
         Text(
           'المبلغ الإضافي الثابت لا يُكتب في رسالة المجموعة، ويُخصم مما تدين به للعمل الحر.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+/// His own Google Maps key, for drive times with traffic.
+class MapsKeyCard extends StatelessWidget {
+  const MapsKeyCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    return Section(
+      title: 'وقت الطريق من قوقل ماب',
+      trailing: Pill(
+        s.mapsKey.isEmpty ? 'غير مفعّل' : 'مفعّل',
+        s.mapsKey.isEmpty ? const Color(0xFF9A5F06) : const Color(0xFF0B7A5F),
+      ),
+      children: [
+        FieldText(value: s.mapsKey, label: 'مفتاح قوقل (Routes API)', ltr: true, onChanged: s.setMapsKey),
+        Text(
+          s.mapsKey.isEmpty
+              ? 'بدون مفتاح يُحسب الوقت من خدمة مجانية لا تعرف الزحام.'
+              : 'يُحسب الوقت من قوقل مع الزحام الآن. وإن تعذّر ذلك يُحسب من الخدمة المجانية.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],

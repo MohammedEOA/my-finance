@@ -13,6 +13,9 @@ class Specialist {
   /// Usually paid later (on the account) instead of on the spot.
   bool later;
 
+  /// Nationality (some orders ask for one).
+  String nationality;
+
   /// What they get for each service they give: service id → halalas.
   Map<String, int> prices;
 
@@ -25,8 +28,12 @@ class Specialist {
     this.locRaw = '',
     this.loc,
     this.later = false,
+    this.nationality = '',
     Map<String, int>? prices,
   }) : prices = prices ?? {};
+
+  /// «امرأة · فلبينية»: shown next to the name in lists.
+  String get about => [male ? 'رجل' : 'امرأة', if (nationality.trim().isNotEmpty) nationality.trim()].join(' · ');
 
   /// Their amount for an order with [serviceIds]: the prices of the services
   /// they give, else their usual amount.
@@ -47,6 +54,7 @@ class Specialist {
     'locRaw': locRaw,
     'loc': loc?.toJson(),
     'later': later,
+    'nationality': nationality,
     'prices': prices,
   };
 
@@ -59,6 +67,7 @@ class Specialist {
     locRaw: (j['locRaw'] ?? '') as String,
     loc: LatLng.fromJson(j['loc']),
     later: j['later'] == true,
+    nationality: (j['nationality'] ?? '') as String,
     prices: {
       for (final e in ((j['prices'] as Map?) ?? const {}).entries)
         if (e.value is num) '${e.key}': (e.value as num).toInt(),
@@ -66,21 +75,39 @@ class Specialist {
   );
 }
 
-/// A district with its delivery price and its boundary (one point per line).
+/// How far a district is; its delivery price is set once for each.
+const districtTiers = ['قريبة', 'متوسطة', 'بعيدة', 'بعيدة جدا'];
+
+/// A district with its distance category (or its own price) and its boundary (one point per line).
 class District {
   String id;
   String name;
   String aliases;
+
+  /// Its own price, used when it has no category.
   int price; // halalas
   String polyText;
 
-  District({required this.id, this.name = '', this.aliases = '', this.price = 0, this.polyText = ''});
+  /// Index in [districtTiers]; -1 = none (its own [price]).
+  int tier;
+
+  District({required this.id, this.name = '', this.aliases = '', this.price = 0, this.polyText = '', this.tier = -1});
+
+  /// Its delivery price with the category prices [tierPrices].
+  int priceWith(List<int> tierPrices) => tier >= 0 && tier < tierPrices.length ? tierPrices[tier] : price;
 
   List<String> get names =>
       [name, ...aliases.split(RegExp('[,،]'))].map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   List<LatLng> get polygon => polyText.split(RegExp(r'\n+')).map(parseLoc).whereType<LatLng>().toList();
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'aliases': aliases, 'price': price, 'polyText': polyText};
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'aliases': aliases,
+    'price': price,
+    'polyText': polyText,
+    'tier': tier,
+  };
 
   factory District.fromJson(Map<String, dynamic> j) => District(
     id: j['id'] as String,
@@ -88,6 +115,7 @@ class District {
     aliases: (j['aliases'] ?? '') as String,
     price: (j['price'] as num?)?.toInt() ?? 0,
     polyText: (j['polyText'] ?? '') as String,
+    tier: (j['tier'] as num?)?.toInt() ?? -1,
   );
 }
 
@@ -228,8 +256,12 @@ class Dest {
   );
 }
 
-/// Hours counted for prices: up to one hour is one; more is rounded up.
+/// Hours counted for the driver: up to one hour is one; more is rounded up.
 int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
+
+/// Times a specialist's hour price is counted: the first hour is whole, then
+/// each half hour counts (1.5 hours = 1.5, 1.75 = 2, 2 = 2).
+double specUnits(double hours) => hours <= 1 ? 1 : (hours * 2).ceil() / 2;
 
 /// The driver's prices taken when the trip starts (later changes don't touch it).
 class TripRates {
