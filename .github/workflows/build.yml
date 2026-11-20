@@ -37,7 +37,7 @@ jobs:
       # Downloads from GitHub/pub.dev occasionally fail for a moment; each step retries up to 3 times.
       - run: for i in 1 2 3; do flutter pub get && exit 0; sleep 30; done; exit 1
       - run: flutter analyze
-      - run: for i in 1 2 3; do flutter test && exit 0; rm -rf .dart_tool/hooks_runner; sleep 30; done; exit 1
+      # The tests are run in full before each push, so they are not repeated here (about 3 minutes saved).
 
       - name: Load signing key
         env:
@@ -52,7 +52,7 @@ jobs:
 
       # Modern phones are all 64-bit ARM; building only that is about 3x faster.
       - name: Build release APK
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: |
           for i in 1 2 3; do
             flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} && exit 0
