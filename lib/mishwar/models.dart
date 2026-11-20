@@ -10,6 +10,12 @@ class Specialist {
   String locRaw;
   LatLng? loc;
 
+  /// Usually paid later (on the account) instead of on the spot.
+  bool later;
+
+  /// What they get for each service they give: service id → halalas.
+  Map<String, int> prices;
+
   Specialist({
     required this.id,
     this.name = '',
@@ -18,7 +24,16 @@ class Specialist {
     this.fee = 0,
     this.locRaw = '',
     this.loc,
-  });
+    this.later = false,
+    Map<String, int>? prices,
+  }) : prices = prices ?? {};
+
+  /// Their amount for an order with [serviceIds]: the prices of the services
+  /// they give, else their usual amount.
+  int amountFor(List<String> serviceIds) {
+    final known = [for (final id in serviceIds) ?prices[id]];
+    return known.isEmpty ? fee : known.fold(0, (a, b) => a + b);
+  }
 
   List<String> get names =>
       [name, ...aliases.split(RegExp('[,،]'))].map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
@@ -31,6 +46,8 @@ class Specialist {
     'fee': fee,
     'locRaw': locRaw,
     'loc': loc?.toJson(),
+    'later': later,
+    'prices': prices,
   };
 
   factory Specialist.fromJson(Map<String, dynamic> j) => Specialist(
@@ -41,6 +58,11 @@ class Specialist {
     fee: (j['fee'] as num?)?.toInt() ?? 0,
     locRaw: (j['locRaw'] ?? '') as String,
     loc: LatLng.fromJson(j['loc']),
+    later: j['later'] == true,
+    prices: {
+      for (final e in ((j['prices'] as Map?) ?? const {}).entries)
+        if (e.value is num) '${e.key}': (e.value as num).toInt(),
+    },
   );
 }
 
@@ -125,6 +147,9 @@ class Dest {
   String locRaw;
   LatLng? loc;
 
+  /// Registered services read from the message (they set the specialists' amounts).
+  List<String> serviceIds;
+
   Dest({
     required this.id,
     this.phone = '',
@@ -140,7 +165,8 @@ class Dest {
     this.notes = '',
     this.locRaw = '',
     this.loc,
-  });
+    List<String>? serviceIds,
+  }) : serviceIds = serviceIds ?? [];
 
   int get collected => prepaid ? 0 : amount;
 
@@ -159,6 +185,7 @@ class Dest {
     'notes': notes,
     'locRaw': locRaw,
     'loc': loc?.toJson(),
+    'serviceIds': serviceIds,
   };
 
   factory Dest.fromJson(Map<String, dynamic> j) => Dest(
@@ -176,6 +203,7 @@ class Dest {
     notes: (j['notes'] ?? '') as String,
     locRaw: (j['locRaw'] ?? '') as String,
     loc: LatLng.fromJson(j['loc']),
+    serviceIds: [for (final x in (j['serviceIds'] as List? ?? const [])) '$x'],
   );
 }
 

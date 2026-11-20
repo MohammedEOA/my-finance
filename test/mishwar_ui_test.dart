@@ -11,6 +11,7 @@ import 'package:my_finance/main.dart' show appTheme;
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/store.dart';
+import 'package:my_finance/mishwar/ui/lists_screen.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
@@ -235,5 +236,24 @@ void main() {
     await again.load();
     expect(again.trips.single.dests.single.amount, 30000);
     expect(again.specialists, hasLength(3));
+  });
+
+  testWidgets('a specialist is set once: paid later, and what they get per service', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.services.add(Service(id: 's1', name: 'مساج علاجي'));
+    await show(tester, s, m, const TripListsScreen());
+    await tester.tap(find.text('المختصون'));
+    await settle(tester);
+    // The first card is Sara's.
+    await tester.tap(find.text('على الحساب (لاحقاً)').first);
+    await settle(tester);
+    expect(m.specialists.first.later, isTrue);
+    await tester.tap(find.text('مساج علاجي').first);
+    await settle(tester);
+    expect(m.specialists.first.prices, {'s1': 15000}, reason: 'starts at her usual amount');
+    await tester.enterText(find.widgetWithText(TextField, 'مبلغه').first, '120');
+    await settle(tester);
+    expect(m.specialists.first.prices['s1'], 12000);
+    await shot(tester, 'trip-specialist');
   });
 }

@@ -102,4 +102,21 @@ void main() {
     expect(again.trips.single.fin, key);
     expect(again.tripOfReceipt(key)?.no, 1);
   });
+
+  test('each specialist\'s preset: paid later, and their price for the services in the order', () async {
+    m.services.addAll([Service(id: 's1', name: 'مساج علاجي'), Service(id: 's2', name: 'بدكير', aliases: 'باديكير')]);
+    m.specialists.addAll([
+      Specialist(id: 'a', name: 'سارة', fee: 9000, prices: {'s1': 12000, 's2': 5000}),
+      Specialist(id: 'b', name: 'نورة', fee: 8000, later: true, prices: {'s1': 11000}),
+      Specialist(id: 'c', name: 'هند', fee: 7000),
+    ]);
+    await m.addOrder('0551234567\nمساج علاجي\nباديكير\n500 ريال\nسارة ونورة وهند', '');
+    final t = m.active!;
+    final by = {for (final x in t.specs) x.name: x};
+    expect(by['سارة']!.amount, 17000, reason: 'both services she gives');
+    expect(by['سارة']!.paidNow, isTrue);
+    expect(by['نورة']!.amount, 11000, reason: 'only the massage is hers');
+    expect(by['نورة']!.paidNow, isFalse, reason: 'set to be paid later');
+    expect(by['هند']!.amount, 7000, reason: 'no prices set: her usual amount');
+  });
 }

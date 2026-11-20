@@ -183,6 +183,7 @@ class MishwarStore extends ChangeNotifier {
       notes: p.notes,
       locRaw: p.locRaw,
       loc: p.loc,
+      serviceIds: p.serviceIds,
     );
     t.dests.add(d);
     for (final id in p.specIds) {
@@ -198,7 +199,9 @@ class MishwarStore extends ChangeNotifier {
     if (t.specs.any((s) => s.sid == sid)) return;
     final s = specialist(sid);
     if (s == null) return;
-    t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: s.fee));
+    // Their preset: paid now or later, and the price of the trip's services they give.
+    final svc = [for (final d in t.dests) ...d.serviceIds];
+    t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: s.amountFor(svc), paidNow: !s.later));
     if (save) this.save(now: true);
   }
 

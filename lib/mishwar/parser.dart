@@ -18,6 +18,9 @@ class ParsedOrder {
   LatLng? loc;
   List<String> specIds = [];
 
+  /// Registered services named in the message.
+  List<String> serviceIds = [];
+
   /// The fields found, for the message shown after reading.
   List<String> get found => [
     if (phone.isNotEmpty) 'الجوال',
@@ -200,7 +203,11 @@ ParsedOrder parseOrder(
   final svc = <String>[];
   for (var i = 0; i < lines.length; i++) {
     if (used[i] && !RegExp('مساج|بدكير|منكير').hasMatch(nl[i])) continue;
-    final reg = services.any((s) => s.names.any((n) => nl[i].contains(norm(n))));
+    final hits = services.where((s) => s.names.any((n) => nl[i].contains(norm(n))));
+    for (final s in hits) {
+      if (!r.serviceIds.contains(s.id)) r.serviceIds.add(s.id);
+    }
+    final reg = hits.isNotEmpty;
     final word = _serviceWords.any((w) => nl[i].contains(w));
     if (reg || word) {
       svc.add(lines[i].replaceAll(RegExp('[🌹🌸💅]'), '').trim());

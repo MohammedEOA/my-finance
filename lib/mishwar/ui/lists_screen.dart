@@ -182,7 +182,7 @@ class _SpecialistCardState extends State<_SpecialistCard> {
               width: 120,
               child: MoneyField(
                 halalas: x.fee,
-                label: 'مبلغه المعتاد',
+                label: 'المبلغ المعتاد',
                 onChanged: (v) {
                   x.fee = v;
                   save();
@@ -191,6 +191,21 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             ),
           ],
         ),
+        // Their usual way of being paid; can still be changed on each trip.
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('يستلم الآن')),
+            ButtonSegment(value: true, label: Text('على الحساب (لاحقاً)')),
+          ],
+          selected: {x.later},
+          onSelectionChanged: (v) {
+            x.later = v.first;
+            save();
+            setState(() {});
+          },
+        ),
+        _ServicePrices(sp: x, onChanged: save),
         Row(
           children: [
             const Text('موقع الاستلام  '),
@@ -445,6 +460,65 @@ class TemplatesScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The services a specialist gives, with what they get for each.
+class _ServicePrices extends StatefulWidget {
+  final Specialist sp;
+  final VoidCallback onChanged;
+  const _ServicePrices({required this.sp, required this.onChanged});
+
+  @override
+  State<_ServicePrices> createState() => _ServicePricesState();
+}
+
+class _ServicePricesState extends State<_ServicePrices> {
+  @override
+  Widget build(BuildContext context) {
+    final all = context.watch<MishwarStore>().services.where((x) => x.name.isNotEmpty).toList();
+    final x = widget.sp;
+    final theme = Theme.of(context);
+    if (all.isEmpty) {
+      return Text('أضف الخدمات من «الخدمات» لتحدد ما يقدمه المختص وسعر كل خدمة له.', style: theme.textTheme.bodySmall);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('الخدمات التي يقدمها ومبلغه في كل خدمة', style: theme.textTheme.titleSmall),
+        for (final v in all)
+          Row(
+            children: [
+              Expanded(
+                child: CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: x.prices.containsKey(v.id),
+                  title: Text(v.name),
+                  onChanged: (on) {
+                    setState(() => on == true ? x.prices[v.id] = x.prices[v.id] ?? x.fee : x.prices.remove(v.id));
+                    widget.onChanged();
+                  },
+                ),
+              ),
+              if (x.prices.containsKey(v.id))
+                SizedBox(
+                  width: 110,
+                  child: MoneyField(
+                    key: ValueKey('price-${x.id}-${v.id}'),
+                    halalas: x.prices[v.id] ?? 0,
+                    label: 'مبلغه',
+                    onChanged: (h) {
+                      x.prices[v.id] = h;
+                      widget.onChanged();
+                    },
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }
