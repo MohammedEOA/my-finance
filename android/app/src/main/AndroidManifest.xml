@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Bank messages, only after the owner turns it on in the app. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <!-- «المشاوير»: the route starts where the phone is (asked the first time only). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
         android:label="مالي"
         android:name="${applicationName}"
@@ -42,6 +45,12 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.LAUNCH" />
+            </intent-filter>
+            <!-- «مشاركة» from WhatsApp or Google Maps: an order or a place for the trips. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
             <!-- Long-press on the app icon: new expense, new income, shopping list. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
@@ -106,6 +115,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- WhatsApp and Google Maps links from the trips. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

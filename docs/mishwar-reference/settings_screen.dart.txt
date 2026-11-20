@@ -1,0 +1,541 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../app_version.dart';
+import '../data/models.dart';
+import '../logic/geo.dart';
+import '../logic/messages.dart';
+import '../services/device.dart';
+import '../services/updater.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
+import 'trip_screen.dart' show resolveShort;
+import 'update_screen.dart';
+import 'widgets.dart';
+
+void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('الإعدادات')),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.people_outline),
+            title: const Text('المختصين'),
+            subtitle: Text('${s.specialists.length} · الاسم والموقع والمبلغ'),
+            onTap: () => _push(context, const SpecialistsScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.map_outlined),
+            title: const Text('الأحياء'),
+            subtitle: Text('${s.districts.length} · سعر التوصيل وحدود الحي'),
+            onTap: () => _push(context, const DistrictsScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.spa_outlined),
+            title: const Text('الخدمات'),
+            subtitle: Text('${s.services.length}'),
+            onTap: () => _push(context, const ServicesScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat_outlined),
+            title: const Text('قوالب الرسائل'),
+            subtitle: const Text('رسالة الموعد ورسالة «وصلت» للعميل'),
+            onTap: () => _push(context, const TemplatesScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.backup_outlined),
+            title: const Text('نسخة احتياطية'),
+            subtitle: const Text('إرسال نسخة من بياناتك أو استرجاعها'),
+            onTap: () => _push(context, const BackupScreen()),
+          ),
+          const Divider(),
+          ValueListenableBuilder(
+            valueListenable: Updater.available,
+            builder: (context, u, _) => ListTile(
+              leading: Badge(isLabelVisible: u != null, child: const Icon(Icons.system_update_outlined)),
+              title: const Text('تحديث التطبيق'),
+              subtitle: Text(u == null ? 'النسخة $appVersion' : 'نسخة جديدة متاحة'),
+              onTap: () => _push(context, const UpdateScreen()),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('ما الجديد'),
+            onTap: () => showWhatsNew(context),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A page listing one kind of record, with an add button.
+class _ListPage extends StatelessWidget {
+  final String title;
+  final String addLabel;
+  final String empty;
+  final VoidCallback onAdd;
+  final List<Widget> items;
+  final Widget? intro;
+  const _ListPage({required this.title, required this.addLabel, required this.empty, required this.onAdd, required this.items, this.intro});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    floatingActionButton: FloatingActionButton.extended(onPressed: onAdd, icon: const Icon(Icons.add), label: Text(addLabel)),
+    body: ListView(
+      padding: const EdgeInsets.only(top: 6, bottom: 96),
+      children: [
+        if (intro != null) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: intro),
+        if (items.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(empty, textAlign: TextAlign.center)),
+        ...items,
+      ],
+    ),
+  );
+}
+
+Widget _deleteButton(BuildContext context, String what, Future<void> Function() delete) => Align(
+  alignment: AlignmentDirectional.centerEnd,
+  child: TextButton.icon(
+    style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+    onPressed: () async {
+      if (await confirm(context, 'حذف $what؟', 'لا يمكن التراجع عن الحذف.', yes: 'حذف', danger: true)) await delete();
+    },
+    icon: const Icon(Icons.delete_outline, size: 18),
+    label: const Text('حذف'),
+  ),
+);
+
+class SpecialistsScreen extends StatelessWidget {
+  const SpecialistsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return _ListPage(
+      title: 'المختصين',
+      addLabel: 'إضافة مختص',
+      empty: 'أضف المختصين مع موقع استلام كل واحد.',
+      onAdd: () => s.addSpecialist(),
+      items: [for (final x in s.specialists) _SpecialistCard(key: ValueKey(x.id), sp: x)],
+    );
+  }
+}
+
+class _SpecialistCard extends StatefulWidget {
+  final Specialist sp;
+  const _SpecialistCard({super.key, required this.sp});
+
+  @override
+  State<_SpecialistCard> createState() => _SpecialistCardState();
+}
+
+class _SpecialistCardState extends State<_SpecialistCard> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final x = widget.sp;
+    void save() => s.saveSpecialist(x);
+    return Section(
+      title: x.name.isEmpty ? 'مختص جديد' : x.name,
+      trailing: genderPill(x.male),
+      children: [
+        FieldText(
+          value: x.name,
+          label: 'الاسم',
+          onChanged: (v) {
+            x.name = v.trim();
+            save();
+          },
+        ),
+        SegmentedButton<bool>(
+          segments: const [ButtonSegment(value: false, label: Text('امرأة')), ButtonSegment(value: true, label: Text('رجل'))],
+          selected: {x.male},
+          onSelectionChanged: (v) {
+            x.male = v.first;
+            save();
+            setState(() {});
+          },
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: FieldText(
+                value: x.aliases,
+                label: 'أسماء أخرى (افصل بفاصلة)',
+                onChanged: (v) {
+                  x.aliases = v;
+                  save();
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 120,
+              child: MoneyField(
+                halalas: x.fee,
+                label: 'مبلغه المعتاد',
+                onChanged: (v) {
+                  x.fee = v;
+                  save();
+                },
+              ),
+            ),
+          ],
+        ),
+        Row(children: [const Text('موقع الاستلام  '), locPill(x.loc != null, x.locRaw, busy: _busy)]),
+        FieldText(
+          value: x.locRaw,
+          label: 'رابط قوقل ماب أو إحداثيات',
+          ltr: true,
+          onChanged: (v) async {
+            x.locRaw = v.trim();
+            x.loc = parseLoc(x.locRaw);
+            save();
+            setState(() {});
+            if (x.loc == null && isShortLink(x.locRaw)) {
+              setState(() => _busy = true);
+              final r = await resolveShort(x.locRaw);
+              if (!mounted) return;
+              x.loc = r;
+              save();
+              setState(() => _busy = false);
+            }
+          },
+        ),
+        Row(
+          children: [
+            OutlinedButton.icon(
+              onPressed: () async {
+                toast(context, 'جاري تحديد موقعك…');
+                final here = await currentLocation();
+                if (!context.mounted) return;
+                if (here == null) return toast(context, 'تعذّر تحديد موقعك. الصق رابط الموقع بدلاً من ذلك.');
+                x.loc = here;
+                x.locRaw = here.text;
+                save();
+                setState(() {});
+              },
+              icon: const Icon(Icons.my_location, size: 18),
+              label: const Text('موقعي الحالي'),
+            ),
+            const Spacer(),
+            _deleteButton(context, 'المختص', () => s.removeSpecialist(x)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class DistrictsScreen extends StatelessWidget {
+  const DistrictsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return _ListPage(
+      title: 'الأحياء',
+      addLabel: 'إضافة حي',
+      empty: 'لا توجد أحياء بعد.',
+      intro: const Text(
+        'يُعرف الحي من اسمه في الرسالة، وإن لم يُذكر فمن موقع العميل داخل حدود الحي: 4 نقاط أو أكثر بالترتيب حوله، نقطة في كل سطر.',
+      ),
+      onAdd: () => s.addDistrict(),
+      items: [for (final x in s.districts) _DistrictCard(key: ValueKey(x.id), d: x)],
+    );
+  }
+}
+
+class _DistrictCard extends StatefulWidget {
+  final District d;
+  const _DistrictCard({super.key, required this.d});
+
+  @override
+  State<_DistrictCard> createState() => _DistrictCardState();
+}
+
+class _DistrictCardState extends State<_DistrictCard> {
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final x = widget.d;
+    final n = x.polygon.length;
+    void save() {
+      s.saveDistrict(x);
+      setState(() {});
+    }
+
+    return Section(
+      title: x.name.isEmpty ? 'حي جديد' : x.name,
+      trailing: Pill('$n نقاط', n >= 4 ? const Color(0xFF0B7A5F) : const Color(0xFF9A5F06)),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: FieldText(
+                value: x.name,
+                label: 'اسم الحي',
+                onChanged: (v) {
+                  x.name = v.trim();
+                  save();
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 120,
+              child: MoneyField(
+                halalas: x.price,
+                label: 'سعر التوصيل',
+                onChanged: (v) {
+                  x.price = v;
+                  save();
+                },
+              ),
+            ),
+          ],
+        ),
+        FieldText(
+          value: x.aliases,
+          label: 'أسماء أخرى',
+          onChanged: (v) {
+            x.aliases = v;
+            save();
+          },
+        ),
+        FieldText(
+          value: x.polyText,
+          label: 'حدود الحي (إحداثيات أو روابط، سطر لكل نقطة)',
+          ltr: true,
+          minLines: 4,
+          maxLines: 10,
+          hint: '24.7742, 46.7385',
+          onChanged: (v) {
+            x.polyText = v;
+            save();
+          },
+        ),
+        Row(
+          children: [
+            OutlinedButton.icon(
+              onPressed: () async {
+                toast(context, 'جاري تحديد موقعك…');
+                final here = await currentLocation();
+                if (!context.mounted) return;
+                if (here == null) return toast(context, 'تعذّر تحديد موقعك.');
+                x.polyText = '${x.polyText.trim()}\n${here.text}'.trim();
+                save();
+                toast(context, 'أُضيفت النقطة');
+              },
+              icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+              label: const Text('أضف موقعي كنقطة'),
+            ),
+            const Spacer(),
+            _deleteButton(context, 'الحي', () => s.removeDistrict(x)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class ServicesScreen extends StatelessWidget {
+  const ServicesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return _ListPage(
+      title: 'الخدمات',
+      addLabel: 'إضافة خدمة',
+      empty: 'لا توجد خدمات بعد. التطبيق يتعرّف أيضاً على كلمات مثل مساج وبدكير.',
+      onAdd: () => s.addService(),
+      items: [
+        for (final x in s.services)
+          Section(
+            key: ValueKey(x.id),
+            title: x.name.isEmpty ? 'خدمة جديدة' : x.name,
+            children: [
+              FieldText(
+                value: x.name,
+                label: 'الخدمة',
+                onChanged: (v) {
+                  x.name = v.trim();
+                  s.saveService(x);
+                },
+              ),
+              FieldText(
+                value: x.aliases,
+                label: 'كلمات بديلة (افصل بفاصلة)',
+                onChanged: (v) {
+                  x.aliases = v;
+                  s.saveService(x);
+                },
+              ),
+              _deleteButton(context, 'الخدمة', () => s.removeService(x)),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class TemplatesScreen extends StatelessWidget {
+  const TemplatesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('قوالب الرسائل')),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 6, bottom: 32),
+        children: [
+          Section(
+            title: 'رسالة الموعد للعميل',
+            children: [
+              const Text('المتغيرات: {الخدمة} {الوقت} {الحي} {المبلغ}'),
+              FieldText(
+                key: ValueKey('c${s.customerTemplate.hashCode == defaultCustomerTemplate.hashCode}'),
+                value: s.customerTemplate,
+                label: 'النص',
+                minLines: 8,
+                maxLines: 14,
+                onChanged: (v) => s.setTemplates(customer: v),
+              ),
+            ],
+          ),
+          Section(
+            title: 'رسالة «وصلت» للعميل',
+            children: [
+              FieldText(
+                key: ValueKey('a${s.arrivedTemplate.hashCode == defaultArrivedTemplate.hashCode}'),
+                value: s.arrivedTemplate,
+                label: 'النص',
+                minLines: 3,
+                maxLines: 8,
+                onChanged: (v) => s.setTemplates(arrived: v),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: OutlinedButton(
+              onPressed: () async {
+                if (await confirm(context, 'استرجاع القوالب الأصلية؟', 'سيُستبدل النص الحالي بالقالب الأصلي.')) {
+                  s.setTemplates(customer: defaultCustomerTemplate, arrived: defaultArrivedTemplate);
+                }
+              },
+              child: const Text('استرجاع القوالب الأصلية'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class BackupScreen extends StatefulWidget {
+  const BackupScreen({super.key});
+
+  @override
+  State<BackupScreen> createState() => _BackupScreenState();
+}
+
+class _BackupScreenState extends State<BackupScreen> {
+  final _in = TextEditingController();
+
+  @override
+  void dispose() {
+    _in.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('نسخة احتياطية')),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 6, bottom: 32),
+        children: [
+          Section(
+            title: 'حفظ نسخة',
+            children: [
+              const Text('بياناتك محفوظة على هذا الجوال فقط. أرسل نسخة لنفسك في واتساب أو احفظها في ملاحظاتك.'),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => shareText(s.exportJson()),
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('إرسال النسخة'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await copyText(s.exportJson());
+                      if (context.mounted) toast(context, 'تم النسخ');
+                    },
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: const Text('نسخ'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          Section(
+            title: 'استرجاع',
+            children: [
+              const Text('الصق النسخة هنا، من هذا التطبيق أو من النسخة الأولى (صفحة الويب). ستُستبدل البيانات الحالية.'),
+              TextField(
+                controller: _in,
+                minLines: 3,
+                maxLines: 6,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: 'النسخة',
+                  suffixIcon: IconButton(
+                    tooltip: 'لصق',
+                    icon: const Icon(Icons.content_paste),
+                    onPressed: () async => _in.text = await pasteText(),
+                  ),
+                ),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final text = _in.text.trim();
+                  if (text.isEmpty) return;
+                  if (!await confirm(context, 'استرجاع البيانات؟', 'ستُستبدل كل البيانات الحالية بما في النسخة.', yes: 'استرجاع')) return;
+                  try {
+                    await s.importJson(text);
+                    _in.clear();
+                    if (context.mounted) toast(context, 'تم الاسترجاع');
+                  } catch (_) {
+                    if (context.mounted) toast(context, 'النص ليس نسخة احتياطية صحيحة');
+                  }
+                },
+                child: const Text('استرجاع البيانات'),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('آخر رصيد غير مورّد: ${formatMoney(s.balance())}', textAlign: TextAlign.center),
+          ),
+        ],
+      ),
+    );
+  }
+}

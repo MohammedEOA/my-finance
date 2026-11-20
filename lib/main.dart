@@ -11,6 +11,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 
 import 'data/db.dart';
+import 'mishwar/device.dart';
+import 'mishwar/store.dart';
 import 'services/auto_backup.dart';
 import 'services/push.dart';
 import 'services/reminders.dart';
@@ -70,6 +72,10 @@ Future<void> main() async {
   };
   await state.runRecurring();
   await state.load();
+  final trips = MishwarStore(db);
+  await trips.load();
+  await state.keepFreelanceIfUsed(hasTrips: !trips.isEmpty);
+  unawaited(SharedIn.init());
   unawaited(AutoBackup.runDaily(db));
 
   final sync = SyncService(state);
@@ -87,6 +93,7 @@ Future<void> main() async {
       providers: [
         ChangeNotifierProvider.value(value: state),
         ChangeNotifierProvider.value(value: sync),
+        ChangeNotifierProvider.value(value: trips),
       ],
       child: const MyFinanceApp(),
     ),

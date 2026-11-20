@@ -1,0 +1,243 @@
+import 'models.dart';
+import 'text.dart';
+import 'geo.dart';
+
+/// What was read from one order message.
+class ParsedOrder {
+  String phone = '';
+  String services = '';
+  int amount = 0; // halalas
+  bool prepaid = false;
+  bool old = false;
+  String time = '';
+  String districtId = '';
+  String districtGuess = '';
+  String address = '';
+  String notes = '';
+  String locRaw = '';
+  LatLng? loc;
+  List<String> specIds = [];
+
+  /// The fields found, for the message shown after reading.
+  List<String> get found => [
+    if (phone.isNotEmpty) 'الجوال',
+    if (amount > 0) 'المبلغ',
+    if (time.isNotEmpty) 'الوقت',
+    if (services.isNotEmpty) 'الخدمة',
+    if (specIds.isNotEmpty) '${specIds.length} مختص',
+    if (loc != null) 'الموقع',
+  ];
+}
+
+/// Arabic text made comparable: no diacritics, one form of alef/ta marbuta/ya.
+String norm(String s) =>
+    westernDigits(s)
+        .replaceAll(RegExp('[ً-ْـٰ]'), '')
+        .replaceAll(RegExp('[أإآٱ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي')
+        .replaceAll('ؤ', 'و')
+        .replaceAll('ئ', 'ي')
+        .toLowerCase();
+
+const _letters = r'ء-يa-z0-9';
+
+/// A name as a whole word, allowing a leading و / ل / ب ("ونورة").
+RegExp nameRe(String name) {
+  final e = RegExp.escape(norm(name).trim()).replaceAll(RegExp(r'\s+'), r'\s+');
+  return RegExp('(?:^|[^$_letters])(?:و|ل|ب|ال)?$e(?![$_letters])');
+}
+
+/// 05xxxxxxxx / 5xxxxxxxx / 00966… → 9665xxxxxxxx (what wa.me expects).
+String normPhone(String p) {
+  var d = westernDigits(p).replaceAll(RegExp(r'[^\d]'), '');
+  if (d.startsWith('00')) d = d.substring(2);
+  if (d.startsWith('05') && d.length == 10) return '966${d.substring(1)}';
+  if (d.startsWith('5') && d.length == 9) return '966$d';
+  return d;
+}
+
+const _serviceWords = [
+  'مساج',
+  'بدكير',
+  'باديكير',
+  'منكير',
+  'مناكير',
+  'حمام',
+  'مغربي',
+  'تنظيف',
+  'بشره',
+  'شمع',
+  'سنفره',
+  'حجامه',
+  'ساونا',
+  'جاكوزي',
+  'استرخائي',
+  'علاجي',
+  'تدليك',
+  'اظافر',
+  'صبغه',
+  'حناء',
+  'رفلكسولوجي',
+  'سكراب',
+  'ماسك',
+  'كيراتين',
+  'بروتين',
+  'سشوار',
+  'مكياج',
+  'رموش',
+  'حواجب',
+  'واكس',
+];
+
+final _addressRe = RegExp('دور|شقه|شقة|عماره|عمارة|فيلا|منزل|بيت|مبنى|مبني|بوابه|بوابة|مدخل|طابق');
+
+/// Reads an order message (formats vary) and a separate location text.
+ParsedOrder parseOrder(
+  String text,
+  String locText, {
+  List<Specialist> specialists = const [],
+  List<Service> services = const [],
+  List<District> districts = const [],
+}) {
+  final r = ParsedOrder();
+  final lines = text.split(RegExp(r'\n+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+  final nl = lines.map(norm).toList();
+  final used = List.filled(lines.length, false);
+  final all = norm(text);
+
+  // Phone
+  for (var i = 0; i < lines.length; i++) {
+    final t = westernDigits(lines[i]);
+    final m =
+        RegExp(r'(?:\+|00)?966[\s-]*5[\d\s*-]{8,14}').firstMatch(t) ??
+        RegExp(r'(?:^|[^\d])(05[\d\s-]{8,11})').firstMatch(t);
+    if (m == null) continue;
+    final p = normPhone(m.groupCount >= 1 && m[1] != null ? m[1]! : m[0]!);
+    if (p.length >= 11) {
+      r.phone = p;
+      if (t.replaceAll(RegExp(r'[\d\s+*-]'), '').length < 6) used[i] = true;
+      break;
+    }
+  }
+
+  // Location
+  final url = findUrl(locText).isNotEmpty ? findUrl(locText) : findUrl(text);
+  r.loc = parseLoc(locText) ?? parseLoc(url);
+  r.locRaw = locText.trim().isNotEmpty ? locText.trim() : url;
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].contains(RegExp(r'https?://'))) used[i] = true;
+  }
+
+  // Flags
+  r.prepaid = RegExp('مدفوع|مسبق|تم الدفع|تم التحويل|محول|دفعت').hasMatch(all);
+  r.old = RegExp(r'(زبونه|زبون|عميله|عميل)\s*قديم').hasMatch(all);
+
+  // Amount: a number with ريال / ر.س / the riyal sign, else a bare number line.
+  for (var i = 0; i < lines.length && r.amount == 0; i++) {
+    final t = westernDigits(lines[i]).replaceAll(RegExp(r'(?:\+|00)?966[\d\s*-]+|05\d[\d\s-]{7,}'), '');
+    final m =
+        RegExp(r'(\d{2,5}(?:\.\d+)?)\s*(?:ريال|ريالا|ر\.?\s?س|sar|rs|⃁|﷼)', caseSensitive: false).firstMatch(t) ??
+        RegExp(r'(?:المبلغ|السعر|بمبلغ|سعر|الحساب)\s*:?\s*(\d{2,5})').firstMatch(norm(t));
+    if (m != null) {
+      r.amount = (double.parse(m[1]!) * 100).round();
+      used[i] = true;
+    }
+  }
+  if (r.amount == 0) {
+    for (var i = 0; i < lines.length; i++) {
+      if (used[i]) continue;
+      final t = westernDigits(lines[i]);
+      if (RegExp('ساع|دور|شقه|شقة|عمار|فيلا').hasMatch(norm(t))) continue;
+      final m = RegExp(r'^\s*(\d{2,5})(?!\s*[:.]\d)(?:\s|$|[^\d])').firstMatch(t);
+      if (m != null && int.parse(m[1]!) >= 30) {
+        r.amount = int.parse(m[1]!) * 100;
+        used[i] = true;
+        break;
+      }
+    }
+  }
+
+  // Time
+  const period = 'صباحا|صباح|مساء|مساءا|م|ص|عصرا|عصر|ظهرا|ظهر|الظهر|العصر|المغرب|العشاء|الليل|الفجر';
+  for (var i = 0; i < lines.length; i++) {
+    final n = nl[i];
+    final m =
+        RegExp('(?:الساعه|ساعه)\\s*:?\\s*(\\d{1,2}(?:[:.]\\d{2})?)\\s*($period)?(?![\\u0621-\\u064A])').firstMatch(n) ??
+        RegExp(
+          '(?:^|\\s)(\\d{1,2}(?:[:.]\\d{2})?)\\s*(صباحا|مساء|مساءا|عصرا|ظهرا|الظهر|العصر|المغرب|العشاء)(?![\\u0621-\\u064A])',
+        ).firstMatch(n);
+    if (m != null) {
+      var p = m[2] ?? '';
+      if (RegExp(r'^(صباح|صباحا|ص)$').hasMatch(p)) p = 'صباحاً';
+      if (RegExp(r'^(مساء|مساءا|م)$').hasMatch(p)) p = 'مساءً';
+      r.time = '${m[1]} $p'.trim();
+      used[i] = true;
+      break;
+    }
+    if (n.startsWith(RegExp(r'بعد\s')) || n.startsWith(RegExp('الان|حالا|فوري'))) {
+      r.time = lines[i];
+      used[i] = true;
+      break;
+    }
+  }
+
+  // Specialists: longest names first so "أم خالد" wins over "خالد".
+  final specs = List.of(specialists)..sort((a, b) => b.name.length.compareTo(a.name.length));
+  for (final s in specs) {
+    for (final name in s.names) {
+      final re = nameRe(name);
+      for (var i = 0; i < nl.length; i++) {
+        if (re.hasMatch(' ${nl[i]} ')) {
+          if (!r.specIds.contains(s.id)) r.specIds.add(s.id);
+          if (!RegExp('مساج|ريال').hasMatch(nl[i])) used[i] = true;
+        }
+      }
+    }
+  }
+
+  // Services: registered names, or common service words.
+  final svc = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    if (used[i] && !RegExp('مساج|بدكير|منكير').hasMatch(nl[i])) continue;
+    final reg = services.any((s) => s.names.any((n) => nl[i].contains(norm(n))));
+    final word = _serviceWords.any((w) => nl[i].contains(w));
+    if (reg || word) {
+      svc.add(lines[i].replaceAll(RegExp('[🌹🌸💅]'), '').trim());
+      used[i] = true;
+    }
+  }
+  r.services = svc.join(' + ');
+
+  // District: by name, else by where the location falls.
+  final dm = RegExp(r'حي\s+([^\n،,.\-]+)').firstMatch(text);
+  if (dm != null) r.districtGuess = dm[1]!.trim();
+  for (final d in districts) {
+    if (d.names.any((n) => nameRe(n).hasMatch(' $all '))) {
+      r.districtId = d.id;
+      break;
+    }
+  }
+  if (r.districtId.isEmpty && r.loc != null) r.districtId = districtAt(r.loc!, districts)?.id ?? '';
+  for (var i = 0; i < lines.length; i++) {
+    if (!used[i] && r.districtGuess.isNotEmpty && lines[i].contains(RegExp(r'حي\s'))) used[i] = true;
+  }
+
+  // The rest: address lines, then notes.
+  final addr = <String>[], notes = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    if (used[i]) continue;
+    (_addressRe.hasMatch(lines[i]) ? addr : notes).add(lines[i]);
+  }
+  r.address = addr.join(' – ');
+  r.notes = notes.join(' • ');
+  return r;
+}
+
+District? districtAt(LatLng p, List<District> districts) {
+  for (final d in districts) {
+    final poly = d.polygon;
+    if (poly.length >= 3 && inPolygon(p, poly)) return d;
+  }
+  return null;
+}

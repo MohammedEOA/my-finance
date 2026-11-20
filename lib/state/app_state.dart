@@ -39,7 +39,12 @@ mixin FinanceQueries {
     return null;
   }
 
-  List<Category> categoriesOf(TxnKind kind) => categories.where((c) => c.kind == kind).toList();
+  /// False on the phones of family members other than the freelance owner.
+  bool get freelanceVisible => true;
+
+  /// Categories to pick from; the freelance one only for its owner (see prefs.dart).
+  List<Category> categoriesOf(TxnKind kind) =>
+      categories.where((c) => c.kind == kind && (c.icon != 'freelance' || freelanceVisible)).toList();
 
   List<Txn>? _balTxns;
   List<Account>? _balAccounts;
@@ -252,6 +257,9 @@ class SpaceView with FinanceQueries {
 }
 
 class AppState extends ChangeNotifier with FinanceQueries {
+  @override
+  bool get freelanceVisible => showFreelance;
+
   final AppDatabase _db;
   AppState(this._db);
 
@@ -449,6 +457,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
       logError('prefs', e, st);
     }
     await moveTabsOnce();
+    await keepFreelanceIfUsed();
     amountsHidden = prefs['hide_amounts'] == '1';
     lockMinutes = int.tryParse(await _db.getMeta('lock_minutes') ?? '') ?? 5;
     final mode = await _db.getMeta('simple_mode');

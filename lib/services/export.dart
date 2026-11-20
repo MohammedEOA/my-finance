@@ -10,6 +10,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../data/models.dart';
+import '../mishwar/store.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
@@ -330,6 +331,7 @@ class Exporter {
       if (decoded['app'] != 'my_finance') return 'هذا الملف ليس نسخة احتياطية من تطبيق مالي';
       final n = await s.db.restoreDump(decoded['data'] as Map<String, dynamic>);
       await s.load();
+      await MishwarStore.current?.load();
       return n == 0 ? 'كل البيانات موجودة مسبقاً' : 'تمت الاستعادة: $n سجل';
     } catch (e) {
       return 'تعذّرت قراءة الملف';

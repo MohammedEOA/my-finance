@@ -737,10 +737,15 @@ class AppDatabase {
   }
 
   /// Full dump of this phone's data, for a backup file.
-  Future<Map<String, List<Map<String, Object?>>>> dumpAll() async => {
-    for (final t in syncedTables) t: await db.query(t),
-    'spaces': await db.query('spaces'),
-  };
+  Future<Map<String, Object?>> dumpAll() async {
+    final trips = await getMeta('mishwar');
+    return {
+      for (final t in syncedTables) t: await db.query(t),
+      'spaces': await db.query('spaces'),
+      // Trips (المشاوير) live on this phone only, but go into the backup.
+      if (trips != null) 'mishwar': jsonDecode(trips),
+    };
+  }
 
   /// Restores a backup file: rows are merged (newer edit wins) and marked for upload.
   Future<int> restoreDump(Map<String, dynamic> dump) async {
@@ -761,6 +766,11 @@ class AppDatabase {
         await tx.insert('spaces', sp, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
+    // Trips come back only to a phone that has none (never mixed with newer ones).
+    if (dump['mishwar'] is Map && await getMeta('mishwar') == null) {
+      await setMeta('mishwar', jsonEncode(dump['mishwar']));
+      n++;
+    }
     return n;
   }
 

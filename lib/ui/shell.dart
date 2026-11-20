@@ -6,6 +6,8 @@ import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
+import '../mishwar/device.dart';
+import '../mishwar/ui/trip_screen.dart';
 
 import '../services/auto_backup.dart';
 import '../services/bank_inbox.dart';
@@ -47,9 +49,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
     Reminders.tapped.addListener(_fromNotification);
+    SharedIn.text.addListener(_fromShare);
     openTab.addListener(_openTab);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fromNotification();
+      _fromShare();
       _checkUpdate();
       _newVersion();
       BankInbox.refresh();
@@ -99,6 +103,17 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     openTab.value = null;
     Navigator.of(context).popUntil((r) => r.isFirst);
     _go(t);
+  }
+
+  /// An order or a place shared from WhatsApp or Google Maps opens the trips.
+  void _fromShare() {
+    final text = SharedIn.text.value;
+    if (text == null || !mounted) return;
+    SharedIn.text.value = null;
+    if (!context.read<AppState>().showFreelance) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    takeShared(context, text);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripScreen()));
   }
 
   /// A tapped notification opens the tab it is about.
@@ -179,6 +194,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void dispose() {
     _widgetClicks?.cancel();
     Reminders.tapped.removeListener(_fromNotification);
+    SharedIn.text.removeListener(_fromShare);
     openTab.removeListener(_openTab);
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);

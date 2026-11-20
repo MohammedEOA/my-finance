@@ -1,0 +1,374 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../data/db.dart';
+import '../data/models.dart';
+import '../logic/geo.dart';
+import '../logic/messages.dart';
+import '../logic/parser.dart';
+import '../util/format.dart';
+
+/// All the app's data, kept in memory and written to SQLite on every change.
+class AppState extends ChangeNotifier {
+  final AppDatabase db;
+  AppState(this.db);
+
+  List<Specialist> specialists = [];
+  List<District> districts = [];
+  List<Service> services = [];
+  List<Trip> trips = [];
+  List<Settlement> settlements = [];
+  String customerTemplate = defaultCustomerTemplate;
+  String arrivedTemplate = defaultArrivedTemplate;
+  int _seq = 0;
+
+  /// The finished trip whose group message is shown on the trip page.
+  String? lastDoneId;
+
+  Future<void> load() async {
+    specialists = [for (final j in await db.all('specialists')) Specialist.fromJson(j)];
+    districts = [for (final j in await db.all('districts')) District.fromJson(j)];
+    services = [for (final j in await db.all('services')) Service.fromJson(j)];
+    trips = [for (final j in await db.all('trips')) Trip.fromJson(j)];
+    settlements = [for (final j in await db.all('settlements')) Settlement.fromJson(j)];
+    customerTemplate = await db.getMeta('tpl_customer') ?? defaultCustomerTemplate;
+    arrivedTemplate = await db.getMeta('tpl_arrived') ?? defaultArrivedTemplate;
+    _seq = int.tryParse(await db.getMeta('trip_seq') ?? '') ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
+    lastDoneId = await db.getMeta('last_done');
+    notifyListeners();
+  }
+
+  // ---------- lookups ----------
+  Trip? get active => trips.where((t) => !t.done).firstOrNull;
+  Specialist? specialist(String id) => specialists.where((s) => s.id == id).firstOrNull;
+  District? district(String id) => districts.where((d) => d.id == id).firstOrNull;
+  String districtName(Dest d) => district(d.districtId)?.name ?? d.districtGuess;
+  Trip? trip(String id) => trips.where((t) => t.id == id).firstOrNull;
+
+  /// Remaining amounts of finished trips not yet handed to the center.
+  int balance({String? except}) => trips.where((t) => t.done && !t.settled && t.id != except).fold(0, (a, t) => a + t.remaining);
+
+  List<Trip> get finished => trips.where((t) => t.done).toList()..sort((a, b) => (b.doneAt ?? b.createdAt).compareTo(a.doneAt ?? a.createdAt));
+
+  // ---------- saving ----------
+  final Map<String, Timer> _pending = {};
+
+  /// Writes soon (typing in a field saves once it pauses).
+  void _later(String key, Future<void> Function() write) {
+    _pending.remove(key)?.cancel();
+    _pending[key] = Timer(const Duration(milliseconds: 400), () {
+      _pending.remove(key);
+      write();
+    });
+  }
+
+  Future<void> saveTrip(Trip t, {bool now = false}) {
+    Future<void> w() => db.put('trips', t.id, t.toJson(), sort: t.no);
+    notifyListeners();
+    if (now) return w();
+    _later('trip:${t.id}', w);
+    return Future.value();
+  }
+
+  void changed() => notifyListeners();
+
+  // ---------- lists ----------
+  Future<Specialist> addSpecialist() async {
+    final s = Specialist(id: newId());
+    specialists.insert(0, s);
+    await _saveList('specialists', specialists, (e) => e.toJson(), (e) => e.id);
+    notifyListeners();
+    return s;
+  }
+
+  Future<District> addDistrict() async {
+    final d = District(id: newId());
+    districts.insert(0, d);
+    await _saveList('districts', districts, (e) => e.toJson(), (e) => e.id);
+    notifyListeners();
+    return d;
+  }
+
+  Future<Service> addService() async {
+    final s = Service(id: newId());
+    services.insert(0, s);
+    await _saveList('services', services, (e) => e.toJson(), (e) => e.id);
+    notifyListeners();
+    return s;
+  }
+
+  Future<void> _saveList<T>(String table, List<T> list, Map<String, dynamic> Function(T) json, String Function(T) id) async {
+    for (var i = 0; i < list.length; i++) {
+      await db.put(table, id(list[i]), json(list[i]), sort: i);
+    }
+  }
+
+  void saveSpecialist(Specialist s) {
+    notifyListeners();
+    _later('sp:${s.id}', () => db.put('specialists', s.id, s.toJson(), sort: specialists.indexOf(s)));
+  }
+
+  void saveDistrict(District d) {
+    notifyListeners();
+    _later('d:${d.id}', () => db.put('districts', d.id, d.toJson(), sort: districts.indexOf(d)));
+  }
+
+  void saveService(Service s) {
+    notifyListeners();
+    _later('sv:${s.id}', () => db.put('services', s.id, s.toJson(), sort: services.indexOf(s)));
+  }
+
+  Future<void> removeSpecialist(Specialist s) async {
+    specialists.remove(s);
+    await db.remove('specialists', s.id);
+    notifyListeners();
+  }
+
+  Future<void> removeDistrict(District d) async {
+    districts.remove(d);
+    await db.remove('districts', d.id);
+    notifyListeners();
+  }
+
+  Future<void> removeService(Service s) async {
+    services.remove(s);
+    await db.remove('services', s.id);
+    notifyListeners();
+  }
+
+  void setTemplates({String? customer, String? arrived}) {
+    if (customer != null) {
+      customerTemplate = customer;
+      _later('tpl_c', () => db.setMeta('tpl_customer', customer));
+    }
+    if (arrived != null) {
+      arrivedTemplate = arrived;
+      _later('tpl_a', () => db.setMeta('tpl_arrived', arrived));
+    }
+    notifyListeners();
+  }
+
+  // ---------- trips ----------
+  ParsedOrder parse(String text, String loc) =>
+      parseOrder(text, loc, specialists: specialists, services: services, districts: districts);
+
+  /// Reads an order into the open trip (or a new one). Returns what was read and the new customer.
+  Future<(ParsedOrder, Dest)> addOrder(String text, String loc) async {
+    final p = parse(text, loc);
+    var t = active;
+    if (t == null) {
+      _seq++;
+      await db.setMeta('trip_seq', '$_seq');
+      t = Trip(id: newId(), no: _seq, createdAt: DateTime.now());
+      trips.add(t);
+    }
+    final d = Dest(
+      id: newId(),
+      phone: p.phone,
+      services: p.services,
+      time: p.time,
+      amount: p.amount,
+      prepaid: p.prepaid,
+      old: p.old,
+      districtId: p.districtId,
+      districtGuess: p.districtGuess,
+      fee: district(p.districtId)?.price ?? 0,
+      address: p.address,
+      notes: p.notes,
+      locRaw: p.locRaw,
+      loc: p.loc,
+    );
+    t.dests.add(d);
+    for (final id in p.specIds) {
+      addSpecToTrip(t, id, save: false);
+    }
+    orderSpecs(t);
+    await setLastDone(null);
+    await saveTrip(t, now: true);
+    return (p, d);
+  }
+
+  void addSpecToTrip(Trip t, String sid, {bool save = true}) {
+    if (t.specs.any((s) => s.sid == sid)) return;
+    final s = specialist(sid);
+    if (s == null) return;
+    t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: s.fee));
+    if (save) saveTrip(t, now: true);
+  }
+
+  /// Sets a customer's location and, if no district is set, finds it.
+  void setDestLoc(Trip t, Dest d, LatLng? loc) {
+    d.loc = loc;
+    if (loc != null && d.districtId.isEmpty) {
+      final x = districtAt(loc, districts);
+      if (x != null) {
+        d.districtId = x.id;
+        d.fee = x.price;
+      }
+    }
+    saveTrip(t);
+  }
+
+  /// Specialists in the order that makes the shortest drive.
+  void orderSpecs(Trip t, {LatLng? from}) {
+    final withLoc = t.specs.where((s) => specialist(s.sid)?.loc != null).toList();
+    final without = t.specs.where((s) => !withLoc.contains(s)).toList();
+    final target = t.dests.where((d) => d.loc != null).firstOrNull?.loc;
+    t.specs = [...bestOrder(withLoc, (s) => specialist(s.sid)!.loc!, origin: from, target: target), ...without];
+  }
+
+  (String url, List<String> missing) route(Trip t, {LatLng? from}) {
+    final pts = <LatLng>[], miss = <String>[];
+    for (final s in t.specs) {
+      final l = specialist(s.sid)?.loc;
+      l == null ? miss.add(s.name) : pts.add(l);
+    }
+    for (var i = 0; i < t.dests.length; i++) {
+      final l = t.dests[i].loc;
+      l == null ? miss.add(t.dests.length > 1 ? 'العميل ${i + 1}' : 'العميل') : pts.add(l);
+    }
+    return (routeUrl(pts, origin: from), miss);
+  }
+
+  String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d));
+
+  Future<void> finish(Trip t) async {
+    t.done = true;
+    t.doneAt = DateTime.now();
+    t.settled = false;
+    t.groupMsg = groupMessage(t, previous: balance(except: t.id), districtName: districtName);
+    await setLastDone(t.id);
+    await saveTrip(t, now: true);
+  }
+
+  Future<void> reopen(Trip t) async {
+    t.done = false;
+    t.settled = false;
+    await setLastDone(null);
+    await saveTrip(t, now: true);
+  }
+
+  Future<void> deleteTrip(Trip t) async {
+    trips.remove(t);
+    await db.remove('trips', t.id);
+    if (lastDoneId == t.id) await setLastDone(null);
+    notifyListeners();
+  }
+
+  Future<void> setLastDone(String? id) async {
+    lastDoneId = id;
+    await db.setMeta('last_done', id);
+    notifyListeners();
+  }
+
+  /// Everything not yet handed over is marked as handed to the center.
+  Future<void> settle() async {
+    final amount = balance();
+    final s = Settlement(id: newId(), at: DateTime.now(), amount: amount);
+    settlements.add(s);
+    await db.put('settlements', s.id, s.toJson(), sort: settlements.length);
+    for (final t in trips.where((t) => t.done && !t.settled)) {
+      t.settled = true;
+      await db.put('trips', t.id, t.toJson(), sort: t.no);
+    }
+    notifyListeners();
+  }
+
+  // ---------- backup ----------
+  String exportJson() => jsonEncode({
+    'app': 'mishwar',
+    'version': 2,
+    'specialists': specialists.map((e) => e.toJson()).toList(),
+    'districts': districts.map((e) => e.toJson()).toList(),
+    'services': services.map((e) => e.toJson()).toList(),
+    'trips': trips.map((e) => e.toJson()).toList(),
+    'settlements': settlements.map((e) => e.toJson()).toList(),
+    'tpl_customer': customerTemplate,
+    'tpl_arrived': arrivedTemplate,
+    'seq': _seq,
+  });
+
+  /// Restores a backup from this app, or from the first (web) version.
+  Future<void> importJson(String text) async {
+    final j = Map<String, dynamic>.from(jsonDecode(text) as Map);
+    final v1 = j['app'] != 'mishwar';
+    if (v1) _fromV1(j);
+    List<Map<String, dynamic>> list(String k) => [for (final e in (j[k] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+    final sp = [for (final e in list('specialists')) Specialist.fromJson(e)];
+    final ds = [for (final e in list('districts')) District.fromJson(e)];
+    final sv = [for (final e in list('services')) Service.fromJson(e)];
+    final tr = [for (final e in list('trips')) Trip.fromJson(e)];
+    final st = [for (final e in list('settlements')) Settlement.fromJson(e)];
+    for (final t in recordTables) {
+      await db.clear(t);
+    }
+    specialists = sp;
+    districts = ds;
+    services = sv;
+    trips = tr;
+    settlements = st;
+    await _saveList('specialists', sp, (e) => e.toJson(), (e) => e.id);
+    await _saveList('districts', ds, (e) => e.toJson(), (e) => e.id);
+    await _saveList('services', sv, (e) => e.toJson(), (e) => e.id);
+    for (final t in tr) {
+      await db.put('trips', t.id, t.toJson(), sort: t.no);
+    }
+    await _saveList('settlements', st, (e) => e.toJson(), (e) => e.id);
+    customerTemplate = (j['tpl_customer'] as String?) ?? customerTemplate;
+    arrivedTemplate = (j['tpl_arrived'] as String?) ?? arrivedTemplate;
+    await db.setMeta('tpl_customer', customerTemplate);
+    await db.setMeta('tpl_arrived', arrivedTemplate);
+    _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
+    await db.setMeta('trip_seq', '$_seq');
+    await setLastDone(null);
+    notifyListeners();
+  }
+
+  /// The web version kept riyals and other field names; converted in place.
+  static void _fromV1(Map<String, dynamic> j) {
+    if (j['trips'] is! List) throw const FormatException('not a backup');
+    int h(Object? v) => v is num ? (v * 100).round() : (v is String ? parseMoney(v) : 0);
+    j['specialists'] = [
+      for (final s in (j['specialists'] as List? ?? const []))
+        {...Map<String, dynamic>.from(s as Map), 'male': s['gender'] == 'm', 'fee': h(s['fee'])},
+    ];
+    j['districts'] = [
+      for (final d in (j['districts'] as List? ?? const [])) {...Map<String, dynamic>.from(d as Map), 'price': h(d['price'])},
+    ];
+    j['trips'] = [
+      for (final t in (j['trips'] as List))
+        {
+          'id': t['id'],
+          'no': t['no'],
+          'done': t['status'] == 'done',
+          'createdAt': DateTime.fromMillisecondsSinceEpoch((t['createdAt'] as num?)?.toInt() ?? 0).toIso8601String(),
+          'doneAt': t['doneAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch((t['doneAt'] as num).toInt()).toIso8601String(),
+          'settled': t['settled'] == true,
+          'groupMsg': t['groupMsg'] ?? '',
+          'specs': [
+            for (final s in (t['specs'] as List? ?? const []))
+              {'sid': s['sid'], 'name': s['name'], 'male': s['gender'] == 'm', 'amount': h(s['amount']), 'paidNow': s['paidNow'] != false},
+          ],
+          'dests': [
+            for (final d in (t['dests'] as List? ?? const []))
+              {...Map<String, dynamic>.from(d as Map), 'amount': h(d['amount']), 'fee': h(d['fee'])},
+          ],
+        },
+    ];
+    j['settlements'] = [
+      for (final s in (j['settlements'] as List? ?? const []))
+        {
+          'id': newId(),
+          'at': DateTime.fromMillisecondsSinceEpoch((s['at'] as num?)?.toInt() ?? 0).toIso8601String(),
+          'amount': h(s['amount']),
+        },
+    ];
+    final st = j['settings'];
+    if (st is Map) {
+      j['tpl_customer'] = st['custTpl'];
+      j['tpl_arrived'] = st['arrTpl'];
+    }
+  }
+}

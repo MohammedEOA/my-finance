@@ -63,7 +63,7 @@ IconData _tabIcon(NavTab t) => switch (t) {
 
 /// «أدواتي»: the screens not in the bottom bar, then the money tools.
 List<_Entry> _tools(AppState s) => [
-  for (final t in NavTab.values.where((t) => !s.navTabs.contains(t)))
+  for (final t in s.allowedTabs.where((t) => !s.navTabs.contains(t)))
     _Entry(_tabIcon(t), t.label, '', (c) => _push(c, _tabScreen(t))),
   _Entry(
     Icons.account_balance_wallet_outlined,

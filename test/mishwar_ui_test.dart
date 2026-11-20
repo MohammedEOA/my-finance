@@ -1,0 +1,239 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/models.dart';
+import 'package:my_finance/main.dart' show appTheme;
+import 'package:my_finance/mishwar/geo.dart';
+import 'package:my_finance/mishwar/models.dart';
+import 'package:my_finance/mishwar/store.dart';
+import 'package:my_finance/mishwar/ui/trip_screen.dart';
+import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/freelance.dart';
+import 'package:my_finance/state/prefs.dart';
+import 'package:my_finance/ui/feedback.dart';
+import 'package:my_finance/ui/freelance_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// The trips inside «العمل الحر», pressed through like a person would.
+/// With SHOTS=1 and --update-goldens the pages are saved in test/shots/.
+void main() {
+  sqfliteFfiInit();
+  final shots = Platform.environment['SHOTS'] == '1';
+
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
+    final plex = FontLoader('Plex');
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      final bytes = await File('assets/fonts/IBMPlexSansArabic-$w.ttf').readAsBytes();
+      plex.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await plex.load();
+    final root = Platform.environment['FLUTTER_ROOT'];
+    final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    if (root != null && icons.existsSync()) {
+      final loader = FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())));
+      await loader.load();
+    }
+  });
+
+  Future<(AppState, MishwarStore)> seeded({String user = 'mohammedeoa'}) async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    final s = AppState(db)..whoAmI = () => user;
+    await s.load();
+    final m = MishwarStore(db);
+    await m.load();
+    m.specialists.addAll([
+      Specialist(id: 'a', name: 'سارة', fee: 15000, loc: const LatLng(24.70, 46.60)),
+      Specialist(id: 'b', name: 'نورة', fee: 15000, loc: const LatLng(24.80, 46.70)),
+      Specialist(id: 'c', name: 'أحمد', male: true, fee: 10000),
+    ]);
+    m.districts.add(
+      District(id: 'd1', name: 'الملقا', price: 3000, polyText: '24.80,46.55\n24.80,46.65\n24.75,46.65\n24.75,46.55'),
+    );
+    await m.save(now: true);
+    return (s, m);
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> show(WidgetTester tester, AppState s, MishwarStore m, Widget page) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: s),
+          ChangeNotifierProvider<MishwarStore>.value(value: m),
+        ],
+        child: MaterialApp(
+          key: UniqueKey(),
+          debugShowCheckedModeBanner: false,
+          scaffoldMessengerKey: messengerKey,
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: appTheme(Brightness.light),
+          home: page,
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Future<void> shot(WidgetTester tester, String name) async {
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+  }
+
+  testWidgets('a whole trip: paste, read, pay on account, arrive, reopen', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    await show(tester, s, m, const FreelanceScreen());
+    expect(find.text('المشاوير'), findsOneWidget);
+    await tester.tap(find.text('المشاوير'));
+    await settle(tester);
+    expect(find.text('مشوار جديد'), findsOneWidget);
+    await shot(tester, 'trips-new');
+
+    // Paste the order and the place, then read it.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0551234567\nمساج علاجي\n500 ريال\nسارة ونورة وأحمد\nالساعة 6 مساء\nحي الملقا',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)'),
+      'https://maps.google.com/?q=24.77,46.60',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    final t = m.active!;
+    expect(find.text('مشوار رقم 1'), findsOneWidget);
+    expect(t.specs.map((x) => x.name).toSet(), {'سارة', 'نورة', 'أحمد'});
+    expect(t.dests.single.amount, 50000);
+    expect(t.dests.single.fee, 3000, reason: 'from the district');
+    expect(t.dests.single.loc, isNotNull);
+    await shot(tester, 'trip-open');
+
+    // Ahmad is paid later: «على الحساب» on his own row.
+    final i = t.specs.indexWhere((x) => x.name == 'أحمد');
+    final seg = find.text('على الحساب').at(i);
+    await tester.ensureVisible(seg);
+    await tester.pump();
+    await tester.tap(seg);
+    await settle(tester);
+    expect(t.specs[i].paidNow, isFalse);
+    expect(t.remaining, 50000 - 30000 - 3000);
+
+    // «وصلت»: the account must be picked by hand.
+    final arrive = find.text('وصلت — جهّز رسالة المجموعة');
+    await tester.scrollUntilVisible(arrive, 300, scrollable: find.byType(Scrollable).first);
+    await tester.pump();
+    await tester.tap(arrive);
+    await settle(tester);
+    final record = find.text('سجّل وجهّز رسالة المجموعة');
+    expect(
+      tester.widget<FilledButton>(find.ancestor(of: record, matching: find.byType(FilledButton))).onPressed,
+      isNull,
+    );
+    await shot(tester, 'trip-arrive');
+    await tester.tap(find.text(s.accounts.first.name).last);
+    await tester.pump();
+    await tester.tap(record);
+    for (var k = 0; k < 20 && !t.done; k++) {
+      await settle(tester);
+    }
+    await settle(tester);
+    expect(t.done, isTrue);
+    expect(find.text('رسالة المجموعة — مشوار 1'), findsOneWidget);
+    expect(t.groupMsg, contains('⏳ على الحساب'));
+    expect(s.freelanceOwed, 17000);
+    final r = s.freelanceReceipts.single;
+    expect((r.mine, r.firstPart, r.secondPart), (3000, 17000, 30000));
+    await shot(tester, 'trip-arrived');
+
+    // History: reopen takes the records back.
+    await tester.tap(find.byTooltip('سجل المشاوير'));
+    await settle(tester);
+    await tester.tap(find.text('مشوار 1 — الملقا'));
+    await settle(tester);
+    await shot(tester, 'trips-history');
+    await tester.tap(find.text('إعادة فتح للتعديل'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'إعادة فتح'));
+    for (var k = 0; k < 20 && t.done; k++) {
+      await settle(tester);
+    }
+    await settle(tester);
+    expect(t.done, isFalse);
+    expect(s.freelanceReceipts, isEmpty);
+    expect(s.freelanceOwed, 0);
+    expect(find.text('مشوار رقم 1'), findsOneWidget);
+  });
+
+  testWidgets('a place shared from Maps goes to the customer who has none', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    await show(tester, s, m, const TripScreen());
+    await tester.runAsync(() => m.addOrder('0551234567\nمساج\n300 ريال\nسارة', ''));
+    await tester.pump();
+    final ctx = tester.element(find.byType(TripScreen));
+    takeShared(ctx, 'https://www.google.com/maps/@24.77,46.60,17z');
+    await settle(tester);
+    final d = m.active!.dests.single;
+    expect(d.loc, const LatLng(24.77, 46.60));
+    expect(d.districtId, 'd1');
+    // A message (not only a place) waits in the order fields.
+    takeShared(ctx, 'رقم 0559876543\nبدكير ومنكير\n200 ريال');
+    expect(OrderDraft.message.text, contains('بدكير'));
+    OrderDraft.message.clear();
+  });
+
+  test('only the owner sees «العمل الحر», even empty', () async {
+    var (s, _) = await seeded(user: 'sara');
+    expect(s.showFreelance, isFalse);
+    expect(s.navTabs, isNot(contains(NavTab.freelance)));
+    expect(s.allowedTabs, isNot(contains(NavTab.freelance)));
+    expect(s.categoriesOf(TxnKind.income).any((c) => c.icon == 'freelance'), isFalse);
+    expect(s.freelanceIncomeCategory, isNotNull, reason: 'records still find it');
+
+    (s, _) = await seeded();
+    expect(s.showFreelance, isTrue);
+    expect(s.navTabs, contains(NavTab.freelance));
+    expect(s.categoriesOf(TxnKind.income).any((c) => c.icon == 'freelance'), isTrue);
+
+    // A phone that already has freelance records keeps it, whatever the account.
+    (s, _) = await seeded(user: '');
+    expect(s.showFreelance, isFalse);
+    await s.saveFreelance(
+      total: 10000,
+      accountId: s.accounts.first.id,
+      incomeCategoryId: s.freelanceIncomeCategory!,
+      date: DateTime.now(),
+    );
+    await s.keepFreelanceIfUsed();
+    expect(s.showFreelance, isTrue);
+  });
+
+  test('trips go into the backup file and come back to an empty phone', () async {
+    final (s, m) = await seeded();
+    await m.addOrder('0551234567\nمساج\n300 ريال', '');
+    final dump = await s.db.dumpAll();
+    expect(dump['mishwar'], isA<Map>());
+    await s.db.setMeta('mishwar', null);
+    await s.db.restoreDump(Map<String, dynamic>.from(dump));
+    final again = MishwarStore(s.db);
+    await again.load();
+    expect(again.trips.single.dests.single.amount, 30000);
+    expect(again.specialists, hasLength(3));
+  });
+}

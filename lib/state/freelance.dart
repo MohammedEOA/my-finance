@@ -29,6 +29,11 @@ class FreelanceReceipt {
   final Txn? settle;
   final Txn? secondSettle;
   final String secondName;
+
+  /// Every second party of the receipt (a trip can pay several specialists
+  /// at once); [secondIn] and [secondPay] are the first of them.
+  final List<Txn> secondIns;
+  final List<Txn> secondPays;
   const FreelanceReceipt(
     this.id, {
     this.income,
@@ -39,6 +44,8 @@ class FreelanceReceipt {
     this.settle,
     this.secondSettle,
     this.secondName = '',
+    this.secondIns = const [],
+    this.secondPays = const [],
   });
 
   /// The first party received the money; I got nothing in my accounts.
@@ -49,7 +56,12 @@ class FreelanceReceipt {
   String get accountId => anchor.accountId;
   String get note => income?.note ?? '';
   int get firstPart => first?.amount ?? 0;
-  int get secondPart => secondIn?.amount ?? secondSettle?.amount ?? legacySecond?.amount ?? 0;
+  int get secondPart => secondIns.length > 1
+      ? secondIns.fold(0, (a, t) => a + t.amount)
+      : secondIn?.amount ?? secondSettle?.amount ?? legacySecond?.amount ?? 0;
+
+  /// Recorded from a trip («المشاوير»): changed from the trip, not the form.
+  bool get fromTrip => note.startsWith(tripNotePrefix);
   int get mine => (income?.amount ?? 0) - (legacySecond?.amount ?? 0);
   int get total => mine + firstPart + secondPart;
   String? get secondAccountId => secondPay?.accountId ?? secondSettle?.accountId ?? legacySecond?.accountId;
@@ -106,11 +118,15 @@ class FreelanceWeek {
   int get left => due - covered;
 }
 
+/// The note of a receipt recorded from a trip starts with this.
+const tripNotePrefix = 'مشوار رقم ';
+
 final _keyRe = RegExp(r'(?:^fl-|-fl(?:2|r|r2)?-)([0-9a-f]+)(-2)?$');
 
 extension Freelance on AppState {
   List<FreelanceReceipt> get freelanceReceipts {
     final parts = <String, Map<String, Txn>>{};
+    final ins = <String, List<Txn>>{}, pays = <String, List<Txn>>{};
     for (final t in txns) {
       final m = _keyRe.firstMatch(t.id);
       if (m == null) continue;
@@ -127,7 +143,13 @@ extension Freelance on AppState {
       } else {
         role = 'first';
       }
-      parts.putIfAbsent(k, () => {})[role] = t;
+      parts.putIfAbsent(k, () => {});
+      if (role == 'in' || role == 'pay') {
+        (role == 'in' ? ins : pays).putIfAbsent(k, () => []).add(t);
+        parts[k]![role] ??= t;
+      } else {
+        parts[k]![role] = t;
+      }
     }
     // Income recorded from the add button in the freelance category counts too.
     final cat = freelanceIncomeCategory;
@@ -146,8 +168,11 @@ extension Freelance on AppState {
           legacySecond: e.value['legacy'],
           settle: e.value['settle'],
           secondSettle: e.value['secondSettle'],
-          secondName:
-              debt(e.value['in']?.debtId)?.person ?? e.value['secondSettle']?.note ?? e.value['legacy']?.note ?? '',
+          secondName: (ins[e.key]?.length ?? 0) > 1
+              ? ins[e.key]!.map((t) => debt(t.debtId)?.person ?? '').where((n) => n.isNotEmpty).join('، ')
+              : debt(e.value['in']?.debtId)?.person ?? e.value['secondSettle']?.note ?? e.value['legacy']?.note ?? '',
+          secondIns: ins[e.key] ?? const [],
+          secondPays: pays[e.key] ?? const [],
         ),
     ];
     out.sort((a, b) => b.date.compareTo(a.date));
@@ -182,7 +207,7 @@ extension Freelance on AppState {
   }
 
   /// The client of a receipt: its note, unless the app wrote that note itself.
-  String clientOf(FreelanceReceipt r) => r.note.startsWith('استلمه ') ? '' : r.note.trim();
+  String clientOf(FreelanceReceipt r) => r.note.startsWith('استلمه ') || r.fromTrip ? '' : r.note.trim();
 
   /// Clients named so far, the latest first.
   List<String> get freelanceClients {
@@ -391,7 +416,8 @@ extension Freelance on AppState {
     for (final t in txns) {
       if (t.id.startsWith('fl-') && t.kind == TxnKind.income && category(t.categoryId) != null) return t.categoryId;
     }
-    final inc = categoriesOf(TxnKind.income);
+    // All of them, also when the category is hidden from pickers on this phone.
+    final inc = categories.where((c) => c.kind == TxnKind.income);
     return (inc.where((c) => c.icon == 'freelance').firstOrNull ?? inc.where((c) => c.name.contains('حر')).firstOrNull)
         ?.id;
   }
@@ -583,13 +609,81 @@ extension Freelance on AppState {
     if (r.settle != null) await deleteTxn(r.settle!.id);
     if (r.secondSettle != null) await deleteTxn(r.secondSettle!.id);
     if (r.first != null) await releaseHold(r.first!);
-    if (r.secondIn != null) {
+    if (r.secondIns.length > 1) {
+      for (final t in r.secondIns) {
+        await releaseHold(t, r.secondPays.where((p) => p.debtId == t.debtId).firstOrNull);
+      }
+    } else if (r.secondIn != null) {
       await releaseHold(r.secondIn!, r.secondPay);
     } else if (r.secondPay != null) {
       await deleteTxn(r.secondPay!.id);
     }
     if (r.legacySecond != null) await deleteTxn(r.legacySecond!.id);
     if (r.income != null) await deleteTxn(r.income!.id);
+  }
+
+  /// Records a trip's money as one receipt and returns its key:
+  /// [mine] (the delivery) is my income, each of [seconds] (specialists paid
+  /// on the spot) arrives and is paid at once, and [owed] is added to what I
+  /// owe [weeklyName] (below zero: they hold my money, so it is taken off).
+  Future<String> saveTripReceipt({
+    required int mine,
+    required int owed,
+    required List<(String, int)> seconds,
+    required String weeklyName,
+    required String accountId,
+    required String incomeCategoryId,
+    required DateTime date,
+    required String note,
+  }) async {
+    final key = newId();
+    final day = DateTime(date.year, date.month, date.day);
+    if (mine > 0) {
+      await saveTxn(
+        Txn(
+          id: 'fl-$key',
+          kind: TxnKind.income,
+          amount: mine,
+          accountId: accountId,
+          categoryId: incomeCategoryId,
+          date: day,
+          note: note,
+        ),
+      );
+    }
+    final from = '$note · ${formatShortDate(day)}';
+    if (owed > 0) {
+      await holdFor(weeklyName, owed, accountId, day, 'fl-$key', from);
+    } else if (owed < 0) {
+      // No debt to them yet (a debt can't start at zero): it starts with this
+      // amount and the payment takes it back as well.
+      var extra = 0;
+      var d = personDebt(weeklyName);
+      if (d == null) {
+        d = await holdFor(weeklyName, -owed, accountId, day, 'fl-$key', from);
+        extra = -owed;
+      }
+      await saveTxn(
+        Txn(
+          id: 'pay-${d.id}-flr-$key',
+          kind: d.paymentKind,
+          amount: -owed + extra,
+          accountId: accountId,
+          date: day,
+          note: '$note: الباقي لي عند $weeklyName',
+          debtId: d.id,
+        ),
+      );
+    }
+    // One debt per person: the same specialist twice is one payment.
+    final byName = <String, int>{};
+    for (final (n, a) in seconds) {
+      if (n.trim().isNotEmpty && a > 0) byName[n.trim()] = (byName[n.trim()] ?? 0) + a;
+    }
+    for (final e in byName.entries) {
+      await passThrough(e.key, e.value, accountId, accountId, day, 'fl2-$key', from);
+    }
+    return key;
   }
 
   /// Pays the weekly party, the latest week first.

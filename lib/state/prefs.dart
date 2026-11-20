@@ -3,6 +3,9 @@ import 'package:flutter/material.dart' show ThemeMode, ValueNotifier;
 import '../util/format.dart';
 import 'app_state.dart';
 
+/// Accounts that see «العمل الحر» (see [Prefs.showFreelance]).
+const freelanceOwners = {'mohammedeoa'};
+
 /// A screen that can sit in the bottom bar.
 /// Asks the main screen to show a tab (its own tab when in the bar, otherwise as a page).
 final openTab = ValueNotifier<NavTab?>(null);
@@ -63,9 +66,33 @@ extension Prefs on AppState {
   /// The screens between «الرئيسية» and «المزيد» in the bottom bar.
   List<NavTab> get navTabs {
     final raw = prefs['tabs'];
-    if (raw == null) return const [NavTab.txns, NavTab.purchases, NavTab.freelance, NavTab.debts];
-    final out = <NavTab>[for (final k in raw.split(',')) ?NavTab.values.where((t) => t.name == k).firstOrNull];
-    return out.isEmpty ? const [NavTab.txns] : out;
+    final List<NavTab> out;
+    if (raw == null) {
+      out = const [NavTab.txns, NavTab.purchases, NavTab.freelance, NavTab.debts];
+    } else {
+      out = <NavTab>[for (final k in raw.split(',')) ?NavTab.values.where((t) => t.name == k).firstOrNull];
+    }
+    final shown = showFreelance ? out : out.where((t) => t != NavTab.freelance).toList();
+    return shown.isEmpty ? const [NavTab.txns] : shown;
+  }
+
+  /// The screens this person may open (freelance only for its owner).
+  List<NavTab> get allowedTabs => [
+    for (final t in NavTab.values)
+      if (t != NavTab.freelance || showFreelance) t,
+  ];
+
+  /// The freelance section (with its trips) is Mohamed's alone: other family
+  /// members never see it, even empty, though they run the same app. It shows
+  /// for the owner's account, and stays on a phone that already has it.
+  bool get showFreelance => prefs['freelance'] == '1' || freelanceOwners.contains(me.trim().toLowerCase());
+
+  /// Once per phone: freelance records already here keep the section shown.
+  Future<void> keepFreelanceIfUsed({bool hasTrips = false}) async {
+    if (prefs['freelance'] == '1') return;
+    final used =
+        hasTrips || allTxns.any((t) => t.id.startsWith('fl-') || t.id.contains('-fl-') || t.id.contains('-fl2-'));
+    if (used || freelanceOwners.contains(me.trim().toLowerCase())) await setPref('freelance', '1');
   }
 
   /// Once (asked on 2026-11-19): debts take the place of freelance, freelance

@@ -61,7 +61,7 @@ class TabsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final chosen = s.navTabs;
-    final rest = NavTab.values.where((t) => !chosen.contains(t)).toList();
+    final rest = s.allowedTabs.where((t) => !chosen.contains(t)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('تبويبات الشريط السفلي')),
       body: ReorderableListView(

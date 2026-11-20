@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -15,9 +16,43 @@ import org.json.JSONArray
 
 // FragmentActivity is required by local_auth (fingerprint lock).
 class MainActivity : FlutterFragmentActivity() {
+    private var shareChannel: MethodChannel? = null
+    private var pendingShare: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        pendingShare = sharedText(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    // Text shared to the app while it is open (an order from WhatsApp, a place from Maps).
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val text = sharedText(intent) ?: return
+        shareChannel?.invokeMethod("shared", text) ?: run { pendingShare = text }
+    }
+
+    private fun sharedText(i: Intent?): String? {
+        if (i?.action != Intent.ACTION_SEND) return null
+        val text = i.getStringExtra(Intent.EXTRA_TEXT)
+        val subject = i.getStringExtra(Intent.EXTRA_SUBJECT)
+        val parts = listOfNotNull(subject?.takeIf { text == null || !text.contains(it) }, text)
+        return parts.joinToString("\n").ifEmpty { null }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        // «المشاوير»: text shared to the app, read once by the trips page.
+        shareChannel = MethodChannel(messenger, "mali/share").also {
+            it.setMethodCallHandler { call, result ->
+                if (call.method == "initial") {
+                    result.success(pendingShare)
+                    pendingShare = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         // "منع تصوير الشاشة": blocks screenshots and blanks the app in the recents list.
         MethodChannel(messenger, "mali/window").setMethodCallHandler { call, result ->
             if (call.method == "secure") {

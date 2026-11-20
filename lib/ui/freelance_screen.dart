@@ -4,6 +4,9 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
+import '../mishwar/store.dart';
+import '../mishwar/ui/history_screen.dart';
+import '../mishwar/ui/trip_screen.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
@@ -47,6 +50,12 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     final owedByHim = (shown?.settled ?? 0) - hisOwn;
     int sum(int Function(FreelanceReceipt) f) => list.fold(0, (a, r) => a + f(r));
     final clients = s.clientTotals(list);
+    MishwarStore? trips;
+    try {
+      trips = context.watch<MishwarStore>();
+    } on ProviderNotFoundException {
+      trips = null;
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -124,6 +133,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 ),
               ),
             ),
+          if (trips != null) _TripsCard(trips: trips),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -238,7 +248,10 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (r.note.isNotEmpty) r.note,
                   ].join(' · '),
                 ),
-                onTap: () => openFreelanceForm(context, r),
+                // A trip's receipt is changed from the trip (reopen it there).
+                onTap: trips?.tripOfReceipt(r.id) != null
+                    ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripHistoryScreen()))
+                    : () => openFreelanceForm(context, r),
               ),
         ],
       ),
@@ -793,3 +806,32 @@ class ClientsScreen extends StatelessWidget {
 
 /// «لـسعد» but «للمكتب».
 String forName(String n) => n.startsWith('ال') ? 'لل${n.substring(2)}' : 'لـ$n';
+
+/// «المشاوير»: the way into the trips, with the open one if any.
+class _TripsCard extends StatelessWidget {
+  final MishwarStore trips;
+  const _TripsCard({required this.trips});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = trips.active;
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: theme.colorScheme.tertiaryContainer,
+          child: Icon(Icons.directions_car_outlined, color: theme.colorScheme.onTertiaryContainer),
+        ),
+        title: const Text('المشاوير'),
+        subtitle: Text(
+          t == null
+              ? 'الصق رسالة الطلب أو شاركها من واتساب'
+              : 'مشوار ${t.no} مفتوح · ${t.dests.length} عميل · ${t.specs.length} مختص',
+        ),
+        trailing: t == null ? const Icon(Icons.add) : const Icon(Icons.chevron_left),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripScreen())),
+      ),
+    );
+  }
+}
