@@ -1,0 +1,117 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../logic/messages.dart';
+import '../services/device.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
+import 'widgets.dart';
+
+/// Finished trips, what is owed to the center, and hand-overs.
+class HistoryScreen extends StatelessWidget {
+  const HistoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final done = s.finished;
+    final open = done.where((t) => !t.settled).length;
+    const gold = Color(0xFF9A5F06);
+    return Scaffold(
+      appBar: AppBar(title: const Text('السجل')),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 6, bottom: 32),
+        children: [
+          Section(
+            title: 'المتبقي للمركز (غير مورّد)',
+            children: [
+              Text(
+                formatMoney(s.balance()),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: gold, fontWeight: FontWeight.w700),
+              ),
+              Text('$open مشوار غير مورّد'),
+              if (open > 0)
+                FilledButton(
+                  onPressed: () async {
+                    if (await confirm(
+                      context,
+                      'تم التوريد للمركز؟',
+                      'سيُسجَّل توريد ${formatMoney(s.balance())} وتُعلَّم كل المشاوير السابقة كمورّدة.',
+                      yes: 'تم التوريد',
+                    )) {
+                      await s.settle();
+                      if (context.mounted) toast(context, 'تم تسجيل التوريد');
+                    }
+                  },
+                  child: const Text('تم التوريد للمركز'),
+                ),
+            ],
+          ),
+          if (s.settlements.isNotEmpty)
+            Section(
+              title: 'آخر التوريدات',
+              children: [
+                for (final x in s.settlements.reversed.take(5))
+                  Row(children: [Expanded(child: Text(formatWhen(x.at))), Text(formatMoney(x.amount))]),
+              ],
+            ),
+          if (done.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('لا توجد مشاوير منتهية بعد. عند الضغط على «وصلت» يُحفظ المشوار هنا.', textAlign: TextAlign.center),
+            ),
+          for (final t in done)
+            Card(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: ExpansionTile(
+                key: PageStorageKey(t.id),
+                shape: const Border(),
+                title: Text(
+                  'مشوار ${t.no}${t.dests.map(s.districtName).where((e) => e.isNotEmpty).toSet().map((e) => ' — $e').join()}',
+                ),
+                subtitle: Text('${formatWhen(t.doneAt ?? t.createdAt)} · ${t.specs.map((e) => e.name).join('، ')}'),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(formatMoney(t.remaining), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    t.settled ? const Pill('مورّد', Color(0xFF0B7A5F)) : const Pill('غير مورّد', gold),
+                  ],
+                ),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                children: [
+                  SelectableText(t.groupMsg),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      WhatsAppButton(label: 'إرسال', onPressed: () => openLink(whatsappUrl('', t.groupMsg))),
+                      OutlinedButton(
+                        onPressed: () async {
+                          await copyText(t.groupMsg);
+                          if (context.mounted) toast(context, 'تم النسخ');
+                        },
+                        child: const Text('نسخ'),
+                      ),
+                      if (s.active == null)
+                        OutlinedButton(onPressed: () => s.reopen(t), child: const Text('إعادة فتح')),
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                        onPressed: () async {
+                          if (await confirm(context, 'حذف المشوار؟', 'لا يمكن التراجع عن الحذف.', yes: 'حذف', danger: true)) {
+                            await s.deleteTrip(t);
+                          }
+                        },
+                        child: const Text('حذف'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
