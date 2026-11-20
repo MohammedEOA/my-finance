@@ -254,8 +254,11 @@ void main() {
     await show(tester, s, m, const TripListsScreen());
     await tester.tap(find.text('المختصون'));
     await settle(tester);
-    // The first card is Sara's.
-    await tester.tap(find.text('على الحساب (لاحقاً)').first);
+    // A table of them; Sara is free (paid on the spot) until set.
+    expect(find.text('حر'), findsWidgets);
+    await tester.tap(find.byTooltip('تعديل سارة'));
+    await settle(tester);
+    await tester.tap(find.text('راتب: على الحساب'));
     await settle(tester);
     expect(m.specialists.first.later, isTrue);
     await tester.tap(find.text('مساج علاجي').first);
@@ -281,6 +284,8 @@ void main() {
 
     // Sara's prices to every other woman.
     await tester.tap(find.text('المختصون'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('تعديل سارة'));
     await settle(tester);
     await tester.tap(find.byTooltip('انسخ أسعاره لمختصين آخرين').first);
     await settle(tester);
@@ -345,7 +350,10 @@ void main() {
     // Her nationality, written once.
     await tester.tap(find.text('المختصون'));
     await settle(tester);
-    expect(find.widgetWithText(TextField, 'الجنسية'), findsWidgets);
+    expect(find.text('فلبينية'), findsOneWidget, reason: 'in the table');
+    await tester.tap(find.byTooltip('تعديل ماريا'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'الجنسية'), findsOneWidget);
 
     // An order with no name, asking for a Filipina, arriving at 10:30.
     await show(tester, s, m, const TripScreen());
@@ -586,5 +594,88 @@ void main() {
     await show(tester, s, m, const TripReportScreen());
     expect(find.text('1 غير مطابق'), findsOneWidget);
     expect(find.textContaining('سجلّه في العمل الحر محذوف'), findsOneWidget);
+  });
+
+  testWidgets('a new specialist on their own page, another place this time, clearing a search, report periods', (
+    tester,
+  ) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    await show(tester, s, m, const SpecialistsScreen());
+    await tester.tap(find.text('مختص جديد'));
+    await settle(tester);
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(m.specialists, hasLength(3), reason: 'no name: not saved');
+    expect(find.text('اكتب اسم المختص'), findsOneWidget);
+    messengerKey.currentState?.removeCurrentSnackBar();
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'الاسم'), 'ليلى');
+    await tester.enterText(find.widgetWithText(TextField, 'الجنسية'), 'مغربية');
+    await tester.tap(find.text('راتب: على الحساب'));
+    await settle(tester);
+    await shot(tester, 'trip-specialist-new');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(m.specialists.first.name, 'ليلى');
+    expect(m.specialists.first.later, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SpecialistEditScreen), findsNothing);
+    expect(find.text('ليلى'), findsOneWidget, reason: 'back on the table');
+    expect(find.text('راتب'), findsOneWidget);
+    await shot(tester, 'trip-specialists');
+
+    // Sara is somewhere else this time, and goes back to her usual place.
+    await tester.runAsync(() => m.addOrder('0551234567\nمساج ساعة\n300 ريال\nسارة\nحي الملقا', ''));
+    final t = m.active!;
+    final sp = t.specs.single;
+    await show(tester, s, m, const TripScreen());
+    final other = find.text('موقع آخر؟');
+    await tester.ensureVisible(other);
+    await tester.pump();
+    await tester.tap(other);
+    await settle(tester);
+    expect(find.text('أين سارة هذه المرة؟'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'رابط الموقع الجديد'), '24.75,46.62');
+    await tester.tap(find.text('استخدم هذا الرابط'));
+    await settle(tester);
+    expect(sp.from, const LatLng(24.75, 46.62));
+    expect(m.pickLoc(sp), const LatLng(24.75, 46.62));
+    expect(m.backLoc(sp), const LatLng(24.75, 46.62), reason: 'back to the same place by default');
+    expect(m.specialist('a')!.otherLocs.single.loc, const LatLng(24.75, 46.62), reason: 'remembered');
+    expect(m.specialist('a')!.loc, const LatLng(24.70, 46.60), reason: 'her usual place stays');
+    await tester.tap(find.text('لموقعه المعتاد'));
+    await settle(tester);
+    expect(m.backLoc(sp), const LatLng(24.70, 46.60));
+    await shot(tester, 'trip-other-place');
+    // Next time: the recent place is offered, and the usual one again.
+    await tester.tap(find.text('موقع آخر؟'));
+    await settle(tester);
+    expect(find.text('موقع سابق'), findsOneWidget);
+    await tester.tap(find.text('موقعه المعتاد'));
+    await settle(tester);
+    expect(sp.from, isNull);
+    expect(m.pickLoc(sp), const LatLng(24.70, 46.60));
+
+    // The × clears a search.
+    await show(tester, s, m, const DistrictsScreen());
+    await tester.enterText(find.widgetWithText(TextField, 'ابحث عن حي'), 'زز');
+    await settle(tester);
+    expect(find.byTooltip('مسح'), findsOneWidget);
+    await tester.tap(find.byTooltip('مسح'));
+    await settle(tester);
+    expect(find.byTooltip('مسح'), findsNothing);
+    expect(find.text('زز'), findsNothing);
+
+    // The report: this week, this month, a chosen range, or all.
+    await show(tester, s, m, const TripReportScreen());
+    for (final x in ['الأسبوع', 'الشهر', 'مخصص', 'الكل']) {
+      expect(find.text(x), findsOneWidget);
+    }
+    await tester.tap(find.text('الكل'));
+    await settle(tester);
+    await tester.tap(find.text('مخصص'));
+    await settle(tester);
+    expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    await shot(tester, 'trip-report-range');
   });
 }

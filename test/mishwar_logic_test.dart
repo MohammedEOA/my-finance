@@ -150,4 +150,16 @@ void main() {
     expect(pickupLead(26), 35);
     expect(clockEn(DateTime(2026, 1, 1, 21, 40)), '9:40 pm');
   });
+
+  test('the amount after words like «سعر الجلسة»', () {
+    for (final (text, want) in [
+      ('سعر الجلسة 350', 35000),
+      ('سعر الجلسة: 350', 35000),
+      ('المبلغ الإجمالي = 400', 40000),
+      ('التكلفة ٢٨٠', 28000),
+      ('قيمة الخدمة 300 ريال', 30000),
+    ]) {
+      expect(parseOrder('0551234567\nمساج\n$text', '').amount, want, reason: text);
+    }
+  });
 }

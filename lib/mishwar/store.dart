@@ -340,7 +340,7 @@ class MishwarStore extends ChangeNotifier {
     final d = t.dests.where((x) => x.loc != null).firstOrNull;
     if (d == null) return 0;
     final session = d.eta ?? (d.byRoute ? null : parseClock(d.time, at));
-    final locs = [for (final x in t.specs) specialist(x.sid)?.loc];
+    final locs = [for (final x in t.specs) pickLoc(x)];
     var n = 0;
     for (var i = 0; i < t.specs.length; i++) {
       if (locs[i] == null) continue;
@@ -366,7 +366,7 @@ class MishwarStore extends ChangeNotifier {
   /// specialists, then on to the customers.
   Future<void> measure(Trip t, {Future<Drive?> Function(List<LatLng>)? drive}) async {
     final go = drive ?? (pts) => driveInfo(pts, googleKey: mapsKey);
-    final specs = [for (final x in t.specs) ?specialist(x.sid)?.loc];
+    final specs = [for (final x in t.specs) ?pickLoc(x)];
     final custs = [for (final d in t.dests) ?d.loc];
     final toSpecs = [?t.startLoc, ...specs];
     if (toSpecs.length >= 2) t.kmSpecs = (await go(toSpecs))?.km ?? 0;
@@ -379,7 +379,7 @@ class MishwarStore extends ChangeNotifier {
   /// The order to take the specialists back, from the last customer.
   List<LatLng> returnPoints(Trip t) {
     final from = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
-    final homes = [for (final x in t.specs) ?specialist(x.sid)?.loc];
+    final homes = [for (final x in t.specs) ?backLoc(x)];
     if (from == null || homes.isEmpty) return const [];
     return [from, ...bestOrder(homes, (p) => p, origin: from)];
   }
@@ -540,11 +540,7 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// The points of the drive to [d]: the specialists in order, then the customer.
-  List<LatLng> drivePoints(Trip t, Dest d, LatLng? from) => [
-    ?from,
-    for (final x in t.specs) ?specialist(x.sid)?.loc,
-    ?d.loc,
-  ];
+  List<LatLng> drivePoints(Trip t, Dest d, LatLng? from) => [?from, for (final x in t.specs) ?pickLoc(x), ?d.loc];
 
   /// A new length for [d]: the specialists' amounts follow.
   void setHours(Trip t, Dest d, double hours) {
@@ -599,18 +595,32 @@ class MishwarStore extends ChangeNotifier {
     save();
   }
 
+  /// Where [x] is picked up on this trip: the other place if set, else their usual one.
+  LatLng? pickLoc(TripSpec x) => x.from ?? specialist(x.sid)?.loc;
+
+  /// Where [x] is taken back to: their usual place if asked, else where they were picked up.
+  LatLng? backLoc(TripSpec x) => x.backUsual ? specialist(x.sid)?.loc ?? x.from : pickLoc(x);
+
+  /// [x] is at [p] this time (null: back to their usual place); remembered for next time.
+  void setSpecPlace(TripSpec x, OtherPlace? p) {
+    x.from = p?.loc;
+    if (p == null) x.backUsual = false;
+    if (p != null) specialist(x.sid)?.rememberPlace(p);
+    save(now: true);
+  }
+
   /// Specialists in the order that makes the shortest drive.
   void orderSpecs(Trip t, {LatLng? from}) {
-    final withLoc = t.specs.where((s) => specialist(s.sid)?.loc != null).toList();
+    final withLoc = t.specs.where((s) => pickLoc(s) != null).toList();
     final without = t.specs.where((s) => !withLoc.contains(s)).toList();
     final target = t.dests.where((d) => d.loc != null).firstOrNull?.loc;
-    t.specs = [...bestOrder(withLoc, (s) => specialist(s.sid)!.loc!, origin: from, target: target), ...without];
+    t.specs = [...bestOrder(withLoc, (s) => pickLoc(s)!, origin: from, target: target), ...without];
   }
 
   (String url, List<String> missing) route(Trip t, {LatLng? from}) {
     final pts = <LatLng>[], miss = <String>[];
     for (final s in t.specs) {
-      final l = specialist(s.sid)?.loc;
+      final l = pickLoc(s);
       l == null ? miss.add(s.name) : pts.add(l);
     }
     for (var i = 0; i < t.dests.length; i++) {

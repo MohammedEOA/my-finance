@@ -22,6 +22,9 @@ class Specialist {
   /// What they get for each service they give: service id → halalas.
   Map<String, int> prices;
 
+  /// Other places they were picked up from lately (newest first, at most 3).
+  List<OtherPlace> otherLocs;
+
   Specialist({
     required this.id,
     this.name = '',
@@ -34,7 +37,17 @@ class Specialist {
     this.nationality = '',
     this.phone = '',
     Map<String, int>? prices,
-  }) : prices = prices ?? {};
+    List<OtherPlace>? otherLocs,
+  }) : prices = prices ?? {},
+       otherLocs = otherLocs ?? [];
+
+  /// Keeps [p] first among their other places (at most 3).
+  void rememberPlace(OtherPlace p) {
+    otherLocs.removeWhere((x) => distanceKm(x.loc, p.loc) < 0.1);
+    if (loc != null && distanceKm(loc!, p.loc) < 0.1) return;
+    otherLocs.insert(0, p);
+    if (otherLocs.length > 3) otherLocs.removeRange(3, otherLocs.length);
+  }
 
   /// «امرأة · فلبينية»: shown next to the name in lists.
   String get about => [male ? 'رجل' : 'امرأة', if (nationality.trim().isNotEmpty) nationality.trim()].join(' · ');
@@ -61,6 +74,7 @@ class Specialist {
     'nationality': nationality,
     'phone': phone,
     'prices': prices,
+    'otherLocs': [for (final x in otherLocs) x.toJson()],
   };
 
   factory Specialist.fromJson(Map<String, dynamic> j) => Specialist(
@@ -78,7 +92,23 @@ class Specialist {
       for (final e in ((j['prices'] as Map?) ?? const {}).entries)
         if (e.value is num) '${e.key}': (e.value as num).toInt(),
     },
+    otherLocs: [for (final x in (j['otherLocs'] as List?) ?? const []) ?OtherPlace.fromJson(x)],
   );
+}
+
+/// A place a specialist is at for a while instead of their usual one.
+class OtherPlace {
+  final String raw;
+  final LatLng loc;
+  const OtherPlace(this.raw, this.loc);
+
+  Map<String, dynamic> toJson() => {'raw': raw, 'loc': loc.toJson()};
+
+  static OtherPlace? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final l = LatLng.fromJson(j['loc']);
+    return l == null ? null : OtherPlace('${j['raw'] ?? ''}', l);
+  }
 }
 
 /// How far a district is; its delivery price is set once for each.
@@ -173,6 +203,12 @@ class TripSpec {
   /// When I pick them up (worked out back from the session time, or set by hand).
   DateTime? pickup;
 
+  /// Picked up this time from somewhere else than their usual place (null: the usual).
+  LatLng? from;
+
+  /// Taken back to their usual place instead of [from].
+  bool backUsual;
+
   TripSpec({
     required this.sid,
     required this.name,
@@ -180,6 +216,8 @@ class TripSpec {
     this.amount = 0,
     this.paidNow = true,
     this.pickup,
+    this.from,
+    this.backUsual = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -189,6 +227,8 @@ class TripSpec {
     'amount': amount,
     'paidNow': paidNow,
     'pickup': pickup?.toIso8601String(),
+    'from': from?.toJson(),
+    'backUsual': backUsual,
   };
 
   factory TripSpec.fromJson(Map<String, dynamic> j) => TripSpec(
@@ -198,6 +238,8 @@ class TripSpec {
     amount: (j['amount'] as num?)?.toInt() ?? 0,
     paidNow: j['paidNow'] != false,
     pickup: DateTime.tryParse('${j['pickup']}'),
+    from: LatLng.fromJson(j['from']),
+    backUsual: j['backUsual'] == true,
   );
 }
 

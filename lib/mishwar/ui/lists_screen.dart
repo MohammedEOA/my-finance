@@ -10,6 +10,7 @@ import '../models.dart';
 import '../parser.dart' show norm;
 import '../store.dart';
 import '../text.dart';
+import '../../ui/search_box.dart';
 import 'widgets.dart';
 
 void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
@@ -130,25 +131,147 @@ Widget _deleteButton(BuildContext context, String what, Future<void> Function() 
   ),
 );
 
+/// The specialists as a small table: name, nationality, woman/man, salaried
+/// (the centre's own, paid later) or free (paid on the spot), and an edit button.
 class SpecialistsScreen extends StatelessWidget {
   const SpecialistsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
-    return _ListPage(
-      title: 'المختصون',
-      addLabel: 'إضافة مختص',
-      empty: 'أضف المختصين مع موقع استلام كل واحد.',
-      onAdd: () => s.addSpecialist(),
-      items: [for (final x in s.specialists) _SpecialistCard(key: ValueKey(x.id), sp: x)],
+    final theme = Theme.of(context);
+    final head = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.outline);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('المختصون (${s.specialists.length})'),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: FilledButton.icon(
+              onPressed: () => _push(context, SpecialistEditScreen(sp: Specialist(id: newId()), isNew: true)),
+              icon: const Icon(Icons.person_add_alt, size: 18),
+              label: const Text('مختص جديد'),
+            ),
+          ),
+        ],
+      ),
+      body: s.specialists.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('أضف المختصين مع موقع استلام كل واحد من زر «مختص جديد».', textAlign: TextAlign.center),
+            )
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
+                  child: Row(
+                    children: [
+                      Expanded(flex: 4, child: Text('الاسم', style: head)),
+                      Expanded(flex: 3, child: Text('الجنسية', style: head)),
+                      Expanded(flex: 3, child: Text('النوع', style: head)),
+                      Expanded(flex: 2, child: Text('الدفع', style: head)),
+                      const SizedBox(width: 40),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                for (final x in s.specialists) ...[
+                  InkWell(
+                    onTap: () => _push(context, SpecialistEditScreen(sp: x)),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 0, 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: Text(
+                              x.name.isEmpty ? 'بدون اسم' : x.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              x.nationality.trim().isEmpty ? '—' : x.nationality.trim(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Expanded(flex: 3, child: Text(x.male ? 'مختص' : 'مختصة')),
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              x.later ? 'راتب' : 'حر',
+                              style: TextStyle(
+                                color: x.later ? theme.colorScheme.outline : const Color(0xFF0B7A5F),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'تعديل ${x.name}',
+                            onPressed: () => _push(context, SpecialistEditScreen(sp: x)),
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                ],
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'راتب: تبع المركز ويُحاسَب لاحقاً. حر: يستلم مبلغه مباشرة.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// One specialist's details on their own page; «حفظ» closes it (and adds a new one).
+class SpecialistEditScreen extends StatelessWidget {
+  final Specialist sp;
+  final bool isNew;
+  const SpecialistEditScreen({super.key, required this.sp, this.isNew = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<MishwarStore>();
+    return Scaffold(
+      appBar: AppBar(title: Text(isNew ? 'مختص جديد' : 'تعديل المختص')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 96),
+        children: [_SpecialistCard(sp: sp, isNew: isNew)],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () {
+              if (sp.name.trim().isEmpty) return toast(context, 'اكتب اسم المختص');
+              if (isNew && !s.specialists.contains(sp)) s.specialists.insert(0, sp);
+              s.save(now: true);
+              Navigator.pop(context);
+            },
+            icon: const Icon(Icons.check),
+            label: const Text('حفظ'),
+          ),
+        ),
+      ),
     );
   }
 }
 
 class _SpecialistCard extends StatefulWidget {
   final Specialist sp;
-  const _SpecialistCard({super.key, required this.sp});
+  final bool isNew;
+  const _SpecialistCard({required this.sp, this.isNew = false});
 
   @override
   State<_SpecialistCard> createState() => _SpecialistCardState();
@@ -241,8 +364,8 @@ class _SpecialistCardState extends State<_SpecialistCard> {
         SegmentedButton<bool>(
           showSelectedIcon: false,
           segments: const [
-            ButtonSegment(value: false, label: Text('يستلم الآن')),
-            ButtonSegment(value: true, label: Text('على الحساب (لاحقاً)')),
+            ButtonSegment(value: false, label: Text('حر: يستلم الآن')),
+            ButtonSegment(value: true, label: Text('راتب: على الحساب')),
           ],
           selected: {x.later},
           onSelectionChanged: (v) {
@@ -300,7 +423,11 @@ class _SpecialistCardState extends State<_SpecialistCard> {
                 onPressed: () => _copyTo(context, s, x),
                 icon: const Icon(Icons.copy_all_outlined),
               ),
-            _deleteButton(context, 'المختص', () => s.removeSpecialist(x)),
+            if (!widget.isNew)
+              _deleteButton(context, 'المختص', () async {
+                await s.removeSpecialist(x);
+                if (context.mounted) Navigator.pop(context);
+              }),
           ],
         ),
       ],
@@ -353,10 +480,7 @@ class _DistrictsScreenState extends State<DistrictsScreen> {
             icon: const Icon(Icons.download_outlined, size: 18),
             label: const Text('أضف أحياء جدة الجاهزة بحدودها'),
           ),
-          TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن حي', isDense: true),
-            onChanged: (v) => setState(() => _q = v),
-          ),
+          SearchBox(hint: 'ابحث عن حي', onChanged: (v) => setState(() => _q = v)),
         ],
       ),
       onAdd: () => s.addDistrict(),
@@ -885,10 +1009,7 @@ class _DistrictSortScreenState extends State<DistrictSortScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-            child: TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن حي', isDense: true),
-              onChanged: (v) => setState(() => _q = v),
-            ),
+            child: SearchBox(hint: 'ابحث عن حي', onChanged: (v) => setState(() => _q = v)),
           ),
           Expanded(
             child: ListView.builder(

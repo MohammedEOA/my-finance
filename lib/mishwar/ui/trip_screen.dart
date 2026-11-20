@@ -209,7 +209,8 @@ class _TripScreenState extends State<TripScreen> {
                 spacing: 6,
                 children: [
                   genderPill(t.specs[i].male),
-                  if (s.specialist(t.specs[i].sid)?.loc == null) const Pill('بدون موقع', Color(0xFFB4371F)),
+                  if (s.pickLoc(t.specs[i]) == null) const Pill('بدون موقع', Color(0xFFB4371F)),
+                  if (t.specs[i].from != null) const Pill('موقع آخر', Color(0xFF7A4BB8)),
                 ],
               ),
               actions: [
@@ -360,13 +361,10 @@ class _TripScreenState extends State<TripScreen> {
   /// (Maps shows the time with traffic, to compare).
   String _legUrl(MishwarStore s, Trip t, TripSpec sp) {
     final i = t.specs.indexOf(sp);
-    final from = s.specialist(sp.sid)?.loc;
+    final from = s.pickLoc(sp);
     final to = t.dests.where((x) => x.loc != null).firstOrNull?.loc;
     if (from == null || to == null) return '';
-    return routeUrl([
-      for (var k = i + 1; k < t.specs.length; k++) ?s.specialist(t.specs[k].sid)?.loc,
-      to,
-    ], origin: from);
+    return routeUrl([for (var k = i + 1; k < t.specs.length; k++) ?s.pickLoc(t.specs[k]), to], origin: from);
   }
 
   void _swap(MishwarStore s, Trip t, int a, int b) {
@@ -426,6 +424,35 @@ class _TripScreenState extends State<TripScreen> {
               ),
             ],
           ),
+          Row(
+            children: [
+              Icon(Icons.place_outlined, size: 18, color: Theme.of(context).colorScheme.outline),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  sp.from == null ? 'من موقعه المعتاد' : 'من موقع آخر هذه المرة',
+                  style: TextStyle(
+                    fontWeight: sp.from == null ? null : FontWeight.w600,
+                    color: sp.from == null ? null : const Color(0xFF7A4BB8),
+                  ),
+                ),
+              ),
+              TextButton(onPressed: () => _placeSheet(s, t, sp), child: const Text('موقع آخر؟')),
+            ],
+          ),
+          if (sp.from != null)
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('أرجعه لنفس المكان')),
+                ButtonSegment(value: true, label: Text('لموقعه المعتاد')),
+              ],
+              selected: {sp.backUsual},
+              onSelectionChanged: (v) {
+                sp.backUsual = v.first;
+                s.save(now: true);
+              },
+            ),
           Row(
             children: [
               Icon(Icons.schedule, size: 18, color: Theme.of(context).colorScheme.outline),
@@ -502,6 +529,68 @@ class _TripScreenState extends State<TripScreen> {
         ],
       ),
     );
+  }
+
+  /// Where [sp] is this time: their usual place, a recent other one, or a new pasted link.
+  Future<void> _placeSheet(MishwarStore s, Trip t, TripSpec sp) async {
+    final x = s.specialist(sp.sid);
+    if (x == null) return;
+    final link = TextEditingController();
+    final picked = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('أين ${x.name} هذه المرة؟', style: Theme.of(c).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(sp.from == null ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: const Text('موقعه المعتاد'),
+              subtitle: x.loc == null ? const Text('لم يُحفظ له موقع') : null,
+              onTap: () => Navigator.pop(c, 'usual'),
+            ),
+            for (final o in x.otherLocs)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(sp.from == o.loc ? Icons.radio_button_checked : Icons.radio_button_off),
+                title: const Text('موقع سابق'),
+                subtitle: Text(
+                  o.raw.isEmpty ? o.loc.text : o.raw,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.ltr,
+                ),
+                onTap: () => Navigator.pop(c, o),
+              ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: link,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'رابط الموقع الجديد', isDense: true),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: () => Navigator.pop(c, link.text.trim()), child: const Text('استخدم هذا الرابط')),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    if (picked == 'usual') return s.setSpecPlace(sp, null);
+    if (picked is OtherPlace) return s.setSpecPlace(sp, picked);
+    final raw = '$picked';
+    if (raw.isEmpty) return;
+    var loc = parseLoc(raw);
+    if (loc == null && isShortLink(raw)) loc = await resolveShort(raw);
+    if (!mounted) return;
+    if (loc == null) return toast(context, 'لم أجد إحداثيات في الرابط');
+    s.setSpecPlace(sp, OtherPlace(raw, loc));
+    toast(context, 'سأمرّ على ${x.name} من الموقع الجديد. احسب وقت المرور من جديد.');
   }
 
   Widget _row(String a, String b, {bool bold = false, Color? color}) {

@@ -198,7 +198,11 @@ ParsedOrder parseOrder(
     final t = westernDigits(lines[i]).replaceAll(RegExp(r'(?:\+|00)?966[\d\s*-]+|05\d[\d\s-]{7,}'), '');
     final m =
         RegExp(r'(\d{2,5}(?:\.\d+)?)\s*(?:ريال|ريالا|ر\.?\s?س|sar|rs|⃁|﷼)', caseSensitive: false).firstMatch(t) ??
-        RegExp(r'(?:المبلغ|السعر|بمبلغ|سعر|الحساب)\s*:?\s*(\d{2,5})').firstMatch(norm(t));
+        // «المبلغ 350», «سعر الجلسة: 350», «الاجمالي 350», «التكلفه 350» (up to two words between).
+        RegExp(
+          r'(?:المبلغ|مبلغ|السعر|بمبلغ|سعر|الحساب|الاجمالي|اجمالي|المجموع|التكلفه|تكلفه|الكلفه|القيمه|قيمه|الدفع)'
+          r'(?:\s+[ء-ي]+){0,2}\s*[:=\-]?\s*(\d{2,5})',
+        ).firstMatch(norm(t));
     if (m != null) {
       r.amount = (double.parse(m[1]!) * 100).round();
       used[i] = true;

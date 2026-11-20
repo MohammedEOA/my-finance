@@ -9,6 +9,7 @@ import '../util/format.dart';
 import 'list_background.dart';
 import 'purchases_common.dart';
 import 'shop_scan.dart';
+import 'search_box.dart';
 import 'widgets.dart';
 
 /// Shopping: the list to buy and the inventory (جرد) of every product.
@@ -518,11 +519,7 @@ class _PickItemSheetState extends State<_PickItemSheet> {
             Text('باركود غير مسجّل', style: Theme.of(context).textTheme.titleLarge),
             Text('${widget.code}\nلأي صنف يعود؟', style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 8),
-            TextField(
-              autofocus: true,
-              decoration: const InputDecoration(hintText: 'ابحث عن الصنف', prefixIcon: Icon(Icons.search)),
-              onChanged: (v) => setState(() => _q = v.trim()),
-            ),
+            SearchBox(autofocus: true, hint: 'ابحث عن الصنف', onChanged: (v) => setState(() => _q = v.trim())),
             ListTile(
               leading: const Icon(Icons.add),
               title: const Text('صنف جديد'),

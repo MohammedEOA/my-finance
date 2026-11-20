@@ -7,6 +7,7 @@ import '../util/format.dart';
 import 'add_txn_screen.dart';
 import 'recurring_screen.dart';
 import 'space_switcher.dart';
+import 'search_box.dart';
 import 'widgets.dart';
 
 class TxnsScreen extends StatefulWidget {
@@ -112,13 +113,9 @@ class _TxnsScreenState extends State<TxnsScreen> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: TextField(
+                        child: SearchBox(
                           controller: _search,
-                          decoration: const InputDecoration(
-                            hintText: 'بحث في كل الشهور بالاسم أو المبلغ',
-                            prefixIcon: Icon(Icons.search),
-                            isDense: true,
-                          ),
+                          hint: 'بحث في كل الشهور بالاسم أو المبلغ',
                           onChanged: (v) => setState(() => _query = v),
                         ),
                       ),

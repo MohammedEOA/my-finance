@@ -10,7 +10,7 @@ import '../store.dart';
 import 'trip_screen.dart' show minutesText;
 import 'widgets.dart';
 
-enum _Period { week, month, lastMonth }
+enum _Period { week, month, custom, all }
 
 /// The trips over a week or a month: money, sessions, kilometres, time kept,
 /// and whether everything matches the freelance records.
@@ -23,6 +23,25 @@ class TripReportScreen extends StatefulWidget {
 
 class _TripReportScreenState extends State<TripReportScreen> {
   _Period _p = _Period.week;
+  DateTimeRange? _custom;
+
+  Future<void> _pick() async {
+    final now = DateTime.now();
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2025),
+      lastDate: DateTime(now.year, now.month, now.day),
+      initialDateRange: _custom,
+      helpText: 'من تاريخ إلى تاريخ',
+      saveText: 'تم',
+    );
+    if (r != null) {
+      setState(() {
+        _p = _Period.custom;
+        _custom = r;
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -35,7 +54,8 @@ class _TripReportScreenState extends State<TripReportScreen> {
   (DateTime, DateTime) _range(DateTime now) => switch (_p) {
     _Period.week => (TripMoney.weekOfMoment(now).add(const Duration(hours: 4)), now.add(const Duration(days: 1))),
     _Period.month => (DateTime(now.year, now.month), DateTime(now.year, now.month + 1)),
-    _Period.lastMonth => (DateTime(now.year, now.month - 1), DateTime(now.year, now.month)),
+    _Period.custom => (_custom!.start, DateTime(_custom!.end.year, _custom!.end.month, _custom!.end.day + 1)),
+    _Period.all => (DateTime(2000), now.add(const Duration(days: 1))),
   };
 
   @override
@@ -68,15 +88,34 @@ class _TripReportScreenState extends State<TripReportScreen> {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: SegmentedButton<_Period>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: _Period.week, label: Text('هذا الأسبوع')),
-                ButtonSegment(value: _Period.month, label: Text('هذا الشهر')),
-                ButtonSegment(value: _Period.lastMonth, label: Text('الشهر الماضي')),
+              segments: [
+                const ButtonSegment(value: _Period.week, label: Text('الأسبوع')),
+                const ButtonSegment(value: _Period.month, label: Text('الشهر')),
+                ButtonSegment(
+                  value: _Period.custom,
+                  icon: const Icon(Icons.date_range, size: 18),
+                  label: const Text('مخصص'),
+                ),
+                const ButtonSegment(value: _Period.all, label: Text('الكل')),
               ],
               selected: {_p},
-              onSelectionChanged: (v) => setState(() => _p = v.first),
+              onSelectionChanged: (v) {
+                if (v.first == _Period.custom) {
+                  _pick();
+                } else {
+                  setState(() => _p = v.first);
+                }
+              },
             ),
           ),
+          if (_p == _Period.custom && _custom != null)
+            Center(
+              child: TextButton.icon(
+                onPressed: _pick,
+                icon: const Icon(Icons.edit_calendar, size: 18),
+                label: Text('من ${formatShortDate(_custom!.start)} إلى ${formatShortDate(_custom!.end)}'),
+              ),
+            ),
           Section(
             title: 'مطابقة العمل الحر',
             trailing: Pill(
