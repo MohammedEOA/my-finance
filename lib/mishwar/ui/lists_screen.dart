@@ -5,7 +5,9 @@ import '../../util/format.dart';
 import '../device.dart';
 import '../geo.dart';
 import '../messages.dart';
+import '../english.dart';
 import '../models.dart';
+import '../parser.dart' show norm;
 import '../store.dart';
 import 'widgets.dart';
 
@@ -175,6 +177,16 @@ class _SpecialistCardState extends State<_SpecialistCard> {
           },
         ),
         FieldText(
+          value: x.phone,
+          label: 'جوال المختص (واتساب)',
+          ltr: true,
+          keyboard: TextInputType.phone,
+          onChanged: (v) {
+            x.phone = v.trim();
+            save();
+          },
+        ),
+        FieldText(
           value: x.nationality,
           label: 'الجنسية',
           hint: 'مثال: فلبينية',
@@ -280,21 +292,59 @@ class _SpecialistCardState extends State<_SpecialistCard> {
   }
 }
 
-class DistrictsScreen extends StatelessWidget {
+class DistrictsScreen extends StatefulWidget {
   const DistrictsScreen({super.key});
+
+  @override
+  State<DistrictsScreen> createState() => _DistrictsScreenState();
+}
+
+class _DistrictsScreenState extends State<DistrictsScreen> {
+  String _q = '';
+
+  Future<void> _importJeddah(MishwarStore s) async {
+    final n = s.importDistricts(await jeddahDistricts());
+    if (mounted) toast(context, n == 0 ? 'أحياء جدة موجودة كلها' : 'أُضيف $n حياً من جدة بحدودها');
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
+    final q = norm(_q.trim());
+    final shown = [
+      for (final x in s.districts)
+        if (q.isEmpty || x.names.any((n) => norm(n).contains(q))) x,
+    ];
+    final unset = s.districts.where((x) => !x.hasTier && x.price == 0).length;
     return _ListPage(
-      title: 'الأحياء',
+      title: 'الأحياء (${s.districts.length})',
       addLabel: 'إضافة حي',
       empty: 'لا توجد أحياء بعد.',
-      intro: const Text(
-        'يُعرف الحي من اسمه في الرسالة، وإن لم يُذكر فمن موقع العميل داخل حدود الحي: 4 نقاط أو أكثر بالترتيب حوله، نقطة في كل سطر.',
+      intro: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          const Text(
+            'اختر بُعد كل حي، وسعره من «أسعار المندوب». يُعرف الحي من اسمه في الرسالة، وإن لم يُذكر فمن موقع العميل داخل حدوده.',
+          ),
+          if (unset > 0)
+            Text(
+              '$unset حي بلا سعر بعد',
+              style: const TextStyle(color: Color(0xFF9A5F06), fontWeight: FontWeight.w600),
+            ),
+          OutlinedButton.icon(
+            onPressed: () => _importJeddah(s),
+            icon: const Icon(Icons.download_outlined, size: 18),
+            label: const Text('أضف أحياء جدة الجاهزة بحدودها'),
+          ),
+          TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن حي', isDense: true),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ],
       ),
       onAdd: () => s.addDistrict(),
-      items: [for (final x in s.districts) _DistrictCard(key: ValueKey(x.id), d: x)],
+      items: [for (final x in shown) _DistrictCard(key: ValueKey(x.id), d: x)],
     );
   }
 }
@@ -318,108 +368,103 @@ class _DistrictCardState extends State<_DistrictCard> {
       setState(() {});
     }
 
-    return Section(
-      title: x.name.isEmpty ? 'حي جديد' : x.name,
-      trailing: Wrap(
-        spacing: 6,
-        children: [
-          if (x.tier >= 0) Pill(districtTiers[x.tier], const Color(0xFF5B6B7A)),
-          Pill('$n نقاط', n >= 4 ? const Color(0xFF0B7A5F) : const Color(0xFF9A5F06)),
-        ],
-      ),
-      children: [
-        Row(
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
           children: [
-            Expanded(
-              child: FieldText(
-                value: x.name,
-                label: 'اسم الحي',
-                onChanged: (v) {
-                  x.name = v.trim();
-                  save();
-                },
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    x.name.isEmpty ? 'حي جديد' : x.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                  ),
+                ),
+                Pill(n >= 3 ? 'له حدود' : 'بلا حدود', n >= 3 ? const Color(0xFF0B7A5F) : const Color(0xFF9A5F06)),
+              ],
             ),
-            if (x.tier < 0) ...[
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 120,
-                child: MoneyField(
-                  halalas: x.price,
-                  label: 'سعر خاص',
-                  onChanged: (v) {
-                    x.price = v;
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (var i = 0; i < districtTiers.length; i++)
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text('${districtTiers[i]} · ${formatMoney(s.tierPrices[i])}'),
+                    selected: x.tier == i,
+                    onSelected: (_) {
+                      x.tier = i;
+                      save();
+                    },
+                  ),
+                ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(x.hasTier || x.price == 0 ? 'سعر خاص' : 'سعر خاص · ${formatMoney(x.price)}'),
+                  selected: !x.hasTier,
+                  onSelected: (_) {
+                    x.tier = -1;
                     save();
                   },
                 ),
-              ),
-            ],
-          ],
-        ),
-        Text('بُعد الحي', style: Theme.of(context).textTheme.titleSmall),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (var i = 0; i < districtTiers.length; i++)
-              ChoiceChip(
-                label: Text('${districtTiers[i]} · ${formatMoney(s.tierPrices[i])}'),
-                selected: x.tier == i,
-                onSelected: (_) {
-                  x.tier = i;
-                  save();
+              ],
+            ),
+            if (!x.hasTier)
+              MoneyField(
+                halalas: x.price,
+                label: 'السعر الخاص لهذا الحي',
+                onChanged: (v) {
+                  x.price = v;
+                  s.save();
                 },
               ),
-            ChoiceChip(
-              label: const Text('سعر خاص'),
-              selected: x.tier < 0,
-              onSelected: (_) {
-                x.tier = -1;
-                save();
-              },
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              dense: true,
+              title: const Text('الاسم والحدود'),
+              children: [
+                FieldText(
+                  value: x.name,
+                  label: 'اسم الحي',
+                  onChanged: (v) {
+                    x.name = v.trim();
+                    save();
+                  },
+                ),
+                const SizedBox(height: 8),
+                FieldText(
+                  value: x.aliases,
+                  label: 'أسماء أخرى',
+                  onChanged: (v) {
+                    x.aliases = v;
+                    save();
+                  },
+                ),
+                const SizedBox(height: 8),
+                FieldText(
+                  value: x.polyText,
+                  label: 'حدود الحي ($n نقطة، سطر لكل نقطة)',
+                  ltr: true,
+                  minLines: 3,
+                  maxLines: 6,
+                  hint: '21.5433, 39.1728',
+                  onChanged: (v) {
+                    x.polyText = v;
+                    save();
+                  },
+                ),
+                _deleteButton(context, 'الحي', () => s.removeDistrict(x)),
+              ],
             ),
           ],
         ),
-        FieldText(
-          value: x.aliases,
-          label: 'أسماء أخرى',
-          onChanged: (v) {
-            x.aliases = v;
-            save();
-          },
-        ),
-        FieldText(
-          value: x.polyText,
-          label: 'حدود الحي (إحداثيات أو روابط، سطر لكل نقطة)',
-          ltr: true,
-          minLines: 4,
-          maxLines: 10,
-          hint: '24.7742, 46.7385',
-          onChanged: (v) {
-            x.polyText = v;
-            save();
-          },
-        ),
-        Row(
-          children: [
-            OutlinedButton.icon(
-              onPressed: () async {
-                toast(context, 'جاري تحديد موقعك…');
-                final here = await currentLocation();
-                if (!context.mounted) return;
-                if (here == null) return toast(context, 'تعذّر تحديد موقعك.');
-                x.polyText = '${x.polyText.trim()}\n${here.text}'.trim();
-                save();
-                toast(context, 'أُضيفت النقطة');
-              },
-              icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-              label: const Text('أضف موقعي كنقطة'),
-            ),
-            const Spacer(),
-            _deleteButton(context, 'الحي', () => s.removeDistrict(x)),
-          ],
-        ),
-      ],
+      ),
     );
   }
 }
@@ -454,6 +499,17 @@ class ServicesScreen extends StatelessWidget {
                 label: 'كلمات بديلة (افصل بفاصلة)',
                 onChanged: (v) {
                   x.aliases = v;
+                  s.save();
+                },
+              ),
+              FieldText(
+                key: ValueKey('en-${x.id}-${x.en.isEmpty ? autoEnglish(x.name) : ''}'),
+                value: serviceEn(x),
+                label: 'بالإنجليزي (لرسالة المختص)',
+                ltr: true,
+                helper: x.en.isEmpty ? 'ترجمة تلقائية، صحّحها إن لزم' : null,
+                onChanged: (v) {
+                  x.en = v.trim();
                   s.save();
                 },
               ),
@@ -654,22 +710,21 @@ class _RatesCard extends StatelessWidget {
           'سعر الحي حسب بُعده، ويشمل أول ساعة (نصف ساعة وساعة سعرهما واحد):',
           style: Theme.of(context).textTheme.bodySmall,
         ),
-        for (var i = 0; i < districtTiers.length; i += 2)
-          Row(
-            children: [
-              for (final j in [i, i + 1]) ...[
-                if (j > i) const SizedBox(width: 10),
-                Expanded(
-                  child: MoneyField(
-                    key: ValueKey('tier-$j'),
-                    halalas: s.tierPrices[j],
-                    label: 'حي ${districtTiers[j]}',
-                    onChanged: (v) => s.setTierPrice(j, v),
-                  ),
+        Row(
+          spacing: 8,
+          children: [
+            for (var j = 0; j < districtTiers.length; j++)
+              Expanded(
+                child: MoneyField(
+                  key: ValueKey('tier-$j'),
+                  halalas: s.tierPrices[j],
+                  label: 'حي ${districtTiers[j]}',
+                  onChanged: (v) => s.setTierPrice(j, v),
                 ),
-              ],
-            ],
-          ),
+              ),
+          ],
+        ),
+        Text('وحي «سعر خاص» يُكتب سعره في صفحة الأحياء.', style: Theme.of(context).textTheme.bodySmall),
         Text('ثم يُضاف ما يلي:', style: Theme.of(context).textTheme.bodySmall),
         MoneyField(
           halalas: rates.extraHour,

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import '../data/db.dart';
 import '../util/format.dart';
-import 'device.dart' show clockText;
+import 'device.dart' show clockText, driveMinutes, roundUp5;
+import 'english.dart';
 import 'geo.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -37,7 +39,10 @@ class MishwarStore extends ChangeNotifier {
   TripRates rates = const TripRates();
 
   /// Delivery price of each district category ([districtTiers]).
-  List<int> tierPrices = [0, 0, 0, 0];
+  List<int> tierPrices = List.filled(districtTiers.length, 0);
+
+  /// Orders kept to finish later (e.g. the specialist isn't known yet).
+  List<SavedDraft> drafts = [];
 
   /// His own Google Maps key (Routes API): drive times with traffic. Empty = the free service.
   String mapsKey = '';
@@ -71,6 +76,8 @@ class MishwarStore extends ChangeNotifier {
     final tp = [for (final x in (j['tier_prices'] as List? ?? const [])) (x as num?)?.toInt() ?? 0];
     tierPrices = [for (var i = 0; i < districtTiers.length; i++) i < tp.length ? tp[i] : 0];
     mapsKey = (j['maps_key'] ?? '') as String;
+    drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
+    seeded = j['seeded'] == true;
   }
 
   Map<String, dynamic> toJson() => {
@@ -85,6 +92,8 @@ class MishwarStore extends ChangeNotifier {
     'rates': rates.toJson(),
     'tier_prices': tierPrices,
     'maps_key': mapsKey,
+    'drafts': drafts.map((e) => e.toJson()).toList(),
+    'seeded': seeded,
   };
 
   /// Restores what a backup file holds (it replaces what is here).
@@ -193,6 +202,93 @@ class MishwarStore extends ChangeNotifier {
   // ---------- trips ----------
   ParsedOrder parse(String text, String loc) =>
       parseOrder(text, loc, specialists: specialists, services: services, districts: districts);
+
+  /// Keeps [p] as a draft ([id] updates that one).
+  Future<void> saveDraft(ParsedOrder p, {String? id}) {
+    final old = id == null ? null : drafts.where((d) => d.id == id).firstOrNull;
+    if (old != null) {
+      old.order = p;
+    } else {
+      drafts.insert(0, SavedDraft(id: newId(), at: DateTime.now(), order: p));
+    }
+    return save(now: true);
+  }
+
+  Future<void> removeDraft(String id) {
+    drafts.removeWhere((d) => d.id == id);
+    return save(now: true);
+  }
+
+  /// The ready-made districts were added once (they aren't added again if removed).
+  bool seeded = false;
+
+  /// Adds Jeddah's districts the first time (with nothing of his own yet).
+  Future<void> seedJeddah() async {
+    if (seeded || districts.isNotEmpty) return;
+    seeded = true;
+    importDistricts(await jeddahDistricts());
+  }
+
+  /// Adds the ready-made districts (name and boundary) that are not here yet;
+  /// a district already here with no boundary takes its boundary. Returns how many were added.
+  int importDistricts(List<dynamic> items) {
+    var added = 0;
+    for (final raw in items) {
+      final j = Map<String, dynamic>.from(raw as Map);
+      final name = '${j['name']}';
+      final poly = [for (final p in (j['poly'] as List)) '${(p as List)[0]},${p[1]}'].join('\n');
+      final here = districts.where((d) => norm(d.name) == norm(name)).firstOrNull;
+      if (here != null) {
+        if (here.polyText.trim().isEmpty) here.polyText = poly;
+        continue;
+      }
+      districts.add(District(id: newId(), name: name, aliases: '${j['aliases'] ?? ''}', polyText: poly));
+      added++;
+    }
+    save(now: true);
+    return added;
+  }
+
+  /// When each specialist is picked up. With a session time: back from it,
+  /// by the drive from them (past those after them) to the customer, rounded
+  /// up to 5 and 5 more to be safe. With the time «by the drive»: on from
+  /// [here]. Returns how many got a time.
+  Future<int> setPickups(Trip t, {LatLng? here, DateTime? now, Future<int?> Function(List<LatLng>)? drive}) async {
+    final at = now ?? DateTime.now();
+    final go = drive ?? (pts) => driveMinutes(pts, googleKey: mapsKey);
+    final d = t.dests.where((x) => x.loc != null).firstOrNull;
+    if (d == null) return 0;
+    final session = d.eta ?? (d.byRoute ? null : parseClock(d.time, at));
+    final locs = [for (final x in t.specs) specialist(x.sid)?.loc];
+    var n = 0;
+    for (var i = 0; i < t.specs.length; i++) {
+      if (locs[i] == null) continue;
+      if (session != null) {
+        final pts = [locs[i]!, for (var k = i + 1; k < locs.length; k++) ?locs[k], d.loc!];
+        final m = await go(pts);
+        if (m == null) continue;
+        t.specs[i].pickup = session.subtract(Duration(minutes: pickupLead(m)));
+      } else {
+        if (here == null) continue;
+        final m = await go([here, for (var k = 0; k <= i; k++) ?locs[k]]);
+        if (m == null) continue;
+        final r = at.add(Duration(minutes: roundUp5(m)));
+        t.specs[i].pickup = DateTime(r.year, r.month, r.day, r.hour, r.minute);
+      }
+      n++;
+    }
+    await save(now: true);
+    return n;
+  }
+
+  /// Moves a pickup time by [minutes].
+  void shiftPickup(TripSpec sp, int minutes) {
+    if (sp.pickup == null) return;
+    sp.pickup = sp.pickup!.add(Duration(minutes: minutes));
+    save(now: true);
+  }
+
+  String specialistMsg(Trip t, TripSpec sp) => specialistMessage(t, sp, services);
 
   /// Specialists to offer for [p]: the asked nationality and gender first.
   List<Specialist> suggested(ParsedOrder p) {
@@ -391,3 +487,23 @@ class MishwarStore extends ChangeNotifier {
     return save(now: true);
   }
 }
+
+/// An order kept to be finished later.
+class SavedDraft {
+  final String id;
+  final DateTime at;
+  ParsedOrder order;
+  SavedDraft({required this.id, required this.at, required this.order});
+
+  Map<String, dynamic> toJson() => {'id': id, 'at': at.toIso8601String(), 'order': order.toJson()};
+
+  factory SavedDraft.fromJson(Map<String, dynamic> j) => SavedDraft(
+    id: j['id'] as String,
+    at: DateTime.tryParse('${j['at']}') ?? DateTime.now(),
+    order: ParsedOrder.fromJson(Map<String, dynamic>.from((j['order'] as Map?) ?? const {})),
+  );
+}
+
+/// The ready-made districts of Jeddah with their boundaries.
+Future<List<dynamic>> jeddahDistricts() async =>
+    jsonDecode(await rootBundle.loadString('assets/jeddah_districts.json')) as List<dynamic>;

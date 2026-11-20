@@ -75,6 +75,7 @@ Future<void> main() async {
   final trips = MishwarStore(db);
   await trips.load();
   await state.keepFreelanceIfUsed(hasTrips: !trips.isEmpty);
+  await trips.seedJeddah().catchError((Object e) => logError('districts', e));
   unawaited(SharedIn.init());
   unawaited(AutoBackup.runDaily(db));
 

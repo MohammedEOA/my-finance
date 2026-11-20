@@ -10,8 +10,9 @@ import '../device.dart';
 import '../finance.dart';
 import '../geo.dart';
 import '../messages.dart';
+import '../english.dart';
 import '../models.dart';
-import '../parser.dart' show ParsedOrder;
+import '../parser.dart' show ParsedOrder, normPhone;
 import '../store.dart';
 import '../text.dart';
 import 'history_screen.dart';
@@ -147,6 +148,7 @@ class _TripScreenState extends State<TripScreen> {
     final done = s.lastDoneId == null ? null : s.trip(s.lastDoneId!);
     return [
       if (done != null) GroupMessageCard(trip: done, onHide: s.hideGroupMessage),
+      const DraftsCard(),
       const NewOrderCard(first: true),
       if (s.specialists.isEmpty)
         const Padding(
@@ -238,6 +240,14 @@ class _TripScreenState extends State<TripScreen> {
               'لم يُذكر مختص في الرسالة: اختر بنفسك من القائمة.',
               style: TextStyle(color: gold, fontWeight: FontWeight.w600),
             ),
+          if (t.specs.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: _timing ? null : () => _pickups(s, t),
+              icon: _timing
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.schedule, size: 18),
+              label: const Text('احسب وقت المرور على كل مختص'),
+            ),
           for (final sp in t.specs) _specTile(s, t, sp),
           if (free.isNotEmpty)
             DropdownButtonFormField<String>(
@@ -251,6 +261,7 @@ class _TripScreenState extends State<TripScreen> {
         ],
       ),
       for (var i = 0; i < t.dests.length; i++) DestCard(trip: t, dest: t.dests[i], index: i),
+      const DraftsCard(),
       Card(
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: ExpansionTile(
@@ -309,6 +320,43 @@ class _TripScreenState extends State<TripScreen> {
     ];
   }
 
+  bool _timing = false;
+
+  /// Each specialist's pickup: back from the session time (or on from here when it is «by the drive»).
+  Future<void> _pickups(MishwarStore s, Trip t) async {
+    final d = t.dests.where((x) => x.loc != null).firstOrNull;
+    if (d == null) return toast(context, 'حدّد موقع العميل أولاً');
+    final back = d.eta != null || (!d.byRoute && parseClock(d.time, DateTime.now()) != null);
+    if (!back && d.byRoute == false) return toast(context, 'اكتب وقت الجلسة أولاً (مثال: 10:30)');
+    setState(() => _timing = true);
+    final here = back ? null : await currentLocation();
+    final n = await s.setPickups(t, here: here ?? _here);
+    if (!mounted) return;
+    setState(() => _timing = false);
+    final missing = t.specs.length - n;
+    toast(
+      context,
+      n == 0
+          ? 'تعذّر الحساب: تأكد من مواقع المختصين والاتصال.'
+          : back
+          ? 'حُسب الوقت قبل الجلسة: الطريق مقرّباً لـ5 دقائق + 5 احتياط${missing > 0 ? ' · $missing بدون موقع' : ''}'
+          : 'حُسب من موقعك الآن${missing > 0 ? ' · $missing بدون موقع' : ''}',
+    );
+  }
+
+  /// Google Maps from this specialist, past those after them, to the customer
+  /// (Maps shows the time with traffic, to compare).
+  String _legUrl(MishwarStore s, Trip t, TripSpec sp) {
+    final i = t.specs.indexOf(sp);
+    final from = s.specialist(sp.sid)?.loc;
+    final to = t.dests.where((x) => x.loc != null).firstOrNull?.loc;
+    if (from == null || to == null) return '';
+    return routeUrl([
+      for (var k = i + 1; k < t.specs.length; k++) ?s.specialist(t.specs[k].sid)?.loc,
+      to,
+    ], origin: from);
+  }
+
   void _swap(MishwarStore s, Trip t, int a, int b) {
     final x = t.specs[a];
     t.specs[a] = t.specs[b];
@@ -365,6 +413,47 @@ class _TripScreenState extends State<TripScreen> {
                 child: const Text('إزالة'),
               ),
             ],
+          ),
+          Row(
+            children: [
+              Icon(Icons.schedule, size: 18, color: Theme.of(context).colorScheme.outline),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  sp.pickup == null ? 'وقت المرور: لم يُحسب' : 'أمرّ عليه: ${clockText(sp.pickup!)}',
+                  style: TextStyle(fontWeight: sp.pickup == null ? null : FontWeight.w600),
+                ),
+              ),
+              if (_legUrl(s, t, sp).isNotEmpty)
+                IconButton(
+                  tooltip: 'طريقه للعميل في قوقل ماب',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => openLink(_legUrl(s, t, sp)),
+                  icon: const Icon(Icons.map_outlined, size: 20),
+                ),
+              if (sp.pickup != null) ...[
+                IconButton(
+                  tooltip: 'أبكر 5 دقائق',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => s.shiftPickup(sp, -5),
+                  icon: const Icon(Icons.remove_circle_outline, size: 20),
+                ),
+                IconButton(
+                  tooltip: 'أبعد 5 دقائق',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => s.shiftPickup(sp, 5),
+                  icon: const Icon(Icons.add_circle_outline, size: 20),
+                ),
+              ],
+            ],
+          ),
+          WhatsAppButton(
+            label: 'رسالة للمختص',
+            onPressed: () {
+              final phone = s.specialist(sp.sid)?.phone ?? '';
+              if (sp.pickup == null) toast(context, 'لم يُحسب وقت المرور بعد، فلن يُذكر في الرسالة');
+              openLink(whatsappUrl(phone.isEmpty ? '' : normPhone(phone), s.specialistMsg(t, sp)));
+            },
           ),
           const SizedBox(height: 6),
           Row(
@@ -473,21 +562,33 @@ class NewOrderCard extends StatelessWidget {
     final s = context.read<MishwarStore>();
     final read = s.parse(m, l);
     // Show what was read so a mistake is put right before it is used.
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => ChangeNotifierProvider.value(
-        value: s,
-        child: OrderReviewSheet(order: read, first: s.active == null),
-      ),
-    );
-    if (ok != true || !context.mounted) return;
+    final what = await reviewOrder(context, read);
+    if (what == null || !context.mounted) return;
     OrderDraft.message.clear();
     OrderDraft.location.clear();
-    final (p, d) = await s.addParsed(read);
-    if (!context.mounted) return;
-    if (p.specIds.isEmpty) toast(context, 'لم تختر مختصاً بعد: اختره من قسم المختصين');
+  }
+}
+
+/// Shows what was read from an order. «صحيح» adds it to the trip, «مسودة»
+/// keeps it for later. Returns 'go', 'draft' or null (back).
+Future<String?> reviewOrder(BuildContext context, ParsedOrder p, {String? draftId}) async {
+  final s = context.read<MishwarStore>();
+  final what = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => ChangeNotifierProvider.value(
+      value: s,
+      child: OrderReviewSheet(order: p, first: s.active == null),
+    ),
+  );
+  if (what == 'draft') {
+    await s.saveDraft(p, id: draftId);
+    if (context.mounted) toast(context, 'حُفظ الطلب في المسودات');
+  } else if (what == 'go') {
+    if (draftId != null) await s.removeDraft(draftId);
+    final (_, d) = await s.addParsed(p);
+    if (context.mounted && p.specIds.isEmpty) toast(context, 'لم تختر مختصاً بعد: اختره من قسم المختصين');
     if (d.loc == null && isShortLink(d.locRaw)) {
       final ll = await resolveShort(d.locRaw);
       final t = s.active;
@@ -498,6 +599,81 @@ class NewOrderCard extends StatelessWidget {
       }
     }
   }
+  return what;
+}
+
+/// Orders kept to be finished later.
+class DraftsCard extends StatelessWidget {
+  const DraftsCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    if (s.drafts.isEmpty) return const SizedBox.shrink();
+    return Section(
+      title: 'المسودات (${s.drafts.length})',
+      children: [
+        for (final x in s.drafts)
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        [
+                          if (x.order.services.isNotEmpty) x.order.services,
+                          if (x.order.time.isNotEmpty) x.order.time,
+                        ].join(' · ').ifEmpty('طلب بدون تفاصيل'),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        [
+                          if (x.order.specIds.isEmpty)
+                            'المختص لم يُحدَّد'
+                          else
+                            x.order.specIds
+                                .map((id) => s.specialist(id)?.name ?? '')
+                                .where((e) => e.isNotEmpty)
+                                .join('، '),
+                          if (s.district(x.order.districtId) != null) 'حي ${s.district(x.order.districtId)!.name}',
+                        ].join(' · '),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonal(
+                  onPressed: () => reviewOrder(context, x.order, draftId: x.id),
+                  child: const Text('أكمل'),
+                ),
+                IconButton(
+                  tooltip: 'حذف المسودة',
+                  onPressed: () async {
+                    if (await confirm(context, 'حذف المسودة؟', 'سيُحذف هذا الطلب المحفوظ.', yes: 'حذف', danger: true)) {
+                      await s.removeDraft(x.id);
+                    }
+                  },
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }
 
 /// One customer of the trip: every field can be corrected.
@@ -635,6 +811,16 @@ class _DestCardState extends State<DestCard> {
           maxLines: 3,
           onChanged: (v) {
             d.services = v;
+            save();
+          },
+        ),
+        FieldText(
+          key: ValueKey('$k-en-${d.servicesEn.isEmpty ? destEnglish(d, s.services) : ''}'),
+          value: destEnglish(d, s.services),
+          label: 'الخدمة بالإنجليزي (لرسالة المختص)',
+          ltr: true,
+          onChanged: (v) {
+            d.servicesEn = v.trim();
             save();
           },
         ),
@@ -1073,11 +1259,16 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
               const SizedBox(height: 4),
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop(context, 'go'),
                 icon: const Icon(Icons.check),
                 label: Text(widget.first ? 'صحيح، ابدأ المشوار' : 'صحيح، أضف الوجهة'),
               ),
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع للرسالة')),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.pop(context, 'draft'),
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('احفظ كمسودة وأكمل لاحقاً'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('رجوع للرسالة')),
             ],
           ),
         ),

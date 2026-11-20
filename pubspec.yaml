@@ -81,6 +81,7 @@ flutter:
     - assets/fonts/
     - assets/whats_new.json
     - assets/history.json
+    - assets/jeddah_districts.json
 
   fonts:
     - family: Plex

@@ -31,6 +31,53 @@ class ParsedOrder {
   String nationality = '';
   bool? male;
 
+  ParsedOrder();
+
+  /// Kept as a draft until it is finished.
+  Map<String, dynamic> toJson() => {
+    'phone': phone,
+    'services': services,
+    'amount': amount,
+    'prepaid': prepaid,
+    'old': old,
+    'time': time,
+    'districtId': districtId,
+    'districtGuess': districtGuess,
+    'address': address,
+    'notes': notes,
+    'locRaw': locRaw,
+    'loc': loc?.toJson(),
+    'specIds': specIds,
+    'serviceIds': serviceIds,
+    'hours': hours,
+    'byRoute': byRoute,
+    'nationality': nationality,
+    'male': male,
+  };
+
+  factory ParsedOrder.fromJson(Map<String, dynamic> j) {
+    String str(String k) => (j[k] ?? '') as String;
+    return ParsedOrder()
+      ..phone = str('phone')
+      ..services = str('services')
+      ..amount = (j['amount'] as num?)?.toInt() ?? 0
+      ..prepaid = j['prepaid'] == true
+      ..old = j['old'] == true
+      ..time = str('time')
+      ..districtId = str('districtId')
+      ..districtGuess = str('districtGuess')
+      ..address = str('address')
+      ..notes = str('notes')
+      ..locRaw = str('locRaw')
+      ..loc = LatLng.fromJson(j['loc'])
+      ..specIds = [for (final x in (j['specIds'] as List? ?? const [])) '$x']
+      ..serviceIds = [for (final x in (j['serviceIds'] as List? ?? const [])) '$x']
+      ..hours = (j['hours'] as num?)?.toDouble() ?? 0
+      ..byRoute = j['byRoute'] == true
+      ..nationality = str('nationality')
+      ..male = j['male'] as bool?;
+  }
+
   /// The fields found, for the message shown after reading.
   List<String> get found => [
     if (phone.isNotEmpty) 'الجوال',

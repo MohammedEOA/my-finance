@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/mishwar/english.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
@@ -132,5 +133,22 @@ void main() {
     final m2 = customerMessage(defaultCustomerTemplate, d, 'الملقا');
     expect(m2, contains('مدفوع مسبقاً'));
     expect(m2, isNot(contains('الدفع عند الوصول')));
+  });
+
+  test('English for the specialists, clock times and the pickup lead', () {
+    expect(autoEnglish('مساج علاجي'), 'Therapeutic massage');
+    expect(autoEnglish('مساج استرخائي + بدكير'), 'Relaxing massage + Pedicure');
+    expect(hoursEn(0), '1 hour');
+    expect(hoursEn(1.5), '1.5 hours');
+    expect(hoursEn(2), '2 hours');
+    final now = DateTime(2026, 11, 20, 18);
+    expect(parseClock('10:30 مساءً', now), DateTime(2026, 11, 20, 22, 30));
+    expect(parseClock('10:30', now), DateTime(2026, 11, 20, 22, 30), reason: 'no part of the day: evening');
+    expect(parseClock('9 صباحاً', now), DateTime(2026, 11, 21, 9), reason: 'morning already past: tomorrow');
+    expect(parseClock('حسب الطريق', now), isNull);
+    expect(pickupLead(22), 30);
+    expect(pickupLead(25), 30);
+    expect(pickupLead(26), 35);
+    expect(clockEn(DateTime(2026, 1, 1, 21, 40)), '9:40 pm');
   });
 }

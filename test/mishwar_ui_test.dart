@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/main.dart' show appTheme;
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/models.dart';
+import 'package:my_finance/mishwar/parser.dart' show districtAt;
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/mishwar/ui/lists_screen.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
@@ -327,9 +329,8 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'حي قريبة'), '30');
     await tester.enterText(find.widgetWithText(TextField, 'حي متوسطة'), '40');
     await tester.enterText(find.widgetWithText(TextField, 'حي بعيدة'), '50');
-    await tester.enterText(find.widgetWithText(TextField, 'حي بعيدة جدا'), '70');
     await settle(tester);
-    expect(m.tierPrices, [3000, 4000, 5000, 7000]);
+    expect(m.tierPrices, [3000, 4000, 5000]);
     await shot(tester, 'trip-rates');
     await tester.tap(find.text('الأحياء'));
     await settle(tester);
@@ -376,5 +377,98 @@ void main() {
     expect(t.dests.single.time, '10:30 مساءً');
     expect(t.dests.single.fee, 5000, reason: 'a far district');
     await shot(tester, 'trip-nationality');
+  });
+
+  testWidgets('a draft until the specialist is known, then the specialist message with the pickup time', (
+    tester,
+  ) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.specialists.first
+      ..phone = '0501112222'
+      ..loc = const LatLng(24.70, 46.60);
+    await show(tester, s, m, const TripScreen());
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0551234567\nمساج علاجي ساعة\n400 ريال\nالساعة 10:30\nحي الملقا',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)'),
+      'https://maps.google.com/?q=24.77,46.60',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    final draft = find.text('احفظ كمسودة وأكمل لاحقاً');
+    await tester.ensureVisible(draft);
+    await tester.pump();
+    await tester.tap(draft);
+    await settle(tester);
+    expect(m.active, isNull);
+    expect(m.drafts.single.order.time, '10:30 مساءً');
+    expect(find.text('المسودات (1)'), findsOneWidget);
+    expect(find.textContaining('المختص لم يُحدَّد'), findsOneWidget);
+    await shot(tester, 'trip-drafts');
+
+    // Later: open it, pick Sara, start.
+    await tester.tap(find.text('أكمل'));
+    await settle(tester);
+    await tester.tap(find.text('سارة · امرأة'));
+    await tester.pump();
+    final go = find.text('صحيح، ابدأ المشوار');
+    await tester.ensureVisible(go);
+    await tester.pump();
+    await tester.tap(go);
+    await settle(tester);
+    final t = m.active!;
+    expect(m.drafts, isEmpty);
+    expect(t.specs.single.name, 'سارة');
+
+    // Back from 10:30 pm: a 22-minute drive → 25 + 5 = 30 minutes before.
+    final n = (await tester.runAsync(
+      () => m.setPickups(t, now: DateTime(2026, 11, 20, 19), drive: (pts) async => 22),
+    ))!;
+    await settle(tester);
+    expect(n, 1);
+    expect(t.specs.single.pickup, DateTime(2026, 11, 20, 22, 0));
+    expect(find.text('أمرّ عليه: 10:00 مساءً'), findsOneWidget);
+    expect(m.specialistMsg(t, t.specs.single), "Therapeutic massage (1 hour)\nI'll come at 10:00 pm");
+    await tester.tap(find.byTooltip('أبكر 5 دقائق').first);
+    await settle(tester);
+    expect(t.specs.single.pickup, DateTime(2026, 11, 20, 21, 55));
+    await tester.scrollUntilVisible(find.text('رسالة للمختص'), -200, scrollable: find.byType(Scrollable).first);
+    await shot(tester, 'trip-pickup');
+  });
+
+  testWidgets('Jeddah\'s districts come ready, set by category, and the service has its English', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.districts.clear();
+    final items = (await tester.runAsync(
+      () async => jsonDecode(File('assets/jeddah_districts.json').readAsStringSync()),
+    )) as List<dynamic>;
+    expect(items.length, greaterThan(150));
+    m.importDistricts(items);
+    expect(m.importDistricts(items), 0, reason: 'not added twice');
+    final rawda = m.districts.firstWhere((d) => d.name == 'الروضة');
+    final poly = rawda.polygon;
+    final mid = LatLng(
+      poly.map((p) => p.lat).reduce((a, b) => a + b) / poly.length,
+      poly.map((p) => p.lng).reduce((a, b) => a + b) / poly.length,
+    );
+    expect(districtAt(mid, m.districts)?.name, 'الروضة');
+    m.tierPrices = [3000, 4000, 5000];
+    await show(tester, s, m, const DistrictsScreen());
+    await tester.enterText(find.widgetWithText(TextField, 'ابحث عن حي'), 'الروضة');
+    await settle(tester);
+    await tester.tap(find.textContaining('متوسطة · ').first);
+    await settle(tester);
+    expect(rawda.tier, 1);
+    expect(m.districtPrice(rawda), 4000);
+    await shot(tester, 'trip-jeddah');
+
+    m.services.add(Service(id: 'x', name: 'مساج علاجي'));
+    await show(tester, s, m, const ServicesScreen());
+    expect(find.text('Therapeutic massage'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'بالإنجليزي (لرسالة المختص)'), 'Medical massage');
+    await settle(tester);
+    expect(m.services.single.en, 'Medical massage');
   });
 }

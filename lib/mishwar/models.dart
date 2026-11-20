@@ -16,6 +16,9 @@ class Specialist {
   /// Nationality (some orders ask for one).
   String nationality;
 
+  /// Their WhatsApp number, for the message with the service and pickup time.
+  String phone;
+
   /// What they get for each service they give: service id → halalas.
   Map<String, int> prices;
 
@@ -29,6 +32,7 @@ class Specialist {
     this.loc,
     this.later = false,
     this.nationality = '',
+    this.phone = '',
     Map<String, int>? prices,
   }) : prices = prices ?? {};
 
@@ -55,6 +59,7 @@ class Specialist {
     'loc': loc?.toJson(),
     'later': later,
     'nationality': nationality,
+    'phone': phone,
     'prices': prices,
   };
 
@@ -68,6 +73,7 @@ class Specialist {
     loc: LatLng.fromJson(j['loc']),
     later: j['later'] == true,
     nationality: (j['nationality'] ?? '') as String,
+    phone: (j['phone'] ?? '') as String,
     prices: {
       for (final e in ((j['prices'] as Map?) ?? const {}).entries)
         if (e.value is num) '${e.key}': (e.value as num).toInt(),
@@ -76,7 +82,7 @@ class Specialist {
 }
 
 /// How far a district is; its delivery price is set once for each.
-const districtTiers = ['قريبة', 'متوسطة', 'بعيدة', 'بعيدة جدا'];
+const districtTiers = ['قريبة', 'متوسطة', 'بعيدة'];
 
 /// A district with its distance category (or its own price) and its boundary (one point per line).
 class District {
@@ -88,13 +94,15 @@ class District {
   int price; // halalas
   String polyText;
 
-  /// Index in [districtTiers]; -1 = none (its own [price]).
+  /// Index in [districtTiers]; -1 = none (its own price, «سعر خاص»).
   int tier;
+
+  bool get hasTier => tier >= 0 && tier < districtTiers.length;
 
   District({required this.id, this.name = '', this.aliases = '', this.price = 0, this.polyText = '', this.tier = -1});
 
   /// Its delivery price with the category prices [tierPrices].
-  int priceWith(List<int> tierPrices) => tier >= 0 && tier < tierPrices.length ? tierPrices[tier] : price;
+  int priceWith(List<int> tierPrices) => hasTier && tier < tierPrices.length ? tierPrices[tier] : price;
 
   List<String> get names =>
       [name, ...aliases.split(RegExp('[,،]'))].map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
@@ -124,15 +132,22 @@ class Service {
   String name;
   String aliases;
 
-  Service({required this.id, this.name = '', this.aliases = ''});
+  /// Its English name for the specialists' messages (empty = translated automatically).
+  String en;
+
+  Service({required this.id, this.name = '', this.aliases = '', this.en = ''});
 
   List<String> get names =>
       [name, ...aliases.split(RegExp('[,،]'))].map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'aliases': aliases};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'aliases': aliases, 'en': en};
 
-  factory Service.fromJson(Map<String, dynamic> j) =>
-      Service(id: j['id'] as String, name: (j['name'] ?? '') as String, aliases: (j['aliases'] ?? '') as String);
+  factory Service.fromJson(Map<String, dynamic> j) => Service(
+    id: j['id'] as String,
+    name: (j['name'] ?? '') as String,
+    aliases: (j['aliases'] ?? '') as String,
+    en: (j['en'] ?? '') as String,
+  );
 }
 
 /// A specialist on one trip, with what they get for it.
@@ -145,9 +160,26 @@ class TripSpec {
   /// in what is owed to the freelance party («العمل الحر») and they pay it.
   bool paidNow;
 
-  TripSpec({required this.sid, required this.name, this.male = false, this.amount = 0, this.paidNow = true});
+  /// When I pick them up (worked out back from the session time, or set by hand).
+  DateTime? pickup;
 
-  Map<String, dynamic> toJson() => {'sid': sid, 'name': name, 'male': male, 'amount': amount, 'paidNow': paidNow};
+  TripSpec({
+    required this.sid,
+    required this.name,
+    this.male = false,
+    this.amount = 0,
+    this.paidNow = true,
+    this.pickup,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'sid': sid,
+    'name': name,
+    'male': male,
+    'amount': amount,
+    'paidNow': paidNow,
+    'pickup': pickup?.toIso8601String(),
+  };
 
   factory TripSpec.fromJson(Map<String, dynamic> j) => TripSpec(
     sid: j['sid'] as String,
@@ -155,6 +187,7 @@ class TripSpec {
     male: j['male'] == true,
     amount: (j['amount'] as num?)?.toInt() ?? 0,
     paidNow: j['paidNow'] != false,
+    pickup: DateTime.tryParse('${j['pickup']}'),
   );
 }
 
@@ -187,6 +220,9 @@ class Dest {
   /// The arrival time worked out from the drive (its text goes in [time]).
   DateTime? eta;
 
+  /// The service in English for the specialists (empty = translated automatically).
+  String servicesEn;
+
   Dest({
     required this.id,
     this.phone = '',
@@ -206,6 +242,7 @@ class Dest {
     this.hours = 0,
     this.byRoute = false,
     this.eta,
+    this.servicesEn = '',
   }) : serviceIds = serviceIds ?? [];
 
   /// Hours counted for prices: up to one hour is one; more is rounded up (1.5 and 2 are two).
@@ -232,6 +269,7 @@ class Dest {
     'hours': hours,
     'byRoute': byRoute,
     'eta': eta?.toIso8601String(),
+    'servicesEn': servicesEn,
   };
 
   factory Dest.fromJson(Map<String, dynamic> j) => Dest(
@@ -253,6 +291,7 @@ class Dest {
     hours: (j['hours'] as num?)?.toDouble() ?? 0,
     byRoute: j['byRoute'] == true,
     eta: DateTime.tryParse('${j['eta']}'),
+    servicesEn: (j['servicesEn'] ?? '') as String,
   );
 }
 
