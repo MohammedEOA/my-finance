@@ -263,7 +263,9 @@ class _TripScreenState extends State<TripScreen> {
                 spacing: 6,
                 children: [
                   genderPill(t.specs[i].male),
-                  if (s.carried(t).contains(t.specs[i].sid))
+                  if (t.specs[i].withMe)
+                    const Pill('معك', Color(0xFF2E7D32))
+                  else if (s.carried(t).contains(t.specs[i].sid))
                     const Pill('معك من المشوار السابق', Color(0xFF2E7D32))
                   else if (s.pickLoc(t.specs[i]) == null)
                     const Pill('بدون موقع', Color(0xFFB4371F)),
@@ -271,6 +273,18 @@ class _TripScreenState extends State<TripScreen> {
                 ],
               ),
               actions: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: t.specs[i].withMe ? 'ليس معي: أمرّ عليه' : 'معي: لا أمرّ عليه',
+                  isSelected: t.specs[i].withMe,
+                  onPressed: () {
+                    final on = !t.specs[i].withMe;
+                    unawaited(s.setWithMe(t, t.specs[i], on));
+                    toast(context, on ? 'معك: حُذف موقعه من المسار' : 'رجع موقعه للمسار');
+                  },
+                  icon: const Icon(Icons.person_off_outlined, size: 18),
+                  selectedIcon: const Icon(Icons.person_pin_circle, size: 18),
+                ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: 'أعلى',
@@ -700,7 +714,11 @@ class _TripScreenState extends State<TripScreen> {
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  sp.pickup == null ? 'وقت المرور: لم يُحسب' : 'أمرّ عليه: ${clockText(sp.pickup!)}',
+                  s.carried(t).contains(sp.sid)
+                      ? 'معك، لا تمرّ عليه'
+                      : sp.pickup == null
+                      ? 'وقت المرور: لم يُحسب'
+                      : 'أمرّ عليه: ${clockText(sp.pickup!)}',
                   style: TextStyle(fontWeight: sp.pickup == null ? null : FontWeight.w600),
                 ),
               ),
@@ -1702,6 +1720,9 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   String _q = '';
   int _picked = 0;
 
+  /// The specialists named in the message: kept on top while others are ticked.
+  late final Set<String> _named = {...widget.order.specIds};
+
   /// The district the link falls in, when it differs from the one chosen and was not waved off.
   String _distIgnored = '';
 
@@ -1790,7 +1811,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
 
   /// The specialists whose name or nationality has what was typed in the search.
   List<Specialist> _found(MishwarStore s, ParsedOrder p) => [
-    for (final x in s.suggested(p))
+    for (final x in s.suggested(p, first: _named))
       if ([...x.names, x.nationality].any((n) => norm(n).contains(_q)) || p.specIds.contains(x.id)) x,
   ];
 
@@ -2092,8 +2113,11 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   ),
                   onChanged: (v) => setState(() => _q = norm(v.trim())),
                 ),
-                if (p.loc != null) Text('الأقرب للعميل أولاً.', style: theme.textTheme.bodySmall),
-                for (final x in _q.isNotEmpty ? _found(s, p) : (_all ? s.suggested(p) : s.suggested(p).take(6)))
+                Text('المذكور في الرسالة أولاً، ثم من تختارهم أكثر.', style: theme.textTheme.bodySmall),
+                for (final x
+                    in _q.isNotEmpty
+                        ? _found(s, p)
+                        : (_all ? s.suggested(p, first: _named) : s.suggested(p, first: _named).take(6)))
                   _specRow(s, p, x),
                 if (_q.isNotEmpty && _found(s, p).isEmpty) const Text('لا يوجد مختص بهذا الاسم.'),
                 if (_q.isEmpty && !_all && s.suggested(p).length > 6)

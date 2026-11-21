@@ -249,4 +249,64 @@ void main() {
     m.renameSection('العناية بالأظافر', 'مساج');
     expect([for (final x in m.services) x.category], ['مساج', 'مساج', 'مساج', '']);
   });
+
+  test('suggestions: the one named in the message on top, then the ones I choose most', () {
+    m.specialists.addAll([
+      Specialist(id: 'a', name: 'سارة'),
+      Specialist(id: 'b', name: 'نورة'),
+      Specialist(id: 'c', name: 'هند'),
+    ]);
+    for (var k = 0; k < 3; k++) {
+      m.trips.add(
+        Trip(
+          id: 'h$k',
+          no: k + 1,
+          createdAt: DateTime(2026, 11, 1),
+          specs: [TripSpec(sid: 'c', name: 'هند')],
+        ),
+      );
+    }
+    m.trips.add(
+      Trip(
+        id: 'h9',
+        no: 9,
+        createdAt: DateTime(2026, 11, 2),
+        specs: [TripSpec(sid: 'b', name: 'نورة')],
+      ),
+    );
+    final p = ParsedOrder()..specIds.add('a');
+    expect(
+      [
+        for (final x in m.suggested(p, first: {'a'})) x.id,
+      ],
+      ['a', 'c', 'b'],
+    );
+  });
+
+  test('a specialist with me is left off the route and has no pickup', () async {
+    m.specialists.addAll([
+      Specialist(id: 'a', name: 'سارة', loc: const LatLng(24.70, 46.70)),
+      Specialist(id: 'b', name: 'نورة', loc: const LatLng(24.71, 46.70)),
+    ]);
+    final t = Trip(
+      id: 'w',
+      no: 1,
+      createdAt: DateTime.now(),
+      specs: [
+        TripSpec(sid: 'a', name: 'سارة', pickup: DateTime.now()),
+        TripSpec(sid: 'b', name: 'نورة'),
+      ],
+      dests: [Dest(id: 'd', time: '10:00', loc: const LatLng(24.80, 46.70))],
+    );
+    m.trips.add(t);
+    final before = m.pickupSig(t);
+    await m.setWithMe(t, t.specs.firstWhere((x) => x.sid == 'a'), true);
+    expect(m.carried(t), {'a'});
+    final sara = t.specs.firstWhere((x) => x.sid == 'a');
+    expect(sara.pickup, isNull);
+    expect(m.drivePoints(t, t.dests.single, null), [const LatLng(24.71, 46.70), const LatLng(24.80, 46.70)]);
+    expect(m.route(t).$1, isNot(contains('24.700000,46.700000')));
+    expect(m.pickupSig(t), isNot(before), reason: 'the pickups are worked out again');
+    expect(TripSpec.fromJson(sara.toJson()).withMe, isTrue);
+  });
 }

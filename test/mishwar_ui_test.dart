@@ -474,6 +474,21 @@ void main() {
     expect(t.specs.single.pickup, DateTime(2026, 11, 20, 21, 55));
     await tester.scrollUntilVisible(find.text('رسالة للمختص'), -200, scrollable: vscroll);
     await shot(tester, 'trip-pickup');
+    // She is with me: off the route, no pickup time.
+    await tester.tap(find.byTooltip('معي: لا أمرّ عليه').first);
+    await settle(tester);
+    expect(t.specs.single.withMe, isTrue);
+    expect(t.specs.single.pickup, isNull);
+    expect(find.text('معك', skipOffstage: false), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('افتح المسار في خرائط قوقل'), -300, scrollable: vscroll);
+    await tester.scrollUntilVisible(find.text('المسار'), -300, scrollable: vscroll);
+    await shot(tester, 'trip-with-me');
+    final back = find.byTooltip('ليس معي: أمرّ عليه', skipOffstage: false).first;
+    await tester.ensureVisible(back);
+    await settle(tester);
+    await tester.tap(back);
+    await settle(tester);
+    expect(t.specs.single.withMe, isFalse);
   });
 
   testWidgets('Jeddah\'s districts come ready, set by category, and the service has its English', (tester) async {

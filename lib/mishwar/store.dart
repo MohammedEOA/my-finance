@@ -189,7 +189,7 @@ class MishwarStore extends ChangeNotifier {
     return [
       '${d.loc!.lat},${d.loc!.lng}',
       '${session.hour}:${session.minute}',
-      for (final x in t.specs) '${x.sid}@${pickLoc(x)?.lat},${pickLoc(x)?.lng}',
+      for (final x in t.specs) '${x.sid}@${x.withMe ? 'me' : '${pickLoc(x)?.lat},${pickLoc(x)?.lng}'}',
       'via${t.via?.lat},${t.via?.lng}@${t.viaAt}',
       'from${t.fromTrip}${t.dropsDone ? '-' : ''}',
     ].join('|');
@@ -618,9 +618,24 @@ class MishwarStore extends ChangeNotifier {
 
   String specialistMsg(Trip t, TripSpec sp) => specialistMessage(t, sp, services);
 
-  /// Specialists to offer for [p]: the asked nationality and gender first.
-  List<Specialist> suggested(ParsedOrder p) {
+  /// How many trips I took each specialist on: what I tend to choose.
+  Map<String, int> get chosenCount {
+    final n = <String, int>{};
+    for (final t in trips) {
+      for (final x in t.specs) {
+        n[x.sid] = (n[x.sid] ?? 0) + 1;
+      }
+    }
+    return n;
+  }
+
+  /// Specialists to offer for [p]: those named in the message ([first]) on
+  /// top, then the asked nationality and gender, then the ones I choose most,
+  /// then the nearest.
+  List<Specialist> suggested(ParsedOrder p, {Set<String> first = const {}}) {
+    final chosen = chosenCount;
     int score(Specialist x) =>
+        (first.contains(x.id) ? 0 : 4) +
         (p.nationality.isNotEmpty && sameNationality(x.nationality, p.nationality) ? 0 : 2) +
         (p.male != null && x.male != p.male ? 1 : 0);
     double far(Specialist x) => x.loc == null || p.loc == null ? 1e6 : distanceKm(x.loc!, p.loc!);
@@ -629,7 +644,8 @@ class MishwarStore extends ChangeNotifier {
       for (final x in specialists)
         if ((!x.later && x.available) || p.specIds.contains(x.id)) x,
     ]..sort((a, b) {
-      final c = score(a).compareTo(score(b));
+      var c = score(a).compareTo(score(b));
+      if (c == 0) c = (chosen[b.id] ?? 0).compareTo(chosen[a.id] ?? 0);
       return c != 0 ? c : far(a).compareTo(far(b));
     });
   }
@@ -740,11 +756,35 @@ class MishwarStore extends ChangeNotifier {
     return last;
   }
 
-  /// Specialists of [t] already with me from the trip it sets off after.
+  /// Specialists of [t] already with me: from the trip it sets off after, or
+  /// marked «معي»; they are not picked up.
   Set<String> carried(Trip t) {
+    final mine = {
+      for (final x in t.specs)
+        if (x.withMe) x.sid,
+    };
     final prev = t.fromTrip.isEmpty ? null : trip(t.fromTrip);
-    if (prev == null) return const {};
-    return {for (final x in prev.specs) x.sid}.intersection({for (final x in t.specs) x.sid});
+    if (prev == null) return mine;
+    return {
+      ...mine,
+      ...{for (final x in prev.specs) x.sid}.intersection({for (final x in t.specs) x.sid}),
+    };
+  }
+
+  /// [sp] is with me (or not any more): the route, the pickup times and an
+  /// arrival worked out from the road follow.
+  Future<void> setWithMe(Trip t, TripSpec sp, bool on) async {
+    sp.withMe = on;
+    if (on) sp.pickup = null;
+    orderSpecs(t, from: t.startLoc);
+    save(now: true);
+    final due = t.dests.where((d) => d.byRoute && d.eta != null && d.loc != null).toList();
+    if (due.isEmpty) return;
+    final from = t.startLoc ?? await currentLocation();
+    for (final d in due) {
+      final m = (await driveInfo(drivePoints(t, d, from), googleKey: mapsKey))?.minutes;
+      if (m != null) setEta(d, DateTime.now().add(Duration(minutes: roundUp5(m))));
+    }
   }
 
   /// The last of [prev]'s specialists not on [t] to be taken home, going
@@ -921,7 +961,15 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// The points of the drive to [d]: the specialists in order, then the customer.
-  List<LatLng> drivePoints(Trip t, Dest d, LatLng? from) => [?from, for (final x in t.specs) ?pickLoc(x), ?d.loc];
+  List<LatLng> drivePoints(Trip t, Dest d, LatLng? from) {
+    final withMe = carried(t);
+    return [
+      ?from,
+      for (final x in t.specs)
+        if (!withMe.contains(x.sid)) ?pickLoc(x),
+      ?d.loc,
+    ];
+  }
 
   /// After a change to [d]'s services: its summary, length and the specialists' amounts follow.
   void jobsChanged(Trip t, Dest d) {

@@ -271,6 +271,9 @@ class TripSpec {
   /// Taken back to their usual place instead of [from].
   bool backUsual;
 
+  /// Already with me: not picked up on the way.
+  bool withMe;
+
   TripSpec({
     required this.sid,
     required this.name,
@@ -280,6 +283,7 @@ class TripSpec {
     this.pickup,
     this.from,
     this.backUsual = false,
+    this.withMe = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -291,6 +295,7 @@ class TripSpec {
     'pickup': pickup?.toIso8601String(),
     'from': from?.toJson(),
     'backUsual': backUsual,
+    'withMe': withMe,
   };
 
   factory TripSpec.fromJson(Map<String, dynamic> j) => TripSpec(
@@ -302,6 +307,7 @@ class TripSpec {
     pickup: DateTime.tryParse('${j['pickup']}'),
     from: LatLng.fromJson(j['from']),
     backUsual: j['backUsual'] == true,
+    withMe: j['withMe'] == true,
   );
 }
 
