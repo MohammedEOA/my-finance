@@ -215,8 +215,11 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                             visualDensity: VisualDensity.compact,
                             icon: const Icon(Icons.copy, size: 20),
                             onPressed: () {
+                              // «l»: the «عمل حر» debt, with the weeks before this one not paid yet.
                               final before = weeks.where((w) => w.start.isBefore(_week)).fold(0, (a, w) => a + w.left);
-                              Clipboard.setData(ClipboardData(text: weekTamam(trips!.weekTrips(_week), before)));
+                              Clipboard.setData(
+                                ClipboardData(text: weekTamam(trips!.weekTrips(_week), s.freelanceOtherDebt + before)),
+                              );
                               showMessage('نُسخ «تمام الأسبوع»');
                             },
                           ),
@@ -847,7 +850,7 @@ class ClientsScreen extends StatelessWidget {
 }
 
 /// «تمام الأسبوع: x-(y×z)= k» and «k+l=m»: the week's sessions before the
-/// fixed extra, less the extra of each, then with what was owed before.
+/// fixed extra, less the extra of each, then with what is left of the «عمل حر» debt.
 String weekTamam(({int sessions, int total, int bonus}) w, int before) {
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   final x = w.total, y = w.bonus, z = w.sessions;

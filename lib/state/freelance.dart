@@ -237,6 +237,21 @@ extension Freelance on AppState {
       ..sort((a, b) => a.client.isEmpty != b.client.isEmpty ? (a.client.isEmpty ? 1 : -1) : b.total.compareTo(a.total));
   }
 
+  /// What I still owe on the debt named «عمل حر» (the «l» of «تمام الأسبوع»):
+  /// its own debts, not the weekly freelance money. When that money sits in
+  /// the same debt, only the part that is not from freelance counts.
+  int get freelanceOtherDebt {
+    String key(String n) => n.replaceAll(RegExp(r'\s+'), ' ').trim().replaceFirst(RegExp(r'^ال'), '');
+    final shared = nonFreelanceLeft();
+    var sum = 0;
+    for (final d in debts) {
+      if (key(d.person) != 'عمل حر' || isClosed(d)) continue;
+      final left = shared[d.id] ?? remainingOf(d);
+      sum += d.direction == DebtDirection.iOwe ? left : -left;
+    }
+    return sum;
+  }
+
   /// The weekly party's debt.
   Debt? freelanceDebt([String? name]) => personDebt(name ?? freelanceWeekly);
 

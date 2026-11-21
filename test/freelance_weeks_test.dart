@@ -131,4 +131,26 @@ void main() {
     expect(w.settled - r.firstPart, 17500, reason: 'my share and the second party are owed to me');
     expect(w.due, -17500);
   });
+
+  test('«تمام الأسبوع» adds what is left of the «عمل حر» debt, not the weekly money', () async {
+    final now = DateTime.now();
+    await receive(now, 30000);
+    expect(s.freelanceOtherDebt, 0);
+    await s.saveDebt(
+      Debt(
+        id: 'l',
+        direction: DebtDirection.iOwe,
+        person: 'عمل حر',
+        amount: 70000,
+        mode: DebtMode.free,
+        startDate: now,
+      ),
+      const [],
+      accountId: bank,
+    );
+    expect(s.freelanceOwed, 30000);
+    expect(s.freelanceOtherDebt, 70000);
+    await s.addPayment(s.debt('l')!, 20000, bank, now, 'دفعة');
+    expect(s.freelanceOtherDebt, 50000);
+  });
 }
