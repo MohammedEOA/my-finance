@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 
 import '../../util/format.dart';
+import '../models.dart' show Job;
+import '../text.dart' show westernDigits;
 
 /// A text field bound to a value in the model: edits go out through
 /// [onChanged]; a new [value] from elsewhere shows unless you're typing.
@@ -194,4 +196,137 @@ class WhatsAppButton extends StatelessWidget {
     icon: const Icon(Icons.chat_outlined),
     label: Text(label),
   );
+}
+
+/// The services of one customer, each in its own box with its specialists and
+/// hours. Removing down to one service hands it back ([onSingle]).
+class JobsEditor extends StatelessWidget {
+  final List<Job> jobs;
+
+  /// The specialists who can be chosen: id and name.
+  final List<(String, String)> people;
+  final VoidCallback onChanged;
+  final void Function(Job last) onSingle;
+
+  /// The English shown for a service (null: no English field).
+  final String Function(Job)? english;
+  final String keyPrefix;
+
+  const JobsEditor({
+    super.key,
+    required this.jobs,
+    required this.people,
+    required this.onChanged,
+    required this.onSingle,
+    this.english,
+    this.keyPrefix = 'job',
+  });
+
+  static String _hours(double h) => h == 0 ? '' : (h == h.roundToDouble() ? '${h.toInt()}' : '$h');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        for (var i = 0; i < jobs.length; i++)
+          Container(
+            key: ValueKey('$keyPrefix-$i-${jobs.length}'),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+            decoration: BoxDecoration(
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                Row(
+                  children: [
+                    Text('الخدمة ${i + 1}', style: theme.textTheme.titleSmall),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'احذف الخدمة ${i + 1}',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () {
+                        jobs.removeAt(i);
+                        if (jobs.length == 1) return onSingle(jobs.single);
+                        onChanged();
+                      },
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FieldText(
+                        value: jobs[i].name,
+                        label: 'الخدمة',
+                        onChanged: (v) {
+                          jobs[i].name = v;
+                          onChanged();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 90,
+                      child: FieldText(
+                        value: _hours(jobs[i].hours),
+                        label: 'ساعات',
+                        hint: '1',
+                        keyboard: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (v) {
+                          jobs[i].hours = double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0;
+                          onChanged();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                if (english != null)
+                  FieldText(
+                    value: english!(jobs[i]),
+                    label: 'بالإنجليزي (لرسالة المختص)',
+                    ltr: true,
+                    onChanged: (v) {
+                      jobs[i].en = v.trim();
+                      onChanged();
+                    },
+                  ),
+                if (people.isEmpty)
+                  Text('اختر المختصين أولاً ثم حدّد من يقدّم كل خدمة.', style: theme.textTheme.bodySmall)
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final (id, name) in people)
+                        FilterChip(
+                          label: Text(name),
+                          selected: jobs[i].sids.contains(id),
+                          onSelected: (on) {
+                            on ? jobs[i].sids.add(id) : jobs[i].sids.remove(id);
+                            onChanged();
+                          },
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        OutlinedButton.icon(
+          onPressed: () {
+            jobs.add(Job());
+            onChanged();
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('خدمة أخرى'),
+        ),
+      ],
+    );
+  }
 }

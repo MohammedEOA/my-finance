@@ -383,7 +383,16 @@ void main() {
     await tester.pump();
     // Correct the amount before starting.
     await tester.enterText(find.widgetWithText(TextField, 'المبلغ (ريال)').last, '500');
+    await tester.pump();
+    // No place yet: it cannot start, and says what is missing.
+    expect(find.text('ينقص قبل البدء: الموقع'), findsOneWidget);
     final go = find.text('صحيح، ابدأ المشوار');
+    expect(tester.widget<FilledButton>(find.ancestor(of: go, matching: find.byType(FilledButton))).onPressed, isNull);
+    final loc = find.widgetWithText(TextField, 'رابط الموقع (قوقل ماب أو لوكيشن واتساب)');
+    await tester.ensureVisible(loc);
+    await tester.enterText(loc, '24.77,46.60');
+    await tester.pump();
+    expect(find.textContaining('ينقص قبل البدء'), findsNothing);
     await tester.ensureVisible(go);
     await tester.pump();
     await tester.tap(go);
@@ -729,6 +738,91 @@ void main() {
     expect(find.widgetWithText(TextField, 'المبلغ (ريال)'), findsWidgets);
     expect(find.textContaining('فهم النموذج'), findsOneWidget);
     await shot(tester, 'trip-smart-read');
+  });
+  testWidgets('several services with their specialists, two trips open, and the specialists in his order', (
+    tester,
+  ) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.specialists.addAll([
+      Specialist(id: 'f', name: 'ماريا', nationality: 'فلبينية'),
+      Specialist(id: 'i', name: 'دوي', nationality: 'اندونيسية'),
+      Specialist(id: 'r', name: 'رضا', male: true, nationality: 'فلبيني', later: true),
+    ]);
+    // Free before salaried, men before women, Indonesian before Filipino.
+    expect(m.specialistsInOrder.map((x) => x.name).take(4), ['أحمد', 'دوي', 'ماريا', 'سارة']);
+    expect(m.specialistsInOrder.last.name, 'رضا');
+    await show(tester, s, m, const SpecialistsScreen());
+    await tester.tap(find.text('الاسم'));
+    await tester.pump();
+    final ys = [
+      for (final x in ['أحمد', 'دوي', 'رضا', 'سارة']) tester.getTopLeft(find.text(x)).dy,
+    ];
+    expect(ys, [...ys]..sort(), reason: 'A to Z after a tap on the title');
+    await shot(tester, 'trip-specialists-sorted');
+
+    await show(tester, s, m, const TripScreen());
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0551234567\nمساج لشخصين\n١مساج كبار سن +حمام مغربي\n١مساج تايلندي\nسارة ونورة\n600 ريال\nالساعة 10',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)'),
+      '24.77,46.60',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    expect(find.text('الخدمة 3'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'مدة الجلسة (ساعات)'), findsNothing, reason: 'each service has its hours');
+    await shot(tester, 'trip-jobs-review');
+    final go = find.text('صحيح، ابدأ المشوار');
+    await tester.ensureVisible(go);
+    await tester.pump();
+    await tester.tap(go);
+    await settle(tester);
+    final t = m.active!;
+    final d = t.dests.single;
+    expect(d.jobs, hasLength(3));
+    expect(d.hours, 2);
+    final noura = m.specialistMsg(t, t.specs.firstWhere((x) => x.sid == 'b'));
+    expect(noura, startsWith('Thai massage (1 hour)'));
+    expect(noura, isNot(contains('Moroccan')));
+    final sara = m.specialistMsg(t, t.specs.firstWhere((x) => x.sid == 'a'));
+    expect(sara, contains('Moroccan bath (1 hour)'));
+    expect(m.customerMsg(d), isNot(contains('سارة')), reason: 'the customer is not told who gives what');
+    await tester.scrollUntilVisible(find.text('الخدمة 1'), 300, scrollable: find.byType(Scrollable).first);
+    await settle(tester);
+    await shot(tester, 'trip-jobs');
+
+    // A second trip while this one is open.
+    await tester.scrollUntilVisible(find.text('مشوار جديد'), -300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('مشوار جديد'));
+    await settle(tester);
+    expect(m.active, isNull);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0559998888\nبدكير\nأحمد\n200 ريال\nالساعة 11',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)'),
+      '24.70,46.70',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    final go2 = find.text('صحيح، ابدأ المشوار');
+    await tester.ensureVisible(go2);
+    await tester.pump();
+    await tester.tap(go2);
+    await settle(tester);
+    expect(m.openTrips, hasLength(2));
+    expect(m.active!.specs.single.name, 'أحمد');
+    final first = find.textContaining('مشوار ${t.no} ·');
+    await tester.scrollUntilVisible(first, -300, scrollable: find.byType(Scrollable).first);
+    final chip = tester.widget<Text>(first).data!;
+    expect(chip, allOf(contains('سارة'), contains('نورة')), reason: 'each trip shows its own specialists');
+    await shot(tester, 'trip-two-open');
+    await tester.tap(first);
+    await settle(tester);
+    expect(m.active, t);
   });
 }
 

@@ -88,6 +88,19 @@ String destEnglish(Dest d, List<Service> services) {
   return auto.isEmpty ? d.services : auto;
 }
 
+/// One service's English: as corrected, else the registered service's, else translated.
+String jobEnglish(Job j, List<Service> services) {
+  if (j.en.trim().isNotEmpty) return j.en.trim();
+  final reg = [
+    for (final id in j.serviceIds)
+      for (final s in services)
+        if (s.id == id && serviceEn(s).isNotEmpty) serviceEn(s),
+  ];
+  if (reg.isNotEmpty) return reg.toSet().join(' + ');
+  final auto = autoEnglish(j.name);
+  return auto.isEmpty ? j.name : auto;
+}
+
 /// «(1 hour)», «(1.5 hours)».
 String hoursEn(double h) {
   final x = h <= 0 ? 1.0 : h;
@@ -130,7 +143,15 @@ int pickupLead(int minutes) => (minutes + 4) ~/ 5 * 5 + 5;
 
 /// The WhatsApp message for one specialist: each customer's service and length, and the pickup time.
 String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
-  final lines = [for (final d in t.dests) '${destEnglish(d, services)} (${hoursEn(d.hours)})'];
+  final lines = [
+    for (final d in t.dests)
+      if (d.jobs.any((j) => j.sids.isNotEmpty)) ...[
+        // Only the services this specialist gives.
+        for (final j in d.jobs)
+          if (j.sids.contains(sp.sid)) '${jobEnglish(j, services)} (${hoursEn(j.hours)})',
+      ] else
+        '${destEnglish(d, services)} (${hoursEn(d.hours)})',
+  ];
   if (sp.pickup != null) lines.add("I'll come at ${clockEn(sp.pickup!)}");
   return lines.join('\n');
 }

@@ -247,6 +247,60 @@ class TripSpec {
   );
 }
 
+/// One service of an order: who gives it and for how long.
+class Job {
+  String name;
+
+  /// Its English for the specialist's message ('' = from the registered service or translated).
+  String en;
+  List<String> serviceIds;
+
+  /// Hours (0 = not said: one hour).
+  double hours;
+
+  /// The specialists who give it.
+  List<String> sids;
+
+  Job({this.name = '', this.en = '', List<String>? serviceIds, this.hours = 0, List<String>? sids})
+    : serviceIds = serviceIds ?? [],
+      sids = sids ?? [];
+
+  Job copy() => Job.fromJson(toJson());
+
+  Map<String, dynamic> toJson() => {'name': name, 'en': en, 'serviceIds': serviceIds, 'hours': hours, 'sids': sids};
+
+  factory Job.fromJson(Map<String, dynamic> j) => Job(
+    name: (j['name'] ?? '') as String,
+    en: (j['en'] ?? '') as String,
+    serviceIds: [for (final x in (j['serviceIds'] as List? ?? const [])) '$x'],
+    hours: (j['hours'] as num?)?.toDouble() ?? 0,
+    sids: [for (final x in (j['sids'] as List? ?? const [])) '$x'],
+  );
+}
+
+List<Job> jobsFromJson(Object? j) => [
+  for (final x in (j as List? ?? const []))
+    if (x is Map) Job.fromJson(Map<String, dynamic>.from(x)),
+];
+
+/// How long the customer's session lasts with these services: each specialist
+/// gives theirs one after another, side by side with the others.
+double sessionHours(List<Job> jobs) {
+  final by = <String, double>{};
+  var alone = 0.0;
+  for (final j in jobs) {
+    final h = j.hours <= 0 ? 1.0 : j.hours;
+    if (j.sids.isEmpty) {
+      if (h > alone) alone = h;
+      continue;
+    }
+    for (final s in j.sids) {
+      by[s] = (by[s] ?? 0) + h;
+    }
+  }
+  return [alone, ...by.values].fold(0.0, (a, b) => b > a ? b : a);
+}
+
 /// One customer on a trip.
 class Dest {
   String id;
@@ -279,6 +333,9 @@ class Dest {
   /// The service in English for the specialists (empty = translated automatically).
   String servicesEn;
 
+  /// Its services one by one, each with its specialists and hours (empty = the one in [services]).
+  List<Job> jobs;
+
   Dest({
     required this.id,
     this.phone = '',
@@ -299,7 +356,17 @@ class Dest {
     this.byRoute = false,
     this.eta,
     this.servicesEn = '',
-  }) : serviceIds = serviceIds ?? [];
+    List<Job>? jobs,
+  }) : serviceIds = serviceIds ?? [],
+       jobs = jobs ?? [];
+
+  /// After a change to [jobs]: the summary fields follow.
+  void syncJobs() {
+    if (jobs.isEmpty) return;
+    services = jobs.map((j) => j.name.trim()).where((n) => n.isNotEmpty).join(' + ');
+    serviceIds = {for (final j in jobs) ...j.serviceIds}.toList();
+    hours = sessionHours(jobs);
+  }
 
   /// Hours counted for prices: up to one hour is one; more is rounded up (1.5 and 2 are two).
   int get blocks => hourBlocks(hours);
@@ -326,6 +393,7 @@ class Dest {
     'byRoute': byRoute,
     'eta': eta?.toIso8601String(),
     'servicesEn': servicesEn,
+    'jobs': [for (final x in jobs) x.toJson()],
   };
 
   factory Dest.fromJson(Map<String, dynamic> j) => Dest(
@@ -348,6 +416,7 @@ class Dest {
     byRoute: j['byRoute'] == true,
     eta: DateTime.tryParse('${j['eta']}'),
     servicesEn: (j['servicesEn'] ?? '') as String,
+    jobs: jobsFromJson(j['jobs']),
   );
 }
 

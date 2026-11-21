@@ -192,4 +192,25 @@ void main() {
     applySmart(q, {'amount': 999999, 'hours': 40, 'time': '25:99'});
     expect((q.amount, q.hours, q.time), (45000, 0.0, ''));
   });
+
+  test('several services: a title line, one line per person, «+» for the same person', () {
+    final a = Specialist(id: 'a', name: 'سارة'), b = Specialist(id: 'b', name: 'نورة');
+    final p = parseOrder(
+      '0551234567\nمساج لشخصين\n١مساج كبار سن +حمام مغربي\n١مساج تايلندي\nسارة ونورة\n600 ريال',
+      '',
+      specialists: [a, b],
+    );
+    expect(p.jobs.map((j) => j.name), ['مساج كبار سن', 'حمام مغربي', 'مساج تايلندي']);
+    expect(p.jobs.map((j) => j.sids), [
+      ['a'],
+      ['a'],
+      ['b'],
+    ]);
+    expect(p.services, 'مساج كبار سن + حمام مغربي + مساج تايلندي');
+    expect(sessionHours(p.jobs), 2, reason: 'Sara gives two one-hour services one after the other');
+    // One service, two specialists: both give it.
+    final q = parseOrder('0551234567\nمساج ساعتين\nسارة ونورة', '', specialists: [a, b]);
+    expect(q.jobs.single.sids, ['a', 'b']);
+    expect(q.jobs.single.hours, 2);
+  });
 }

@@ -31,6 +31,13 @@ class ParsedOrder {
   String nationality = '';
   bool? male;
 
+  /// Its services one by one, each with its specialists and hours.
+  List<Job> jobs = [];
+
+  /// The message and location as pasted (a draft goes back to them).
+  String raw = '';
+  String rawLoc = '';
+
   ParsedOrder();
 
   /// Kept as a draft until it is finished.
@@ -53,6 +60,9 @@ class ParsedOrder {
     'byRoute': byRoute,
     'nationality': nationality,
     'male': male,
+    'jobs': [for (final x in jobs) x.toJson()],
+    'raw': raw,
+    'rawLoc': rawLoc,
   };
 
   factory ParsedOrder.fromJson(Map<String, dynamic> j) {
@@ -75,7 +85,10 @@ class ParsedOrder {
       ..hours = (j['hours'] as num?)?.toDouble() ?? 0
       ..byRoute = j['byRoute'] == true
       ..nationality = str('nationality')
-      ..male = j['male'] as bool?;
+      ..male = j['male'] as bool?
+      ..jobs = jobsFromJson(j['jobs'])
+      ..raw = str('raw')
+      ..rawLoc = str('rawLoc');
   }
 
   /// The fields found, for the message shown after reading.
@@ -301,7 +314,9 @@ ParsedOrder parseOrder(
       used[i] = true;
     }
   }
-  r.services = svc.join(' + ');
+  r.jobs = guessJobs(svc, r, services);
+  // «مساج لشخصين» above the details is only a title.
+  r.services = (r.jobs.length > 1 ? r.jobs.map((j) => j.name) : svc).join(' + ');
 
   // District: by name, else by where the location falls.
   final dm = RegExp(r'حي\s+([^\n،,.\-]+)').firstMatch(text);
@@ -326,6 +341,60 @@ ParsedOrder parseOrder(
   r.address = addr.join(' – ');
   r.notes = notes.join(' • ');
   return r;
+}
+
+/// «لشخصين», «لـ3 أشخاص»: a line that only says how many people.
+final _forPeople = RegExp(r'ل\s*(?:ـ\s*)?(?:شخصين|\d+\s*(?:اشخاص|شخص)|(?:ثلاث|ثلاثه|اربع|اربعه)\s*اشخاص)');
+
+/// The order's services one by one. Each line is one person (a number before
+/// it is how many); «+» in a line is another service for the same person.
+/// The specialists named are given in order, one per person; when it is not
+/// clear who gives what it is a guess, put right on the review screen.
+List<Job> guessJobs(List<String> lines, ParsedOrder p, List<Service> services) {
+  var rows = [...lines];
+  if (rows.length > 1) rows = rows.where((l) => !_forPeople.hasMatch(norm(l))).toList();
+  if (rows.isEmpty) rows = [...lines];
+  // Split one by one only when the message shows who gets what: a «لشخصين» title,
+  // a count before a line, or one line for each specialist named.
+  final shaped =
+      rows.length < lines.length ||
+      rows.any((l) => RegExp(r'^\s*[\d٠-٩]').hasMatch(l)) ||
+      (rows.length > 1 && rows.length == p.specIds.length);
+  if (!shaped) rows = [rows.join(' + ')];
+  List<String> idsOf(String t) => [
+    for (final s in services)
+      if (s.names.any((n) => norm(t).contains(norm(n)))) s.id,
+  ];
+  Job job(String part, double lineHours) {
+    final name = part.replaceFirst(RegExp(r'^[\d٠-٩]+\s*'), '').trim();
+    final h = readHours(norm(part));
+    return Job(name: name, serviceIds: idsOf(part), hours: h > 0 ? h : (lineHours > 0 ? lineHours : p.hours));
+  }
+
+  // One line, one service: everyone named gives it (two specialists for a couple's massage).
+  if (rows.length == 1 && (!shaped || !rows.single.contains('+'))) {
+    final j = job(rows.single, 0)
+      ..name = rows.single.trim()
+      ..serviceIds = p.serviceIds.isNotEmpty ? [...p.serviceIds] : idsOf(rows.single)
+      ..sids = [...p.specIds];
+    return [j];
+  }
+  final out = <Job>[];
+  var next = 0;
+  for (final line in rows) {
+    final m = RegExp(r'^\s*([\d٠-٩]+)').firstMatch(line);
+    final people = m == null ? 1 : (int.tryParse(westernDigits(m[1]!)) ?? 1).clamp(1, 6);
+    final who = <String>[];
+    for (var k = 0; k < people && next < p.specIds.length; k++) {
+      who.add(p.specIds[next++]);
+    }
+    final lineHours = readHours(norm(line));
+    for (final part in line.split('+')) {
+      if (part.trim().isEmpty) continue;
+      out.add(job(part, line.contains('+') ? 0 : lineHours)..sids = [...who]);
+    }
+  }
+  return out;
 }
 
 /// «فلبينية» → «فلبين»: a nationality without its endings, to match its forms.

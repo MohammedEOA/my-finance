@@ -152,15 +152,15 @@ class MishwarStore extends ChangeNotifier {
     final cb = onAlerts;
     if (cb == null) return;
     final now = DateTime.now();
-    final t = active;
     final list = [
-      for (final x in t?.specs ?? const <TripSpec>[])
-        if (x.pickup != null && x.pickup!.subtract(Duration(minutes: alertLead)).isAfter(now))
-          (
-            when: x.pickup!.subtract(Duration(minutes: alertLead)),
-            title: 'تحرّك الآن إلى ${x.name}',
-            body: 'وقت المرور عليه ${clockText(x.pickup!)} · مشوار ${t!.no}',
-          ),
+      for (final t in openTrips)
+        for (final x in t.specs)
+          if (x.pickup != null && x.pickup!.subtract(Duration(minutes: alertLead)).isAfter(now))
+            (
+              when: x.pickup!.subtract(Duration(minutes: alertLead)),
+              title: 'تحرّك الآن إلى ${x.name}',
+              body: 'وقت المرور عليه ${clockText(x.pickup!)} · مشوار ${t.no}',
+            ),
     ];
     final sig = list.map((e) => '${e.when}|${e.title}').join(';');
     if (sig == _alertSig) return;
@@ -177,7 +177,29 @@ class MishwarStore extends ChangeNotifier {
   Future<void> flush() => _timer == null ? Future.value() : _write();
 
   // ---------- lookups ----------
-  Trip? get active => trips.where((t) => !t.done).firstOrNull;
+  /// Every trip not finished yet (several can be open at once).
+  List<Trip> get openTrips => trips.where((t) => !t.done).toList();
+
+  /// The trip shown: the one chosen, else the first open one. [startNewTrip]
+  /// shows none, so the next order starts another trip.
+  String? currentId;
+  Trip? get active {
+    if (currentId == '') return null;
+    final open = openTrips;
+    return open.where((t) => t.id == currentId).firstOrNull ?? open.firstOrNull;
+  }
+
+  void showTrip(String id) {
+    currentId = id;
+    notifyListeners();
+  }
+
+  /// The next order read starts a new trip, beside the open ones.
+  void startNewTrip() {
+    currentId = '';
+    notifyListeners();
+  }
+
   Specialist? specialist(String id) => specialists.where((s) => s.id == id).firstOrNull;
   District? district(String id) => districts.where((d) => d.id == id).firstOrNull;
   String districtName(Dest d) => district(d.districtId)?.name ?? d.districtGuess;
@@ -188,8 +210,10 @@ class MishwarStore extends ChangeNotifier {
   /// A new price for a category: open trips' customers in it follow.
   void setTierPrice(int tier, int price) {
     tierPrices[tier] = price;
-    for (final d in active?.dests ?? const <Dest>[]) {
-      if (district(d.districtId)?.tier == tier) d.fee = price;
+    for (final t in openTrips) {
+      for (final d in t.dests) {
+        if (district(d.districtId)?.tier == tier) d.fee = price;
+      }
     }
     save();
   }
@@ -494,6 +518,7 @@ class MishwarStore extends ChangeNotifier {
       _seq++;
       t = Trip(id: newId(), no: _seq, createdAt: DateTime.now(), rates: rates);
       trips.add(t);
+      currentId = t.id;
     }
     final d = Dest(
       id: newId(),
@@ -516,7 +541,10 @@ class MishwarStore extends ChangeNotifier {
       serviceIds: p.serviceIds,
       hours: p.hours,
       byRoute: p.byRoute,
+      // One service is kept the simple way (its fields); several, one by one.
+      jobs: p.jobs.length > 1 ? [for (final j in p.jobs) j.copy()] : null,
     );
+    d.syncJobs();
     t.dests.add(d);
     for (final id in p.specIds) {
       addSpecToTrip(t, id, save: false);
@@ -539,6 +567,15 @@ class MishwarStore extends ChangeNotifier {
   /// A specialist's amount on [t]: their price per hour for its services,
   /// with each half hour after the first hour (1.5 hours = 1.5 times).
   int specAmount(Trip t, Specialist s) {
+    // With the services one by one: only those they give, each for its hours.
+    final mine = [
+      for (final d in t.dests)
+        for (final j in d.jobs)
+          if (j.sids.contains(s.id)) j,
+    ];
+    if (mine.isNotEmpty) {
+      return mine.fold(0, (a, j) => a + (s.amountFor(j.serviceIds) * specUnits(j.hours)).round());
+    }
     final svc = [for (final d in t.dests) ...d.serviceIds];
     final units = t.dests.fold<double>(1, (a, d) => specUnits(d.hours) > a ? specUnits(d.hours) : a);
     return (s.amountFor(svc) * units).round();
@@ -555,6 +592,28 @@ class MishwarStore extends ChangeNotifier {
 
   /// The points of the drive to [d]: the specialists in order, then the customer.
   List<LatLng> drivePoints(Trip t, Dest d, LatLng? from) => [?from, for (final x in t.specs) ?pickLoc(x), ?d.loc];
+
+  /// After a change to [d]'s services: its summary, length and the specialists' amounts follow.
+  void jobsChanged(Trip t, Dest d) {
+    d.syncJobs();
+    for (final x in t.specs) {
+      final sp = specialist(x.sid);
+      if (sp != null) x.amount = specAmount(t, sp);
+    }
+    save(now: true);
+  }
+
+  /// [sid] leaves [t]: off its services too.
+  void removeSpecFromTrip(Trip t, TripSpec x) {
+    t.specs.remove(x);
+    for (final d in t.dests) {
+      for (final j in d.jobs) {
+        j.sids.remove(x.sid);
+      }
+      d.syncJobs();
+    }
+    save(now: true);
+  }
 
   /// A new length for [d]: the specialists' amounts follow.
   void setHours(Trip t, Dest d, double hours) {
@@ -590,7 +649,9 @@ class MishwarStore extends ChangeNotifier {
   void setRates(TripRates r) {
     rates = r;
     // The open trip takes the new prices too.
-    active?.rates = r;
+    for (final t in openTrips) {
+      t.rates = r;
+    }
     save();
   }
 
@@ -709,6 +770,7 @@ class MishwarStore extends ChangeNotifier {
     t.groupMsg = groupMessage(t);
     t.weekMsg = weekMessage(t, previous: weekBefore(t, weekOf));
     lastDoneId = t.id;
+    if (currentId == t.id) currentId = null;
     await save(now: true);
   }
 
@@ -719,6 +781,7 @@ class MishwarStore extends ChangeNotifier {
     t.groupMsg = '';
     t.weekMsg = '';
     if (lastDoneId == t.id) lastDoneId = null;
+    currentId = t.id;
     await save(now: true);
   }
 
