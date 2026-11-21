@@ -48,6 +48,9 @@ class MishwarStore extends ChangeNotifier {
   /// Minutes before a pickup that the «تحرّك الآن» notice comes.
   int alertLead = 20;
 
+  /// Nationalities in the order the specialists list shows them (first = top).
+  List<String> natOrder = ['اندونيسي', 'فلبيني'];
+
   /// Schedules the «تحرّك الآن» notices (set by the app; replaced on every save).
   static void Function(List<({DateTime when, String title, String body})>)? onAlerts;
 
@@ -93,6 +96,7 @@ class MishwarStore extends ChangeNotifier {
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
+    if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
   }
 
   Map<String, dynamic> toJson() => {
@@ -111,6 +115,7 @@ class MishwarStore extends ChangeNotifier {
     'drafts': drafts.map((e) => e.toJson()).toList(),
     'seeded': seeded,
     'alert_lead': alertLead,
+    'nat_order': natOrder,
   };
 
   /// Restores what a backup file holds (it replaces what is here).
@@ -632,6 +637,38 @@ class MishwarStore extends ChangeNotifier {
     if (p == null) x.backUsual = false;
     if (p != null) specialist(x.sid)?.rememberPlace(p);
     save(now: true);
+  }
+
+  /// Every nationality: the ordered ones first, then the others written for a specialist.
+  List<String> get natList {
+    final out = [...natOrder];
+    for (final x in specialists) {
+      final n = x.nationality.trim();
+      if (n.isNotEmpty && !out.any((o) => sameNationality(o, n))) out.add(n);
+    }
+    return out;
+  }
+
+  void setNatOrder(List<String> order) {
+    natOrder = [...order];
+    save(now: true);
+  }
+
+  /// The specialists in his usual order: paid on the spot before salaried,
+  /// men before women, then by nationality as ordered, then by name.
+  List<Specialist> get specialistsInOrder {
+    final nats = natList;
+    int nat(Specialist x) {
+      final i = nats.indexWhere((n) => sameNationality(n, x.nationality));
+      return i < 0 ? nats.length : i;
+    }
+
+    return [...specialists]..sort((a, b) {
+      for (final c in [(a.later ? 1 : 0) - (b.later ? 1 : 0), (a.male ? 0 : 1) - (b.male ? 0 : 1), nat(a) - nat(b)]) {
+        if (c != 0) return c;
+      }
+      return a.name.compareTo(b.name);
+    });
   }
 
   /// Specialists in the order that makes the shortest drive.

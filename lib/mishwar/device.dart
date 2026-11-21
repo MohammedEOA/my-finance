@@ -79,6 +79,29 @@ Future<String?> expandShortLink(String url) async {
   }
 }
 
+/// Some links (a named place, «دبوس مثبت») lead to a page without coordinates
+/// in its address; the page itself has them.
+Future<LatLng?> _coordsInPage(String url) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await client.getUrl(Uri.parse(url));
+    req.headers.set('User-Agent', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36');
+    req.headers.set('Accept-Language', 'ar,en');
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    final body = StringBuffer();
+    await for (final part in res.transform(const Utf8Decoder(allowMalformed: true))) {
+      body.write(part);
+      if (body.length > 600000) break;
+    }
+    return coordsInHtml(body.toString());
+  } catch (e) {
+    debugPrint('page coords failed: $e');
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
 /// Short links being looked up, so each is followed once.
 final _resolving = <String>{};
 
@@ -88,7 +111,8 @@ Future<LatLng?> resolveShort(String raw) async {
   if (!isShortLink(url) || _resolving.contains(url)) return null;
   _resolving.add(url);
   try {
-    return parseLoc(await expandShortLink(url));
+    final full = await expandShortLink(url);
+    return parseLoc(full) ?? (full == null ? null : await _coordsInPage(full));
   } finally {
     _resolving.remove(url);
   }

@@ -35,7 +35,8 @@ class OrderDraft {
     final rest = url.isEmpty ? text : text.replaceAll(url, '');
     final onlyLocation = url.isNotEmpty && rest.replaceAll(RegExp(r'[^ء-ي\d]'), '').length < 25;
     if (onlyLocation) {
-      location.text = text.trim();
+      // «دبوس مثبت https://maps.app.goo.gl/…»: only the link is the place.
+      location.text = url.isNotEmpty && parseLoc(text) == null ? url : text.trim();
     } else {
       message.text = text;
     }
@@ -616,11 +617,34 @@ class NewOrderCard extends StatelessWidget {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: OrderDraft.message,
-          minLines: 4,
-          maxLines: 10,
-          decoration: const InputDecoration(labelText: 'رسالة الطلب', hintText: 'الصق رسالة الطلب هنا كما وصلتك'),
+        Stack(
+          children: [
+            TextField(
+              controller: OrderDraft.message,
+              minLines: 4,
+              maxLines: 10,
+              decoration: const InputDecoration(
+                labelText: 'رسالة الطلب',
+                hintText: 'الصق رسالة الطلب هنا كما وصلتك',
+                contentPadding: EdgeInsetsDirectional.fromSTEB(12, 16, 40, 16),
+              ),
+            ),
+            PositionedDirectional(
+              top: 2,
+              end: 2,
+              child: ListenableBuilder(
+                listenable: OrderDraft.message,
+                builder: (_, _) => OrderDraft.message.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        tooltip: 'امسح الرسالة',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: OrderDraft.message.clear,
+                        icon: const Icon(Icons.close, size: 20),
+                      ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         TextField(
@@ -958,7 +982,7 @@ class _DestCardState extends State<DestCard> {
           },
         ),
         FieldText(
-          key: ValueKey('$k-en-${d.servicesEn.isEmpty ? destEnglish(d, s.services) : ''}'),
+          key: ValueKey('$k-en'),
           value: destEnglish(d, s.services),
           label: 'الخدمة بالإنجليزي (لرسالة المختص)',
           ltr: true,

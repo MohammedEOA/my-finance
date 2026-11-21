@@ -6,8 +6,8 @@ import 'package:flutter/services.dart';
 /// * the keyboard is closed before the app goes to the background, and while
 ///   no text field is focused the screen never shrinks for a keyboard (this is
 ///   what left the bottom half empty after switching apps);
-/// * a tap on a text field puts the cursor after the last character, so the
-///   delete key always works.
+/// * the first tap on a text field puts the cursor after the last character
+///   (so the delete key works); later taps in the same field put it where tapped.
 class InputFixes extends StatefulWidget {
   final Widget child;
   const InputFixes({super.key, required this.child});
@@ -19,6 +19,7 @@ class InputFixes extends StatefulWidget {
 class _InputFixesState extends State<InputFixes> with WidgetsBindingObserver {
   Offset? _downAt;
   Duration? _downTime;
+  EditableTextState? _focusedAtDown;
 
   @override
   void initState() {
@@ -59,6 +60,7 @@ class _InputFixesState extends State<InputFixes> with WidgetsBindingObserver {
     if (e is PointerDownEvent) {
       _downAt = e.position;
       _downTime = e.timeStamp;
+      _focusedAtDown = _editing();
     } else if (e is PointerUpEvent && _downAt != null) {
       final isTap =
           (e.position - _downAt!).distance < 18 && (e.timeStamp - (_downTime ?? e.timeStamp)).inMilliseconds < 500;
@@ -68,6 +70,8 @@ class _InputFixesState extends State<InputFixes> with WidgetsBindingObserver {
       Future.delayed(const Duration(milliseconds: 60), () {
         final ed = _editing();
         if (ed == null || !ed.mounted) return;
+        // Already being edited: the tap moves the cursor where the finger was.
+        if (identical(ed, _focusedAtDown)) return;
         final c = ed.widget.controller;
         if (!c.selection.isCollapsed) return; // keep a selection made on purpose
         if (c.selection.baseOffset != c.text.length) {

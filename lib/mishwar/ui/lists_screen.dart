@@ -7,7 +7,7 @@ import '../geo.dart';
 import '../messages.dart';
 import '../english.dart';
 import '../models.dart';
-import '../parser.dart' show norm;
+import '../parser.dart' show norm, sameNationality;
 import '../smart.dart';
 import '../store.dart';
 import '../text.dart';
@@ -136,14 +136,138 @@ Widget _deleteButton(BuildContext context, String what, Future<void> Function() 
 
 /// The specialists as a small table: name, nationality, woman/man, salaried
 /// (the centre's own, paid later) or free (paid on the spot), and an edit button.
-class SpecialistsScreen extends StatelessWidget {
+class SpecialistsScreen extends StatefulWidget {
   const SpecialistsScreen({super.key});
+
+  @override
+  State<SpecialistsScreen> createState() => _SpecialistsScreenState();
+}
+
+class _SpecialistsScreenState extends State<SpecialistsScreen> {
+  /// The column sorted by (null = his usual order) and its direction.
+  int? _col;
+  bool _asc = true;
+
+  static String _key(Specialist x, int col) => switch (col) {
+    0 => x.name,
+    1 => x.nationality.trim(),
+    2 => x.male ? 'مختص' : 'مختصة',
+    _ => x.later ? 'راتب' : 'حر',
+  };
+
+  /// A tap on a title: A→Z, then Z→A, then back to the usual order.
+  void _tapHead(int col) => setState(() {
+    if (_col != col) {
+      _col = col;
+      _asc = true;
+    } else if (_asc) {
+      _asc = false;
+    } else {
+      _col = null;
+    }
+  });
+
+  Widget _head(String text, int col, int flex, TextStyle? style) => Expanded(
+    flex: flex,
+    child: InkWell(
+      onTap: () => _tapHead(col),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(text, style: style?.copyWith(fontWeight: _col == col ? FontWeight.w800 : null)),
+            ),
+            if (_col == col) Icon(_asc ? Icons.arrow_downward : Icons.arrow_upward, size: 14),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _natOrder(MishwarStore s) async {
+    final list = s.natList;
+    final add = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('ترتيب الجنسيات', style: Theme.of(c).textTheme.titleMedium),
+              Text(
+                'اسحب الجنسية لأعلى أو لأسفل. الجدول يرتّب: الحر قبل الراتب، والمختصين قبل المختصات، ثم بهذا الترتيب.',
+                style: Theme.of(c).textTheme.bodySmall,
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.45),
+                child: ReorderableListView(
+                  shrinkWrap: true,
+                  buildDefaultDragHandles: false,
+                  onReorderItem: (a, b) => set(() => list.insert(b, list.removeAt(a))),
+                  children: [
+                    for (var i = 0; i < list.length; i++)
+                      ListTile(
+                        key: ValueKey(list[i]),
+                        contentPadding: EdgeInsets.zero,
+                        leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                        title: Text('${i + 1}. ${list[i]}'),
+                        trailing: IconButton(
+                          tooltip: 'احذف ${list[i]}',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => set(() => list.removeAt(i)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: add,
+                      decoration: const InputDecoration(labelText: 'جنسية أخرى', isDense: true),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => set(() {
+                      final n = add.text.trim();
+                      if (n.isNotEmpty && !list.any((x) => sameNationality(x, n))) list.add(n);
+                      add.clear();
+                    }),
+                    child: const Text('أضف'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed: () {
+                  s.setNatOrder(list);
+                  Navigator.pop(c);
+                },
+                child: const Text('حفظ الترتيب'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
     final theme = Theme.of(context);
     final head = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.outline);
+    final rows = s.specialistsInOrder;
+    if (_col != null) {
+      rows.sort((a, b) => (_asc ? 1 : -1) * _key(a, _col!).compareTo(_key(b, _col!)));
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text('المختصون (${s.specialists.length})'),
@@ -170,16 +294,16 @@ class SpecialistsScreen extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
                   child: Row(
                     children: [
-                      Expanded(flex: 4, child: Text('الاسم', style: head)),
-                      Expanded(flex: 3, child: Text('الجنسية', style: head)),
-                      Expanded(flex: 3, child: Text('النوع', style: head)),
-                      Expanded(flex: 2, child: Text('الدفع', style: head)),
+                      _head('الاسم', 0, 4, head),
+                      _head('الجنسية', 1, 3, head),
+                      _head('النوع', 2, 3, head),
+                      _head('الدفع', 3, 2, head),
                       const SizedBox(width: 40),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
-                for (final x in s.specialists) ...[
+                for (final x in rows) ...[
                   InkWell(
                     onTap: () => _push(context, SpecialistEditScreen(sp: x)),
                     child: Padding(
@@ -226,8 +350,17 @@ class SpecialistsScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    'راتب: تبع المركز ويُحاسَب لاحقاً. حر: يستلم مبلغه مباشرة.',
+                    'راتب: تبع المركز ويُحاسَب لاحقاً. حر: يستلم مبلغه مباشرة. '
+                    'اضغط عنوان أي عمود لترتيبه أبجدياً، ومرة ثانية عكسياً، وثالثة للترتيب المعتاد.',
                     style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: OutlinedButton.icon(
+                    onPressed: () => _natOrder(s),
+                    icon: const Icon(Icons.swap_vert, size: 18),
+                    label: const Text('ترتيب الجنسيات'),
                   ),
                 ),
               ],
@@ -648,7 +781,7 @@ class ServicesScreen extends StatelessWidget {
                 },
               ),
               FieldText(
-                key: ValueKey('en-${x.id}-${x.en.isEmpty ? autoEnglish(x.name) : ''}'),
+                key: ValueKey('en-${x.id}'),
                 value: serviceEn(x),
                 label: 'بالإنجليزي (لرسالة المختص)',
                 ltr: true,

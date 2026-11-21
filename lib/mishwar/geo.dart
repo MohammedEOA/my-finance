@@ -48,6 +48,24 @@ LatLng? parseLoc(String? input) {
   return null;
 }
 
+/// Coordinates written inside a Google Maps page (the map's centre, the pin).
+LatLng? coordsInHtml(String html) {
+  final t = html.replaceAll(RegExp('%2C', caseSensitive: false), ',').replaceAll(r'\u0026', '&');
+  for (final re in [
+    RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)'),
+    RegExp(r'center=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)'),
+    RegExp(r'markers=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)'),
+    RegExp(r'@(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})'),
+    RegExp(r'\[null,null,(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})\]'),
+  ]) {
+    final m = re.firstMatch(t);
+    if (m == null) continue;
+    final lat = double.parse(m[1]!), lng = double.parse(m[2]!);
+    if (lat.abs() <= 90 && lng.abs() <= 180 && (lat != 0 || lng != 0)) return LatLng(lat, lng);
+  }
+  return null;
+}
+
 String findUrl(String? s) => RegExp(r'https?://\S+').firstMatch(s ?? '')?.group(0) ?? '';
 
 /// Short links (maps.app.goo.gl …) hold no coordinates until they're opened.
