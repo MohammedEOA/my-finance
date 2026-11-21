@@ -22,6 +22,10 @@ class BankInbox {
   static final messages = ValueNotifier<List<BankMessage>>(const []);
   static final enabled = ValueNotifier<bool>(false);
 
+  /// Whether money a message tells of was already recorded elsewhere (a trip's
+  /// cash put in the bank): such a message is not offered for recording.
+  static bool Function(BankMessage m)? isRecorded;
+
   /// Whether the phone lets the app receive messages.
   static Future<bool> granted() async {
     try {
@@ -58,13 +62,18 @@ class BankInbox {
         out.add(BankMessage('${m['id']}', '${m['sender']}', body, at, parseBankSms(body, now: at)));
       }
       out.sort((a, b) => b.at.compareTo(a.at));
-      // Anything that is not a transaction (a code, an offer) is not kept on the phone.
-      for (final m in out.where((m) => m.parsed == null)) {
-        await _call('remove', m.id);
+      // Anything that is not a transaction (a code, an offer), or that is
+      // already recorded (a trip's money), is not kept on the phone.
+      final done = [
+        for (final m in out)
+          if (m.parsed == null || (isRecorded?.call(m) ?? false)) m.id,
+      ];
+      for (final id in done) {
+        await _call('remove', id);
       }
       messages.value = [
         for (final m in out)
-          if (m.parsed != null) m,
+          if (!done.contains(m.id)) m,
       ];
     } on MissingPluginException {
       // Not on Android (tests).

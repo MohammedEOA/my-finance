@@ -61,12 +61,12 @@ class TripListsScreen extends StatelessWidget {
             children: [
               FieldText(
                 value: '${s.alertLead}',
-                label: 'قبل وقت المرور على المختص بـ (دقيقة)',
+                label: 'قبل وقت الانطلاق بـ (دقيقة)',
                 keyboard: TextInputType.number,
-                onChanged: (v) => s.setAlertLead(int.tryParse(westernDigits(v)) ?? 20),
+                onChanged: (v) => s.setAlertLead(int.tryParse(westernDigits(v)) ?? 10),
               ),
               Text(
-                'يصلك إشعار بهذا الوقت قبل كل مختص بعد حساب أوقات المرور.',
+                'يصلك إشعار قبل وقت انطلاقك (وقت المرور على أول مختص ناقص مدة الطريق من موقع الانطلاق)، وإشعار عند انتهاء وقت الجلسة.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
@@ -148,6 +148,10 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
   /// The column sorted by (null = his usual order) and its direction.
   int? _col;
   bool _asc = true;
+  String _q = '';
+
+  /// Which to list: null all, true those available, false those not.
+  bool? _avail = true;
 
   static String _key(Specialist x, int col) => switch (col) {
     0 => x.name,
@@ -295,7 +299,13 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
     final s = context.watch<MishwarStore>();
     final theme = Theme.of(context);
     final head = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.outline);
-    final rows = s.specialistsInOrder;
+    final q = norm(_q.trim());
+    final rows = [
+      for (final x in s.specialistsInOrder)
+        if ((_avail == null || x.available == _avail) &&
+            (q.isEmpty || [...x.names, x.nationality, x.note].any((n) => norm(n).contains(q))))
+          x,
+    ];
     if (_col != null) {
       rows.sort((a, b) => (_asc ? 1 : -1) * _key(a, _col!).compareTo(_key(b, _col!)));
     }
@@ -322,6 +332,36 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
               padding: const EdgeInsets.only(bottom: 24),
               children: [
                 Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'ابحث بالاسم أو الجنسية أو الملاحظة',
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setState(() => _q = v),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: 1,
+                        label: Text('متاحون (${s.specialists.where((x) => x.available).length})'),
+                      ),
+                      ButtonSegment(
+                        value: 0,
+                        label: Text('غير متاحين (${s.specialists.where((x) => !x.available).length})'),
+                      ),
+                      const ButtonSegment(value: 2, label: Text('الكل')),
+                    ],
+                    selected: {_avail == null ? 2 : (_avail! ? 1 : 0)},
+                    onSelectionChanged: (v) => setState(() => _avail = v.first == 2 ? null : v.first == 1),
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
                   child: Row(
                     children: [
@@ -343,10 +383,19 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
                         children: [
                           Expanded(
                             flex: 4,
-                            child: Text(
-                              x.name.isEmpty ? 'بدون اسم' : x.name,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                              overflow: TextOverflow.ellipsis,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  x.name.isEmpty ? 'بدون اسم' : x.name,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: x.available ? null : theme.colorScheme.outline,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (!x.available) Text('غير متاح', style: theme.textTheme.labelSmall),
+                              ],
                             ),
                           ),
                           Expanded(
@@ -470,6 +519,34 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             save();
           },
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('متاح للعمل'),
+          subtitle: Text(
+            [
+              if (!x.available) 'لا يُقترح في الطلبات حتى تعيده متاحاً',
+              switch (s.lastWorked(x)) {
+                final d? => 'آخر عمل معك: ${formatShortDate(d)}',
+                null => 'لم يعمل معك بعد',
+              },
+            ].join(' · '),
+          ),
+          value: x.available,
+          onChanged: (v) {
+            setState(() => x.available = v);
+            save();
+          },
+        ),
+        FieldText(
+          value: x.note,
+          label: 'ملاحظة',
+          maxLines: 3,
+          clearable: true,
+          onChanged: (v) {
+            x.note = v;
+            save();
+          },
+        ),
         SegmentedButton<bool>(
           segments: const [
             ButtonSegment(value: false, label: Text('امرأة')),
@@ -492,12 +569,18 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             save();
           },
         ),
-        FieldText(
-          value: x.nationality,
+        PickField(
           label: 'الجنسية',
-          hint: 'مثال: فلبينية',
-          onChanged: (v) {
-            x.nationality = v;
+          value: x.nationality.isEmpty ? 'اختر الجنسية' : x.nationality,
+          onTap: () async {
+            final v = await pickFrom(
+              context,
+              title: 'الجنسية',
+              items: [for (final n in s.natList) (n, n, '')],
+              free: true,
+            );
+            if (v == null) return;
+            setState(() => x.nationality = v.startsWith('+') ? v.substring(1) : v);
             save();
           },
         ),

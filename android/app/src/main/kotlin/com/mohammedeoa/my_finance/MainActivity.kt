@@ -101,6 +101,12 @@ class MainActivity : FlutterFragmentActivity() {
                         if (o.optString("id") != id) keep.put(o)
                     }
                     prefs.edit().putString(BankSmsReceiver.KEY_LIST, keep.toString()).apply()
+                    // Its «سجّل في مالي» notice goes too (recorded, or already in a trip).
+                    if (id != null) {
+                        try {
+                            (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(id.hashCode())
+                        } catch (e: Exception) {}
+                    }
                     result.success(null)
                 }
                 "ignored" -> result.success(prefs.getString(BankSmsReceiver.KEY_IGNORED, "[]"))

@@ -25,6 +25,12 @@ class Specialist {
   /// Other places they were picked up from lately (newest first, at most 3).
   List<OtherPlace> otherLocs;
 
+  /// Working with me now; off: never suggested until put back by hand.
+  bool available;
+
+  /// A note of mine about them.
+  String note;
+
   Specialist({
     required this.id,
     this.name = '',
@@ -38,6 +44,8 @@ class Specialist {
     this.phone = '',
     Map<String, int>? prices,
     List<OtherPlace>? otherLocs,
+    this.available = true,
+    this.note = '',
   }) : prices = prices ?? {},
        otherLocs = otherLocs ?? [];
 
@@ -75,6 +83,8 @@ class Specialist {
     'phone': phone,
     'prices': prices,
     'otherLocs': [for (final x in otherLocs) x.toJson()],
+    'available': available,
+    'note': note,
   };
 
   factory Specialist.fromJson(Map<String, dynamic> j) => Specialist(
@@ -93,6 +103,8 @@ class Specialist {
         if (e.value is num) '${e.key}': (e.value as num).toInt(),
     },
     otherLocs: [for (final x in (j['otherLocs'] as List?) ?? const []) ?OtherPlace.fromJson(x)],
+    available: j['available'] != false,
+    note: (j['note'] ?? '') as String,
   );
 }
 
@@ -518,6 +530,17 @@ class Trip {
   /// What [startLoc] is («موقعي», «المشوار 2», a saved place's name).
   String startName;
 
+  /// Set off from the end of this trip (the one before, same day): its
+  /// specialists still with me are not picked up, the others are taken home first.
+  String fromTrip;
+
+  /// When to set off from [startLoc] to reach the first specialist on time.
+  DateTime? leaveAt;
+
+  /// The bank message that told of this trip's money reaching the account (it
+  /// is not offered again for recording).
+  String smsId;
+
   /// A stop on the way (a link), after the specialist number [viaAt] (0 = before them all).
   LatLng? via;
   String viaRaw;
@@ -549,6 +572,9 @@ class Trip {
     this.rates = const TripRates(),
     this.startLoc,
     this.startName = '',
+    this.fromTrip = '',
+    this.leaveAt,
+    this.smsId = '',
     this.via,
     this.viaRaw = '',
     this.viaAt = 0,
@@ -613,6 +639,9 @@ class Trip {
     'rates': rates.toJson(),
     'startLoc': startLoc?.toJson(),
     'startName': startName,
+    'fromTrip': fromTrip,
+    'leaveAt': leaveAt?.toIso8601String(),
+    'smsId': smsId,
     'via': via?.toJson(),
     'viaRaw': viaRaw,
     'viaAt': viaAt,
@@ -638,6 +667,9 @@ class Trip {
     rates: TripRates.fromJson(j['rates']),
     startLoc: LatLng.fromJson(j['startLoc']),
     startName: (j['startName'] ?? '') as String,
+    fromTrip: (j['fromTrip'] ?? '') as String,
+    leaveAt: DateTime.tryParse('${j['leaveAt']}'),
+    smsId: (j['smsId'] ?? '') as String,
     via: LatLng.fromJson(j['via']),
     viaRaw: (j['viaRaw'] ?? '') as String,
     viaAt: (j['viaAt'] as num?)?.toInt() ?? 0,

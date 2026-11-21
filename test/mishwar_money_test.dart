@@ -186,7 +186,7 @@ void main() {
     expect(m.specialistMsg(t, t.specs[1]), 'Moroccan bath (1 person)');
     expect(customerMessage('{الخدمة}', d, '', services: m.services), 'مساج (2 ساعة) + حمام مغربي');
 
-    // Numbered in the week; a deleted trip moves the later ones up.
+    // Numbered in the day; a deleted trip moves the later ones up.
     final now = DateTime.now();
     final a = Trip(id: 'a', no: 0, createdAt: now.subtract(const Duration(minutes: 30)));
     final b = Trip(id: 'b', no: 0, createdAt: now.subtract(const Duration(minutes: 20)));

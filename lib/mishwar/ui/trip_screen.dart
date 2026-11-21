@@ -7,6 +7,7 @@ import '../../data/models.dart' show Account;
 import '../../state/app_state.dart';
 import '../../ui/freelance_screen.dart' show forName;
 import '../../state/freelance.dart';
+import '../../services/bank_inbox.dart';
 import '../../util/error_log.dart';
 import '../../util/format.dart';
 import '../device.dart';
@@ -15,7 +16,7 @@ import '../geo.dart';
 import '../messages.dart';
 import '../english.dart';
 import '../models.dart';
-import '../parser.dart' show ParsedOrder, afterNow, districtAt, norm, normPhone;
+import '../parser.dart' show ParsedOrder, afterNow, districtOfPlace, norm, normPhone;
 import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
@@ -85,9 +86,12 @@ void takeShared(BuildContext context, String text) {
   OrderDraft.fill(text);
 }
 
-/// «المشاوير»: the open trip (or a new one), inside the freelance section.
+/// «المشاوير»: with [add], a new trip (or a draft to finish); otherwise the
+/// open trips, one page each, swiped between, from «صحيح ابدأ المشوار» to
+/// «انتهت الجلسة».
 class TripScreen extends StatefulWidget {
-  const TripScreen({super.key});
+  final bool add;
+  const TripScreen({super.key, this.add = false});
 
   @override
   State<TripScreen> createState() => _TripScreenState();
@@ -96,6 +100,8 @@ class TripScreen extends StatefulWidget {
 class _TripScreenState extends State<TripScreen> {
   LatLng? _here;
   final _scroll = ScrollController();
+  PageController? _pages;
+  bool _left = false;
 
   @override
   void initState() {
@@ -113,6 +119,7 @@ class _TripScreenState extends State<TripScreen> {
   void dispose() {
     _store.flush();
     _scroll.dispose();
+    _pages?.dispose();
     super.dispose();
   }
 
@@ -120,83 +127,101 @@ class _TripScreenState extends State<TripScreen> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  /// The open trips: not arrived yet, or arrived with the session still going.
+  List<Trip> _open(MishwarStore s) =>
+      [...s.openTrips, ...s.finished.where((x) => x.inSession)]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
-    final owed = context.select<AppState, int>((a) => a.freelanceOwed);
-    final t = s.active;
+    if (widget.add) {
+      // Started: on to the open trips, showing this one.
+      if (s.active != null && !_left) {
+        _left = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
+          }
+        });
+      }
+      return Scaffold(
+        appBar: AppBar(title: const Text('إضافة مشوار')),
+        body: ListView(controller: _scroll, padding: const EdgeInsets.only(top: 6, bottom: 32), children: _idle(s)),
+      );
+    }
+    final open = _open(s);
+    var at = open.indexWhere((x) => x.id == s.currentId);
+    if (at < 0) {
+      at = 0;
+      if (open.isNotEmpty) {
+        final id = open.first.id;
+        WidgetsBinding.instance.addPostFrameCallback((_) => s.showTrip(id));
+      }
+    }
+    _pages ??= PageController(initialPage: at);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(t == null ? 'إضافة مشوار' : 'مشوار رقم ${t.no}'),
-        actions: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
+      appBar: AppBar(title: const Text('المشاوير المفتوحة')),
+      body: open.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('لا توجد مشاوير مفتوحة الآن.', textAlign: TextAlign.center),
+              ),
+            )
+          : Column(
               children: [
-                Text('للعمل الحر', style: Theme.of(context).textTheme.labelSmall),
-                Text(
-                  formatMoney(owed),
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF9A5F06)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        for (var i = 0; i < open.length; i++)
+                          ChoiceChip(
+                            selected: i == at,
+                            avatar: open[i].done ? const Icon(Icons.spa_outlined, size: 16) : null,
+                            label: Text(
+                              [
+                                'مشوار ${open[i].no}',
+                                if (open[i].specs.isNotEmpty) open[i].specs.map((p) => p.name).join('، '),
+                              ].join(' · '),
+                            ),
+                            onSelected: (_) => _pages!.animateToPage(
+                              i,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOut,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: PageView(
+                    controller: _pages,
+                    onPageChanged: (i) {
+                      final x = open[i];
+                      s.showTrip(x.id);
+                    },
+                    children: [
+                      for (final x in open)
+                        ListView(
+                          key: ValueKey('trip-${x.id}'),
+                          padding: const EdgeInsets.only(top: 6, bottom: 32),
+                          children: x.done ? [SessionCard(trip: x), GroupMessageCard(trip: x)] : _trip(s, x),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-      body: ListView(
-        controller: _scroll,
-        padding: const EdgeInsets.only(top: 6, bottom: 32),
-        children: [_tripsBar(s, t), ...(t == null ? _idle(s) : _trip(s, t))],
-      ),
-    );
-  }
-
-  /// The open trips side by side (each with its specialists), and a new one.
-  Widget _tripsBar(MishwarStore s, Trip? t) {
-    final open = s.openTrips;
-    if (open.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final x in open)
-            ChoiceChip(
-              selected: t?.id == x.id,
-              label: Text(
-                ['مشوار ${x.no}', if (x.specs.isNotEmpty) x.specs.map((p) => p.name).join('، ')].join(' · '),
-                overflow: TextOverflow.ellipsis,
-              ),
-              onSelected: (_) {
-                s.showTrip(x.id);
-                _toTop();
-              },
-            ),
-          ActionChip(
-            avatar: Icon(Icons.add, size: 18, color: theme.colorScheme.primary),
-            label: Text(t == null ? 'مشوار جديد (الآن)' : 'مشوار جديد'),
-            onPressed: t == null
-                ? null
-                : () {
-                    s.startNewTrip();
-                    _toTop();
-                  },
-          ),
-        ],
-      ),
     );
   }
 
   List<Widget> _idle(MishwarStore s) {
-    final done = s.lastDoneId == null ? null : s.trip(s.lastDoneId!);
     return [
       const MismatchBanner(),
-      for (final x in s.finished.where((x) => x.inSession)) SessionCard(trip: x),
-      if (done != null) GroupMessageCard(trip: done, onHide: s.hideGroupMessage),
       const DraftsCard(),
       const NewOrderCard(first: true),
       if (s.specialists.isEmpty)
@@ -213,7 +238,7 @@ class _TripScreenState extends State<TripScreen> {
   List<Widget> _trip(MishwarStore s, Trip t) {
     final owed = context.watch<AppState>().freelanceOwed;
     final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? _here : t.startLoc);
-    final free = s.specialists.where((x) => !t.specs.any((y) => y.sid == x.id)).toList();
+    final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
       Section(
@@ -225,6 +250,10 @@ class _TripScreenState extends State<TripScreen> {
         ),
         children: [
           _stop(null, t.startName.isEmpty || t.startName == 'موقعي' ? 'موقعك الحالي' : 'من ${t.startName}', null),
+          if (t.fromTrip.isNotEmpty)
+            for (final x in s.trip(t.fromTrip)?.specs ?? const <TripSpec>[])
+              if (!t.specs.any((y) => y.sid == x.sid))
+                _stop('↩', 'إرجاع ${x.name} لموقعه', null, color: const Color(0xFF5B6B7A)),
           for (var i = 0; i < t.specs.length; i++) ...[
             if (t.via != null && t.viaAt == i) _viaStop(s, t),
             _stop(
@@ -234,7 +263,10 @@ class _TripScreenState extends State<TripScreen> {
                 spacing: 6,
                 children: [
                   genderPill(t.specs[i].male),
-                  if (s.pickLoc(t.specs[i]) == null) const Pill('بدون موقع', Color(0xFFB4371F)),
+                  if (s.carried(t).contains(t.specs[i].sid))
+                    const Pill('معك من المشوار السابق', Color(0xFF2E7D32))
+                  else if (s.pickLoc(t.specs[i]) == null)
+                    const Pill('بدون موقع', Color(0xFFB4371F)),
                   if (t.specs[i].from != null) const Pill('موقع آخر', Color(0xFF7A4BB8)),
                 ],
               ),
@@ -277,8 +309,9 @@ class _TripScreenState extends State<TripScreen> {
                 if (x == null) return;
                 t
                   ..via = x.$2
-                  ..viaRaw = x.$1
-                  ..viaAt = t.specs.length;
+                  ..viaRaw = x.$1;
+                // Where it makes the drive shortest; the arrows move it by hand.
+                t.viaAt = s.bestViaAt(t);
                 s.save(now: true);
               },
               icon: const Icon(Icons.add_location_outlined, size: 18),
@@ -301,13 +334,17 @@ class _TripScreenState extends State<TripScreen> {
             ),
           for (final sp in t.specs) _specTile(s, t, sp),
           if (free.isNotEmpty)
-            DropdownButtonFormField<String>(
-              key: ValueKey('add-${t.specs.length}'),
-              decoration: const InputDecoration(labelText: 'إضافة مختص', isDense: true),
-              items: [for (final x in free) DropdownMenuItem(value: x.id, child: Text('${x.name} (${x.about})'))],
-              onChanged: (v) {
-                if (v != null) s.addAnotherSpec(t, v);
+            OutlinedButton.icon(
+              onPressed: () async {
+                final id = await pickFrom(
+                  context,
+                  title: 'إضافة مختص',
+                  items: [for (final x in free) (x.id, x.name, x.about)],
+                );
+                if (id != null) s.addAnotherSpec(t, id);
               },
+              icon: const Icon(Icons.person_add_alt, size: 18),
+              label: const Text('إضافة مختص'),
             ),
         ],
       ),
@@ -368,8 +405,6 @@ class _TripScreenState extends State<TripScreen> {
           ),
         ],
       ),
-      // Sessions of earlier trips still going: below, out of this trip's way.
-      for (final x in s.finished.where((x) => x.inSession)) SessionCard(trip: x),
     ];
   }
 
@@ -531,8 +566,16 @@ class _TripScreenState extends State<TripScreen> {
       return toast(context, 'رُتّب المختصون من موقعك الحالي');
     }
     if (pick == 'prev') {
-      s.startFrom(t, prevLoc!, 'المشوار ${prev!.no}');
-      return toast(context, 'رُتّب المختصون من موقع المشوار ${prev.no}');
+      s.startFrom(t, prevLoc!, 'المشوار ${prev!.no}', fromTrip: prev.id);
+      final withMe = s.carried(t).length, home = s.dropsFirst(t).length;
+      return toast(
+        context,
+        [
+          'رُتّب من موقع المشوار ${prev.no}',
+          if (withMe > 0) '$withMe معك من قبل',
+          if (home > 0) 'ترجع $home لموقعه أولاً',
+        ].join(' · '),
+      );
     }
     if (pick.startsWith('place:')) {
       final x = s.places.firstWhere((p) => p.id == pick.substring(6));
@@ -1106,7 +1149,9 @@ class _DestCardState extends State<DestCard> {
   }
 
   Widget? _mismatch(MishwarStore s, Dest d) {
-    final at = d.loc == null ? null : districtAt(d.loc!, s.districts);
+    final at = d.loc == null
+        ? null
+        : districtOfPlace(d.loc!, expandedLinks[findUrl(d.locRaw)] ?? d.locRaw, s.districts);
     final chosen = s.district(d.districtId);
     if (at == null || chosen == null || at.id == chosen.id || _distIgnored == '${at.id}>${chosen.id}') return null;
     return DistrictMismatch(
@@ -1325,24 +1370,21 @@ class _DestCardState extends State<DestCard> {
         Row(
           children: [
             Expanded(
-              child: DropdownButtonFormField<String>(
-                key: ValueKey('$k-dist-${d.districtId}'),
-                initialValue: s.district(d.districtId) == null ? '' : d.districtId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'الحي', isDense: true),
-                items: [
-                  DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      d.districtGuess.isEmpty ? 'غير محدد' : 'غير مسجّل: ${d.districtGuess}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final x in s.districts) DropdownMenuItem(value: x.id, child: Text(x.name)),
-                ],
-                onChanged: (v) {
-                  d.districtId = v ?? '';
-                  final x = s.district(d.districtId);
+              child: PickField(
+                key: ValueKey('$k-dist'),
+                label: 'الحي',
+                value:
+                    s.district(d.districtId)?.name ??
+                    (d.districtGuess.isEmpty ? 'غير محدد' : 'غير مسجّل: ${d.districtGuess}'),
+                onTap: () async {
+                  final v = await pickFrom(
+                    context,
+                    title: 'الحي',
+                    items: [for (final x in s.districts) (x.id, x.name, x.aliases)],
+                  );
+                  if (v == null) return;
+                  d.districtId = v;
+                  final x = s.district(v);
                   if (x != null) d.fee = s.districtPrice(x);
                   s.save(now: true);
                 },
@@ -1534,6 +1576,8 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   if (accountId == null) return false;
   final key = await app.recordTrip(t, accountId);
   await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId);
+  // A bank message of this money that came already is not asked about again.
+  unawaited(BankInbox.refresh());
   // The kilometres for the reports, in the background.
   unawaited(store.measure(t).catchError((Object _) {}));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
@@ -1689,7 +1733,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
     final p = widget.order;
     p.loc = ll;
     if (ll != null && p.districtId.isEmpty) {
-      p.districtId = districtAt(ll, context.read<MishwarStore>().districts)?.id ?? '';
+      p.districtId =
+          districtOfPlace(
+            ll,
+            expandedLinks[findUrl(p.locRaw)] ?? p.locRaw,
+            context.read<MishwarStore>().districts,
+          )?.id ??
+          '';
     }
   }
 
@@ -1733,7 +1783,9 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
 
   /// «الرابط في حي كذا وأنت اخترت حي كذا»: put it right or leave it.
   Widget? _mismatch(MishwarStore s, ParsedOrder p) {
-    final at = p.loc == null ? null : districtAt(p.loc!, s.districts);
+    final at = p.loc == null
+        ? null
+        : districtOfPlace(p.loc!, expandedLinks[findUrl(p.locRaw)] ?? p.locRaw, s.districts);
     final chosen = s.district(p.districtId);
     if (at == null || chosen == null || at.id == chosen.id || _distIgnored == '${at.id}>${chosen.id}') return null;
     return DistrictMismatch(
@@ -1925,25 +1977,19 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 ],
               ),
               if (p.byRoute) Text('الوقت حسب الطريق: احسبه بزر «من الطريق» بعد البدء.', style: TextStyle(color: gold)),
-              DropdownButtonFormField<String>(
-                initialValue: known ? p.districtId : '',
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'الحي', isDense: true),
-                items: [
-                  DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      p.districtGuess.isEmpty ? 'غير محدد' : 'غير مسجّل: ${p.districtGuess}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final x in s.districts)
-                    DropdownMenuItem(
-                      value: x.id,
-                      child: Text(x.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => setState(() => p.districtId = v ?? ''),
+              PickField(
+                label: 'الحي',
+                value: known
+                    ? s.district(p.districtId)!.name
+                    : (p.districtGuess.isEmpty ? 'غير محدد' : 'غير مسجّل: ${p.districtGuess}'),
+                onTap: () async {
+                  final v = await pickFrom(
+                    context,
+                    title: 'الحي',
+                    items: [for (final x in s.districts) (x.id, x.name, x.aliases)],
+                  );
+                  if (v != null) setState(() => p.districtId = v);
+                },
               ),
               if (s.district(p.districtId) != null)
                 DistrictPriceBox(

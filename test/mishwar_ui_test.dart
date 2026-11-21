@@ -99,6 +99,9 @@ void main() {
     await settle(tester);
   }
 
+  /// The page's own list (the open trips' chips scroll sideways above it).
+  final vscroll = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
+
   Future<void> shot(WidgetTester tester, String name) async {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
   }
@@ -130,7 +133,7 @@ void main() {
     await tester.tap(find.text('صحيح، ابدأ المشوار'));
     await settle(tester);
     final t = m.active!;
-    expect(find.text('مشوار رقم 1'), findsOneWidget);
+    expect(find.text('المشاوير المفتوحة'), findsOneWidget);
     expect(t.specs.map((x) => x.name).toSet(), {'سارة', 'نورة', 'أحمد'});
     expect(t.dests.single.amount, 50000);
     expect(t.dests.single.fee, 3000, reason: 'from the district');
@@ -149,7 +152,7 @@ void main() {
 
     // «وصلت»: the account must be picked by hand.
     final arrive = find.text('وصلت — جهّز رسالة المجموعة');
-    await tester.scrollUntilVisible(arrive, 300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(arrive, 300, scrollable: vscroll);
     await tester.pump();
     await tester.tap(arrive);
     await settle(tester);
@@ -179,7 +182,7 @@ void main() {
     // History: reopen takes the records back.
     Navigator.of(tester.element(find.byType(TripScreen))).pop();
     await settle(tester);
-    await tester.tap(find.text('سجل المشاوير'));
+    await tester.tap(find.byTooltip('سجل المشاوير'));
     await settle(tester);
     await tester.tap(find.text('مشوار 1 — الملقا'));
     await settle(tester);
@@ -194,7 +197,7 @@ void main() {
     expect(t.done, isFalse);
     expect(s.freelanceReceipts, isEmpty);
     expect(s.freelanceOwed, 0);
-    expect(find.text('مشوار رقم 1'), findsOneWidget);
+    expect(find.text('المشاوير المفتوحة'), findsOneWidget);
   });
 
   testWidgets('a place shared from Maps goes to the customer who has none', (tester) async {
@@ -311,7 +314,7 @@ void main() {
     expect(t.owed, t.remaining - 1000);
     await show(tester, s, m, const TripScreen());
     final hours = find.widgetWithText(TextField, 'مدة الجلسة');
-    await tester.scrollUntilVisible(hours, 300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(hours, 300, scrollable: vscroll);
     await tester.enterText(hours, '1');
     await settle(tester);
     expect(t.specs.map((x) => x.amount), [12000, 12000], reason: 'one hour');
@@ -360,10 +363,10 @@ void main() {
     expect(find.text('فلبينية'), findsOneWidget, reason: 'in the table');
     await tester.tap(find.byTooltip('تعديل ماريا'));
     await settle(tester);
-    expect(find.widgetWithText(TextField, 'الجنسية'), findsOneWidget);
+    expect(find.text('الجنسية'), findsWidgets);
 
     // An order with no name, asking for a Filipina, arriving at 10:30.
-    await show(tester, s, m, const TripScreen());
+    await show(tester, s, m, const TripScreen(add: true));
     await tester.enterText(
       find.widgetWithText(TextField, 'رسالة الطلب'),
       '0551234567\nمساج ساعة ونص\nمختصة فلبينية\n10:30\n450 ريال\nحي الملقا',
@@ -419,7 +422,7 @@ void main() {
     m.specialists.first
       ..phone = '0501112222'
       ..loc = const LatLng(24.70, 46.60);
-    await show(tester, s, m, const TripScreen());
+    await show(tester, s, m, const TripScreen(add: true));
     await tester.enterText(
       find.widgetWithText(TextField, 'رسالة الطلب'),
       '0551234567\nمساج علاجي ساعة\n400 ريال\nالساعة 10:30\nحي الملقا',
@@ -469,7 +472,7 @@ void main() {
     await tester.tap(find.byTooltip('أبكر 5 دقائق').first);
     await settle(tester);
     expect(t.specs.single.pickup, DateTime(2026, 11, 20, 21, 55));
-    await tester.scrollUntilVisible(find.text('رسالة للمختص'), -200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('رسالة للمختص'), -200, scrollable: vscroll);
     await shot(tester, 'trip-pickup');
   });
 
@@ -574,7 +577,7 @@ void main() {
       ],
     );
     m.trips.add(old);
-    await show(tester, s, m, const TripScreen());
+    await show(tester, s, m, const TripScreen(add: true));
     await tester.enterText(find.widgetWithText(TextField, 'رسالة الطلب'), '0551234567\nمساج\n300 ريال\nسارة\nالساعة 9');
     await tester.tap(find.text('اقرأ الطلب وابدأ'));
     await settle(tester);
@@ -643,7 +646,12 @@ void main() {
     messengerKey.currentState?.removeCurrentSnackBar();
     await settle(tester);
     await tester.enterText(find.widgetWithText(TextField, 'الاسم'), 'ليلى');
-    await tester.enterText(find.widgetWithText(TextField, 'الجنسية'), 'مغربية');
+    await tester.tap(find.text('اختر الجنسية'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'اكتب للبحث'), 'مغربية');
+    await settle(tester);
+    await tester.tap(find.text('«مغربية»'));
+    await settle(tester);
     await tester.tap(find.text('راتب: على الحساب'));
     await settle(tester);
     await shot(tester, 'trip-specialist-new');
@@ -716,7 +724,7 @@ void main() {
     final (s, m) = (await tester.runAsync(seeded))!;
     await show(tester, s, m, const TripListsScreen());
     final card = find.text('القراءة الذكية (بدون إنترنت)');
-    await tester.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(card, 300, scrollable: vscroll);
     await settle(tester);
     expect(find.text('غير مفعّلة'), findsOneWidget);
     expect(find.text('حمّل (0.6 غيغا)'), findsOneWidget);
@@ -731,7 +739,7 @@ void main() {
       '"address": "", "specialists": [], "gender": "", "nationality": "", "prepaid": false}',
     );
     addTearDown(() => MishwarStore.smartEngine = null);
-    await show(tester, s, m, const TripScreen());
+    await show(tester, s, m, const TripScreen(add: true));
     await tester.enterText(
       find.widgetWithText(TextField, 'رسالة الطلب'),
       '0551234567\nمساج\nالفلوس ثلاث مية وخمسين\nبعد صلاة العشاء\nسارة\nحي الملقا',
@@ -766,7 +774,7 @@ void main() {
     expect(ys, [...ys]..sort(), reason: 'A to Z after a tap on the title');
     await shot(tester, 'trip-specialists-sorted');
 
-    await show(tester, s, m, const TripScreen());
+    await show(tester, s, m, const TripScreen(add: true));
     await tester.enterText(
       find.widgetWithText(TextField, 'رسالة الطلب'),
       '0551234567\nمساج لشخصين\n١مساج كبار سن +حمام مغربي\n١مساج تايلندي\nسارة ونورة\n600 ريال\nالساعة 10',
@@ -795,14 +803,13 @@ void main() {
     final sara = m.specialistMsg(t, t.specs.firstWhere((x) => x.sid == 'a'));
     expect(sara, contains('Moroccan bath (1 hour)'));
     expect(m.customerMsg(d), isNot(contains('سارة')), reason: 'the customer is not told who gives what');
-    await tester.scrollUntilVisible(find.text('الخدمة 1'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('الخدمة 1'), 300, scrollable: vscroll);
     await settle(tester);
     await shot(tester, 'trip-jobs');
 
     // A second trip while this one is open.
-    await tester.scrollUntilVisible(find.text('مشوار جديد'), -300, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('مشوار جديد'));
-    await settle(tester);
+    m.startNewTrip();
+    await show(tester, s, m, const TripScreen(add: true));
     expect(m.active, isNull);
     await tester.enterText(
       find.widgetWithText(TextField, 'رسالة الطلب'),
@@ -822,7 +829,7 @@ void main() {
     expect(m.openTrips, hasLength(2));
     expect(m.active!.specs.single.name, 'أحمد');
     final first = find.textContaining('مشوار ${t.no} ·');
-    await tester.scrollUntilVisible(first, -300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(first, -300, scrollable: vscroll);
     final chip = tester.widget<Text>(first).data!;
     expect(chip, allOf(contains('سارة'), contains('نورة')), reason: 'each trip shows its own specialists');
     await shot(tester, 'trip-two-open');

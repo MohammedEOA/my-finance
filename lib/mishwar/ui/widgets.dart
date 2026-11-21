@@ -282,7 +282,8 @@ class JobsEditor extends StatelessWidget {
     this.idsOf,
   });
 
-  static String _hours(double h) => h == 0 ? '' : (h == h.roundToDouble() ? '${h.toInt()}' : '$h');
+  /// Not said in the message: one hour (as it is counted).
+  static String _hours(double h) => h <= 0 ? '1' : (h == h.roundToDouble() ? '${h.toInt()}' : '$h');
 
   @override
   Widget build(BuildContext context) {
@@ -372,7 +373,14 @@ class JobsEditor extends StatelessWidget {
                           label: Text(name),
                           selected: jobs[i].sids.contains(id),
                           onSelected: (on) {
-                            on ? jobs[i].sids.add(id) : jobs[i].sids.remove(id);
+                            // One service, one specialist: choosing another lets the first go.
+                            if (on) {
+                              jobs[i].sids
+                                ..clear()
+                                ..add(id);
+                            } else {
+                              jobs[i].sids.remove(id);
+                            }
                             onChanged();
                           },
                         ),
@@ -483,4 +491,115 @@ class DistrictPriceBox extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A list to choose from, with a search box at its top (typing narrows it).
+/// Returns the chosen id; [free] also lets a new typed value be taken.
+Future<String?> pickFrom(
+  BuildContext context, {
+  required String title,
+  required List<(String id, String label, String sub)> items,
+  bool free = false,
+}) => showModalBottomSheet<String>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (c) => _PickSheet(title: title, items: items, free: free),
+);
+
+class _PickSheet extends StatefulWidget {
+  final String title;
+  final List<(String, String, String)> items;
+  final bool free;
+  const _PickSheet({required this.title, required this.items, required this.free});
+
+  @override
+  State<_PickSheet> createState() => _PickSheetState();
+}
+
+class _PickSheetState extends State<_PickSheet> {
+  String _q = '';
+
+  static String _fold(String s) => s
+      .replaceAll(RegExp('[أإآ]'), 'ا')
+      .replaceAll('ة', 'ه')
+      .replaceAll('ى', 'ي')
+      .replaceAll(RegExp(r'[ً-ْ]'), '')
+      .toLowerCase();
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _fold(_q.trim());
+    final list = [
+      for (final x in widget.items)
+        if (q.isEmpty || _fold(x.$2).contains(q) || _fold(x.$3).contains(q)) x,
+    ];
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.7,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                autofocus: true,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'اكتب للبحث',
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() => _q = v),
+                onSubmitted: (_) {
+                  if (list.length == 1) Navigator.pop(context, list.single.$1);
+                },
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                children: [
+                  if (widget.free && _q.trim().isNotEmpty && !list.any((x) => _fold(x.$2) == q))
+                    ListTile(
+                      leading: const Icon(Icons.add),
+                      title: Text('«${_q.trim()}»'),
+                      onTap: () => Navigator.pop(context, '+${_q.trim()}'),
+                    ),
+                  for (final x in list)
+                    ListTile(
+                      title: Text(x.$2),
+                      subtitle: x.$3.isEmpty ? null : Text(x.$3),
+                      onTap: () => Navigator.pop(context, x.$1),
+                    ),
+                  if (list.isEmpty && !widget.free) const Padding(padding: EdgeInsets.all(16), child: Text('لا نتائج')),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A field showing the chosen value; a tap opens [pickFrom].
+class PickField extends StatelessWidget {
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+  const PickField({super.key, required this.label, required this.value, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(8),
+    onTap: onTap,
+    child: InputDecorator(
+      decoration: InputDecoration(labelText: label, isDense: true, suffixIcon: const Icon(Icons.arrow_drop_down)),
+      child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ),
+  );
 }

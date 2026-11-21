@@ -7,7 +7,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../data/db.dart';
 import '../state/freelance.dart' show freelanceWeekOf, freelanceWorkDay;
 import '../util/format.dart';
-import 'device.dart' show Drive, clockText, driveInfo, roundUp5;
+import 'device.dart' show Drive, clockText, currentLocation, driveInfo, expandedLinks, roundUp5;
 import 'english.dart';
 import 'geo.dart';
 import 'messages.dart';
@@ -47,7 +47,7 @@ class MishwarStore extends ChangeNotifier {
   List<SavedDraft> drafts = [];
 
   /// Minutes before a pickup that the «تحرّك الآن» notice comes.
-  int alertLead = 20;
+  int alertLead = 10;
 
   /// Nationalities in the order the specialists list shows them (first = top).
   List<String> natOrder = ['اندونيسي', 'فلبيني'];
@@ -109,7 +109,7 @@ class MishwarStore extends ChangeNotifier {
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
     places = [for (final e in list('places')) StartPlace.fromJson(e)];
     seeded = j['seeded'] == true;
-    alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
+    alertLead = (j['alert_lead'] as num?)?.toInt() ?? 10;
     if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
     if (j['sort_keys'] is List) {
       final k = [for (final x in j['sort_keys'] as List) '$x'];
@@ -190,6 +190,8 @@ class MishwarStore extends ChangeNotifier {
       '${d.loc!.lat},${d.loc!.lng}',
       '${session.hour}:${session.minute}',
       for (final x in t.specs) '${x.sid}@${pickLoc(x)?.lat},${pickLoc(x)?.lng}',
+      'via${t.via?.lat},${t.via?.lng}@${t.viaAt}',
+      'from${t.fromTrip}',
     ].join('|');
   }
 
@@ -208,7 +210,9 @@ class MishwarStore extends ChangeNotifier {
         if (sig.isEmpty || _pickupSig[t.id] == sig) continue;
         _pickupSig[t.id] = sig;
         try {
-          await setPickups(t);
+          // Nothing worked out (no network): tried again at the next change.
+          final here = t.startLoc ?? await currentLocation().timeout(const Duration(seconds: 8), onTimeout: () => null);
+          if (await setPickups(t, here: here) == 0) _pickupSig.remove(t.id);
         } catch (_) {
           _pickupSig.remove(t.id);
         }
@@ -224,14 +228,23 @@ class MishwarStore extends ChangeNotifier {
     if (cb == null) return;
     final now = DateTime.now();
     final list = [
+      // Before setting off: the drive from the start to the first specialist, and [alertLead] more.
       for (final t in openTrips)
-        for (final x in t.specs)
-          if (x.pickup != null && x.pickup!.subtract(Duration(minutes: alertLead)).isAfter(now))
+        if (t.leaveAt != null && t.leaveAt!.subtract(Duration(minutes: alertLead)).isAfter(now))
+          if (t.specs.where((x) => x.pickup != null).firstOrNull case final x?)
             (
-              when: x.pickup!.subtract(Duration(minutes: alertLead)),
-              title: 'تحرّك الآن إلى ${x.name}',
-              body: 'وقت المرور عليه ${clockText(x.pickup!)} · مشوار ${t.no}',
+              when: t.leaveAt!.subtract(Duration(minutes: alertLead)),
+              title: 'تحرّك بعد $alertLead دقائق إلى ${x.name}',
+              body: 'انطلق ${clockText(t.leaveAt!)} لتصل له ${clockText(x.pickup!)} · مشوار ${t.no}',
             ),
+      // The session's set time is over.
+      for (final t in finished)
+        if (t.inSession && t.doneAt!.add(Duration(minutes: t.plannedMinutes)).isAfter(now))
+          (
+            when: t.doneAt!.add(Duration(minutes: t.plannedMinutes)),
+            title: 'انتهى وقت جلسة مشوار ${t.no}',
+            body: 'المحددة ${t.plannedMinutes} دقيقة. اضغط «انتهت الجلسة» عند الخروج.',
+          ),
     ];
     final sig = list.map((e) => '${e.when}|${e.title}').join(';');
     if (sig == _alertSig) return;
@@ -462,12 +475,22 @@ class MishwarStore extends ChangeNotifier {
     final d = t.dests.where((x) => x.loc != null).firstOrNull;
     if (d == null) return 0;
     final session = d.eta ?? (d.byRoute ? null : parseClock(d.time, at));
-    final locs = [for (final x in t.specs) pickLoc(x)];
+    final withMe = carried(t);
+    final locs = [for (final x in t.specs) withMe.contains(x.sid) ? null : pickLoc(x)];
+    for (final x in t.specs) {
+      if (withMe.contains(x.sid)) x.pickup = null;
+    }
     var n = 0;
     for (var i = 0; i < t.specs.length; i++) {
       if (locs[i] == null) continue;
       if (session != null) {
-        final pts = [locs[i]!, for (var k = i + 1; k < locs.length; k++) ?locs[k], d.loc!];
+        // On from them past the later stops (the stop on the way too) to the customer.
+        final pts = [
+          locs[i]!,
+          for (var k = i + 1; k < locs.length; k++) ...[if (t.via != null && t.viaAt == k) t.via!, ?locs[k]],
+          if (t.via != null && t.viaAt >= locs.length && t.viaAt > i) t.via!,
+          d.loc!,
+        ];
         final m = await go(pts);
         if (m == null) continue;
         t.specs[i].pickup = session.subtract(Duration(minutes: pickupLead(m)));
@@ -479,6 +502,17 @@ class MishwarStore extends ChangeNotifier {
         t.specs[i].pickup = DateTime(r.year, r.month, r.day, r.hour, r.minute);
       }
       n++;
+    }
+    // When to leave the start to reach the first one on time.
+    t.leaveAt = null;
+    final first = [
+      for (var i = 0; i < t.specs.length; i++)
+        if (locs[i] != null && t.specs[i].pickup != null) i,
+    ].firstOrNull;
+    if (session != null && first != null) {
+      final pts = [?t.startLoc, ...dropsFirst(t), locs[first]!];
+      final m = pts.length >= 2 ? await go(pts) : null;
+      t.leaveAt = t.specs[first].pickup!.subtract(Duration(minutes: roundUp5(m ?? 15)));
     }
     await save(now: true);
     return n;
@@ -593,7 +627,7 @@ class MishwarStore extends ChangeNotifier {
     // Only those paid on the spot are asked; the centre's own (paid later) aren't suggested.
     return [
       for (final x in specialists)
-        if (!x.later || p.specIds.contains(x.id)) x,
+        if ((!x.later && x.available) || p.specIds.contains(x.id)) x,
     ]..sort((a, b) {
       final c = score(a).compareTo(score(b));
       return c != 0 ? c : far(a).compareTo(far(b));
@@ -664,19 +698,72 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// [t] sets off from [at] (called [name]): the specialists are put in order from there.
-  void startFrom(Trip t, LatLng at, String name) {
+  void startFrom(Trip t, LatLng at, String name, {String fromTrip = ''}) {
     t.startLoc = at;
     t.startName = name;
+    t.fromTrip = fromTrip;
     orderSpecs(t, from: at);
     save(now: true);
   }
 
-  /// Trips are numbered from 1 in each freelance week, in the order they were
-  /// made; a trip deleted moves those after it up.
+  /// The place for [t]'s stop on the way that makes the drive shortest.
+  int bestViaAt(Trip t) {
+    if (t.via == null) return 0;
+    var best = t.specs.length;
+    var bestKm = double.infinity;
+    final keep = t.viaAt;
+    for (var i = 0; i <= t.specs.length; i++) {
+      t.viaAt = i;
+      final pts = [?t.startLoc, ..._routePoints(t)];
+      var km = 0.0;
+      for (var k = 1; k < pts.length; k++) {
+        km += distanceKm(pts[k - 1], pts[k]);
+      }
+      if (km < bestKm - 0.01) {
+        bestKm = km;
+        best = i;
+      }
+    }
+    t.viaAt = keep;
+    return best;
+  }
+
+  /// The last day [x] worked on a trip with me (null: never).
+  DateTime? lastWorked(Specialist x) {
+    DateTime? last;
+    for (final t in trips) {
+      if (!t.specs.any((y) => y.sid == x.id)) continue;
+      final at = t.doneAt ?? t.createdAt;
+      if (last == null || at.isAfter(last)) last = at;
+    }
+    return last;
+  }
+
+  /// Specialists of [t] already with me from the trip it sets off after.
+  Set<String> carried(Trip t) {
+    final prev = t.fromTrip.isEmpty ? null : trip(t.fromTrip);
+    if (prev == null) return const {};
+    return {for (final x in prev.specs) x.sid}.intersection({for (final x in t.specs) x.sid});
+  }
+
+  /// The previous trip's specialists who are not on [t]: taken home first.
+  List<LatLng> dropsFirst(Trip t) {
+    final prev = t.fromTrip.isEmpty ? null : trip(t.fromTrip);
+    if (prev == null) return const [];
+    final mine = {for (final x in t.specs) x.sid};
+    final homes = [
+      for (final x in prev.specs)
+        if (!mine.contains(x.sid)) ?backLoc(x),
+    ];
+    return bestOrder(homes, (p) => p, origin: t.startLoc);
+  }
+
+  /// Trips are numbered from 1 each working day (4 am to 4 am), in the order
+  /// they were made; a trip deleted moves those after it up.
   void renumber() {
     final byWeek = <DateTime, int>{};
     for (final t in [...trips]..sort((a, b) => a.createdAt.compareTo(b.createdAt))) {
-      final w = freelanceWeekOf(freelanceWorkDay(t.createdAt));
+      final w = freelanceWorkDay(t.createdAt);
       t.no = byWeek[w] = (byWeek[w] ?? 0) + 1;
     }
   }
@@ -906,7 +993,7 @@ class MishwarStore extends ChangeNotifier {
   void setDestLoc(Dest d, LatLng? loc) {
     d.loc = loc;
     if (loc != null && d.districtId.isEmpty) {
-      final x = districtAt(loc, districts);
+      final x = districtOfPlace(loc, expandedLinks[findUrl(d.locRaw)] ?? d.locRaw, districts);
       if (x != null) {
         d.districtId = x.id;
         d.fee = districtPrice(x);
@@ -973,16 +1060,32 @@ class MishwarStore extends ChangeNotifier {
 
   /// Specialists in the order that makes the shortest drive.
   void orderSpecs(Trip t, {LatLng? from}) {
-    final withLoc = t.specs.where((s) => pickLoc(s) != null).toList();
-    final without = t.specs.where((s) => !withLoc.contains(s)).toList();
+    final withMe = carried(t);
+    final here = t.specs.where((s) => withMe.contains(s.sid)).toList();
+    final withLoc = t.specs.where((s) => !withMe.contains(s.sid) && pickLoc(s) != null).toList();
+    final without = t.specs.where((s) => !here.contains(s) && !withLoc.contains(s)).toList();
     final target = t.dests.where((d) => d.loc != null).firstOrNull?.loc;
-    t.specs = [...bestOrder(withLoc, (s) => pickLoc(s)!, origin: from, target: target), ...without];
+    final drops = dropsFirst(t);
+    final start = drops.isNotEmpty ? drops.last : from;
+    t.specs = [...here, ...bestOrder(withLoc, (s) => pickLoc(s)!, origin: start, target: target), ...without];
   }
 
+  List<LatLng> _routePoints(Trip t) => [
+    ...dropsFirst(t),
+    for (var i = 0; i < t.specs.length; i++) ...[
+      if (t.via != null && t.viaAt == i) t.via!,
+      if (!carried(t).contains(t.specs[i].sid)) ?pickLoc(t.specs[i]),
+    ],
+    if (t.via != null && t.viaAt >= t.specs.length) t.via!,
+    for (final d in t.dests) ?d.loc,
+  ];
+
   (String url, List<String> missing) route(Trip t, {LatLng? from}) {
-    final pts = <LatLng>[], miss = <String>[];
+    final pts = <LatLng>[...dropsFirst(t)], miss = <String>[];
+    final withMe = carried(t);
     for (var i = 0; i < t.specs.length; i++) {
       if (t.via != null && t.viaAt == i) pts.add(t.via!);
+      if (withMe.contains(t.specs[i].sid)) continue;
       final l = pickLoc(t.specs[i]);
       l == null ? miss.add(t.specs[i].name) : pts.add(l);
     }
@@ -995,6 +1098,37 @@ class MishwarStore extends ChangeNotifier {
   }
 
   String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d), services: services);
+
+  /// The trips of a freelance [week] (arrived): how many, what they add
+  /// before the fixed extra, and the fixed extra of each.
+  ({int sessions, int total, int bonus}) weekTrips(DateTime week) {
+    final list = [
+      for (final t in finished)
+        if (t.doneAt != null && freelanceWeekOf(freelanceWorkDay(t.doneAt!)) == week) t,
+    ];
+    return (
+      sessions: list.length,
+      total: list.fold(0, (a, t) => a + t.remaining),
+      bonus: list.isEmpty ? rates.bonus : list.last.rates.bonus,
+    );
+  }
+
+  /// A bank message of money coming in that is a trip's cash already recorded
+  /// at «وصلت» into that account: the same amount, from 3 hours before arriving
+  /// to 3 hours after (it may come before, at, or after the session).
+  bool tripMoneyInBank(String smsId, int amount, DateTime at, {bool income = true}) {
+    if (!income) return false;
+    if (trips.any((t) => t.smsId == smsId)) return true;
+    for (final t in finished) {
+      if (t.smsId.isNotEmpty || t.accountId.isEmpty || t.doneAt == null) continue;
+      if (t.collected != amount && t.collected + t.transferred != amount) continue;
+      if (at.difference(t.doneAt!).inMinutes.abs() > 180) continue;
+      t.smsId = smsId;
+      save();
+      return true;
+    }
+    return false;
+  }
 
   /// Marks the trip as arrived; [weekOf] gives the freelance week of a moment
   /// (the group message adds up this week's sessions).

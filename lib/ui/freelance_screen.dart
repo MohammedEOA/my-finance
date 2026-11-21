@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -63,6 +64,23 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
       appBar: AppBar(
         title: const Text('العمل الحر'),
         actions: [
+          if (trips != null) ...[
+            IconButton(
+              tooltip: 'سجل المشاوير',
+              icon: const Icon(Icons.history),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripHistoryScreen())),
+            ),
+            IconButton(
+              tooltip: 'التقارير',
+              icon: const Icon(Icons.insights_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripReportScreen())),
+            ),
+            IconButton(
+              tooltip: 'إعدادات العمل الحر',
+              icon: const Icon(Icons.tune),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripListsScreen())),
+            ),
+          ],
           const SpaceSwitcher(),
           // Rarely needed now that trips record what they bring in.
           PopupMenuButton<String>(
@@ -188,10 +206,23 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     _line('حصة $weekly من دخل سُجّل من شاشة العملية', extra),
                   if (shown != null && weekly.isNotEmpty) ...[
                     const Divider(height: 24),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall),
+                    Row(
+                      children: [
+                        Expanded(child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall)),
+                        if (trips != null)
+                          IconButton(
+                            tooltip: 'انسخ «تمام الأسبوع»',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.copy, size: 20),
+                            onPressed: () {
+                              final before = weeks.where((w) => w.start.isBefore(_week)).fold(0, (a, w) => a + w.left);
+                              Clipboard.setData(ClipboardData(text: weekTamam(trips!.weekTrips(_week), before)));
+                              showMessage('نُسخ «تمام الأسبوع»');
+                            },
+                          ),
+                      ],
                     ),
+                    if (trips != null) _line('عدد الجلسات هذا الأسبوع', 0, count: trips.weekTrips(_week).sessions),
                     const SizedBox(height: 4),
                     // Money he received himself: he keeps his share and owes me the rest of it.
                     if (heldMine != 0) _line('حصته من المبالغ التي استلمتُها', heldMine),
@@ -299,14 +330,14 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     }
   }
 
-  Widget _line(String label, int v, {TxnKind? kind, bool bold = false, bool indent = false}) => Padding(
+  Widget _line(String label, int v, {TxnKind? kind, bool bold = false, bool indent = false, int? count}) => Padding(
     padding: EdgeInsetsDirectional.only(top: 2, bottom: 2, start: indent ? 16 : 0),
     child: Row(
       children: [
         Expanded(
           child: Text(label, style: bold ? const TextStyle(fontWeight: FontWeight.bold) : null),
         ),
-        AmountText(v, kind: kind),
+        count != null ? Text('$count', style: const TextStyle(fontWeight: FontWeight.w600)) : AmountText(v, kind: kind),
       ],
     ),
   );
@@ -815,20 +846,28 @@ class ClientsScreen extends StatelessWidget {
   }
 }
 
+/// «تمام الأسبوع: x-(y×z)= k» and «k+l=m»: the week's sessions before the
+/// fixed extra, less the extra of each, then with what was owed before.
+String weekTamam(({int sessions, int total, int bonus}) w, int before) {
+  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
+  final x = w.total, y = w.bonus, z = w.sessions;
+  final k = x - y * z;
+  return 'تمام الاسبوع: ${n(x)}-(${n(y)}×$z)= ${n(k)}\n${n(k)}+${n(before)}=${n(k + before)}';
+}
+
 /// «لـسعد» but «للمكتب».
 String forName(String n) => n.startsWith('ال') ? 'لل${n.substring(2)}' : 'لـ$n';
 
-/// The trips: «إضافة مشوار» on its own, the open ones, and the history,
-/// reports and settings beside it.
+/// The trips: «إضافة مشوار» for one new trip (or a draft), «المشاوير المفتوحة»,
+/// and the sessions still going.
 class _TripsCard extends StatelessWidget {
   final MishwarStore trips;
   const _TripsCard({required this.trips});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     void go(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
-    final open = trips.openTrips;
+    final open = trips.openTrips.length + trips.finished.where((x) => x.inSession).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(
@@ -838,61 +877,25 @@ class _TripsCard extends StatelessWidget {
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
             onPressed: () {
-              if (open.isNotEmpty) trips.startNewTrip();
-              go(const TripScreen());
+              trips.startNewTrip();
+              go(const TripScreen(add: true));
             },
             icon: const Icon(Icons.add_road),
-            label: const Text('إضافة مشوار', style: TextStyle(fontSize: 17)),
-          ),
-          for (final t in open)
-            Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: theme.colorScheme.tertiaryContainer,
-                  child: Icon(Icons.directions_car_outlined, color: theme.colorScheme.onTertiaryContainer),
-                ),
-                title: Text('مشوار ${t.no} مفتوح'),
-                subtitle: Text(
-                  [if (t.specs.isNotEmpty) t.specs.map((x) => x.name).join('، '), '${t.dests.length} عميل'].join(' · '),
-                ),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () {
-                  trips.showTrip(t.id);
-                  go(const TripScreen());
-                },
-              ),
+            label: Text(
+              trips.drafts.isEmpty ? 'إضافة مشوار' : 'إضافة مشوار (${trips.drafts.length} مسودة)',
+              style: const TextStyle(fontSize: 17),
             ),
-          Row(
-            spacing: 8,
-            children: [
-              _tile(context, Icons.history, 'سجل المشاوير', () => go(const TripHistoryScreen())),
-              _tile(context, Icons.insights_outlined, 'التقارير', () => go(const TripReportScreen())),
-              _tile(context, Icons.tune, 'إعدادات العمل الحر', () => go(const TripListsScreen())),
-            ],
           ),
+          if (open > 0)
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              onPressed: () => go(const TripScreen()),
+              icon: const Icon(Icons.directions_car_outlined),
+              label: Text('المشاوير المفتوحة ($open)', style: const TextStyle(fontSize: 16)),
+            ),
+          for (final x in trips.finished.where((x) => x.inSession)) SessionCard(trip: x),
         ],
       ),
     );
   }
-
-  Widget _tile(BuildContext context, IconData icon, String label, VoidCallback onTap) => Expanded(
-    child: Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-          child: Column(
-            children: [
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 4),
-              Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }

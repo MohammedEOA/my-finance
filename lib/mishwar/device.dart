@@ -106,6 +106,9 @@ Future<LatLng?> _coordsInPage(String url) async {
   }
 }
 
+/// The full address each short link led to (it often names the district).
+final expandedLinks = <String, String>{};
+
 /// Short links being looked up, so each is followed once.
 final _resolving = <String>{};
 
@@ -116,6 +119,7 @@ Future<LatLng?> resolveShort(String raw) async {
   _resolving.add(url);
   try {
     final full = await expandShortLink(url);
+    if (full != null) expandedLinks[url] = full;
     return parseLoc(full) ?? (full == null ? null : await _coordsInPage(full));
   } finally {
     _resolving.remove(url);

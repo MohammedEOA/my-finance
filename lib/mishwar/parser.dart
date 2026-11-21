@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'models.dart';
 import 'text.dart';
 import 'geo.dart';
@@ -341,7 +343,7 @@ ParsedOrder parseOrder(
       break;
     }
   }
-  if (r.districtId.isEmpty && r.loc != null) r.districtId = districtAt(r.loc!, districts)?.id ?? '';
+  if (r.districtId.isEmpty && r.loc != null) r.districtId = districtOfPlace(r.loc!, r.locRaw, districts)?.id ?? '';
   for (var i = 0; i < lines.length; i++) {
     if (!used[i] && r.districtGuess.isNotEmpty && lines[i].contains(RegExp(r'حي\s'))) used[i] = true;
   }
@@ -427,6 +429,51 @@ District? districtAt(LatLng p, List<District> districts) {
     if (poly.length >= 3 && inPolygon(p, poly)) return d;
   }
   return null;
+}
+
+/// The district of a place: the one it falls in, else the one whose name the
+/// link's address carries («…، طيبة، جدة»), else the nearest border within 1.5 km
+/// (the drawn borders leave small gaps).
+District? districtOfPlace(LatLng p, String link, List<District> districts) {
+  final inside = districtAt(p, districts);
+  if (inside != null) return inside;
+  var text = link;
+  try {
+    text = Uri.decodeFull(link.replaceAll('+', ' '));
+  } catch (_) {}
+  final place = RegExp(r'/place/([^/@]+)').firstMatch(text)?[1] ?? '';
+  if (place.isNotEmpty) {
+    final parts = place.split(RegExp('[،,]')).map((e) => norm(e.trim())).where((e) => e.isNotEmpty);
+    for (final part in parts) {
+      for (final d in districts) {
+        if (d.names.any((n) => norm(n) == part || norm('حي $n') == part)) return d;
+      }
+    }
+  }
+  District? best;
+  var bestKm = 1.5;
+  for (final d in districts) {
+    final poly = d.polygon;
+    for (var i = 0; i < poly.length; i++) {
+      final km = _segmentKm(p, poly[i], poly[(i + 1) % poly.length]);
+      if (km < bestKm) {
+        bestKm = km;
+        best = d;
+      }
+    }
+  }
+  return best;
+}
+
+double _segmentKm(LatLng p, LatLng a, LatLng b) {
+  final kx = 111.32 * math.cos(p.lat * math.pi / 180), ky = 110.57;
+  final ax = (a.lng - p.lng) * kx, ay = (a.lat - p.lat) * ky;
+  final bx = (b.lng - p.lng) * kx, by = (b.lat - p.lat) * ky;
+  final dx = bx - ax, dy = by - ay;
+  final len = dx * dx + dy * dy;
+  final t = len == 0 ? 0.0 : (-(ax * dx + ay * dy) / len).clamp(0.0, 1.0);
+  final x = ax + t * dx, y = ay + t * dy;
+  return math.sqrt(x * x + y * y);
 }
 
 /// «بعد ساعة», «بعد ساعتين», «بعد نص ساعة», «بعد 40 دقيقة»: the clock time it
