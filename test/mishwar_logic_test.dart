@@ -223,4 +223,15 @@ void main() {
     expect(coordsInHtml('<a href="https://www.google.com/maps/@21.5,39.2,15z">x</a>')!.lat, closeTo(21.5, 0.01));
     expect(coordsInHtml('<html>nothing</html>'), isNull);
   });
+
+  test('«زمن الوصول 9» and the like are the time', () {
+    for (final (text, want) in [
+      ('زمن الوصول 9', '9 مساءً'),
+      ('وقت الوصول: 10:30', '10:30 مساءً'),
+      ('موعد الوصول الساعة 8 مساء', '8 مساءً'),
+      ('الموعد 7', '7 مساءً'),
+    ]) {
+      expect(p('0551234567\nمساج\n$text').time, want, reason: text);
+    }
+  });
 }
