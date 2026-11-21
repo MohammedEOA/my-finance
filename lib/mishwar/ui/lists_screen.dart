@@ -669,7 +669,7 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             const Spacer(),
             if (s.specialists.length > 1)
               IconButton(
-                tooltip: 'انسخ أسعاره لمختصين آخرين',
+                tooltip: 'انسخ خدماته وأسعاره لمختصين آخرين',
                 onPressed: () => _copyTo(context, s, x),
                 icon: const Icon(Icons.copy_all_outlined),
               ),
@@ -931,6 +931,67 @@ class _ServicesScreenState extends State<ServicesScreen> {
     setState(() {});
   }
 
+  /// Rename the sections and put them in order; the services follow their section.
+  Future<void> _sections(MishwarStore s) async {
+    final names = _categories(s);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Text('الأقسام', style: Theme.of(c).textTheme.titleMedium),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text('اسحب من النقاط بجانب القسم لترتيبه، واضغط القلم لتغيير اسمه.'),
+              ),
+              Flexible(
+                child: ReorderableListView.builder(
+                  shrinkWrap: true,
+                  buildDefaultDragHandles: false,
+                  itemCount: names.length,
+                  onReorderItem: (a, b) {
+                    set(() => names.insert(b, names.removeAt(a)));
+                    s.orderSections(names);
+                    setState(() {});
+                  },
+                  itemBuilder: (_, i) => ListTile(
+                    key: ValueKey('sec-${names[i]}'),
+                    leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_indicator)),
+                    title: Text(names[i]),
+                    subtitle: Text('${s.services.where((x) => x.category.trim() == names[i]).length} خدمة'),
+                    trailing: IconButton(
+                      tooltip: 'تغيير الاسم',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () async {
+                        final v = await askText(c, 'اسم القسم', names[i]);
+                        if (v == null || v.trim().isEmpty || v.trim() == names[i]) return;
+                        s.renameSection(names[i], v.trim());
+                        set(() {
+                          names
+                            ..clear()
+                            ..addAll(_categories(s));
+                        });
+                        setState(() {});
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _details(MishwarStore s, Service x) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
     child: Column(
@@ -995,6 +1056,12 @@ class _ServicesScreenState extends State<ServicesScreen> {
       appBar: AppBar(
         title: Text('الخدمات (${list.length})'),
         actions: [
+          if (_categories(s).isNotEmpty)
+            IconButton(
+              tooltip: 'الأقسام: تعديل وترتيب',
+              icon: const Icon(Icons.folder_copy_outlined),
+              onPressed: () => _sections(s),
+            ),
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 8),
             child: FilledButton.icon(
@@ -1192,7 +1259,7 @@ Future<void> _copyTo(BuildContext context, MishwarStore s, Specialist from) asyn
       builder: (c, set) {
         final others = s.specialists.where((x) => x.id != from.id).toList();
         return AlertDialog(
-          title: Text('نفس أسعار ${from.name.isEmpty ? 'هذا المختص' : from.name}'),
+          title: Text('نفس خدمات وأسعار ${from.name.isEmpty ? 'هذا المختص' : from.name}'),
           content: SizedBox(
             width: double.maxFinite,
             child: ListView(
@@ -1239,7 +1306,7 @@ Future<void> _copyTo(BuildContext context, MishwarStore s, Specialist from) asyn
   );
   if (ok != true) return;
   s.copyPrices(from, s.specialists.where((x) => picked.contains(x.id)));
-  if (context.mounted) toast(context, 'نُسخت الأسعار إلى ${picked.length} مختص');
+  if (context.mounted) toast(context, 'نُسخت الخدمات والأسعار إلى ${picked.length} مختص');
 }
 
 /// The driver's prices besides each district's: hours, specialists, fixed extra.

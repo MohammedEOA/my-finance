@@ -295,7 +295,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('تعديل سارة'));
     await settle(tester);
-    await tester.tap(find.byTooltip('انسخ أسعاره لمختصين آخرين').first);
+    await tester.tap(find.byTooltip('انسخ خدماته وأسعاره لمختصين آخرين').first);
     await settle(tester);
     await tester.tap(find.text('كل النساء'));
     await tester.pump();
@@ -525,6 +525,16 @@ void main() {
     await settle(tester);
     expect(m.services.single.category, 'مساج');
     await shot(tester, 'trip-services');
+    // Sections: renamed from their own sheet.
+    await tester.tap(find.byTooltip('الأقسام: تعديل وترتيب'));
+    await settle(tester);
+    await shot(tester, 'trip-sections');
+    await tester.tap(find.byTooltip('تغيير الاسم'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'مساج'), 'المساج');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(m.services.single.category, 'المساج');
   });
 
   testWidgets('sorting districts by ticking them under a category', (tester) async {

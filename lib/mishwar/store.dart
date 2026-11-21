@@ -994,6 +994,33 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Copies [from]'s prices and way of payment to [to].
+  /// Puts the services' sections in [order]; services with no section stay last.
+  void orderSections(List<String> order) {
+    int rank(Service x) {
+      final i = order.indexOf(x.category.trim());
+      return i < 0 ? order.length : i;
+    }
+
+    final sorted = [for (final (i, x) in services.indexed) (i, x)]
+      ..sort((a, b) => rank(a.$2) != rank(b.$2) ? rank(a.$2).compareTo(rank(b.$2)) : a.$1.compareTo(b.$1));
+    services
+      ..clear()
+      ..addAll([for (final x in sorted) x.$2]);
+    save(now: true);
+  }
+
+  /// Renames a section; into an existing one, the two become one.
+  void renameSection(String from, String to) {
+    final order = {
+      for (final x in services)
+        if (x.category.trim().isNotEmpty) x.category.trim(),
+    }.toList();
+    for (final x in services) {
+      if (x.category.trim() == from) x.category = to;
+    }
+    orderSections({for (final k in order) k == from ? to : k}.toList());
+  }
+
   void copyPrices(Specialist from, Iterable<Specialist> to) {
     for (final x in to) {
       x.prices = {...from.prices};

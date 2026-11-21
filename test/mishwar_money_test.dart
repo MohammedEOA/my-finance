@@ -232,4 +232,21 @@ void main() {
     expect(m.carried(t), {'a'}, reason: 'Sara is still with me');
     expect(Trip.fromJson(t.toJson()).dropsDone, isTrue);
   });
+
+  test('service sections: put in order and renamed, the services follow', () {
+    m.services
+      ..clear()
+      ..addAll([
+        Service(id: '1', name: 'مساج', category: 'مساج'),
+        Service(id: '2', name: 'بدكير', category: 'أظافر'),
+        Service(id: '3', name: 'حجامة'),
+        Service(id: '4', name: 'مساج حار', category: 'مساج'),
+      ]);
+    m.orderSections(['أظافر', 'مساج']);
+    expect([for (final x in m.services) x.id], ['2', '1', '4', '3']);
+    m.renameSection('أظافر', 'العناية بالأظافر');
+    expect(m.services.first.category, 'العناية بالأظافر');
+    m.renameSection('العناية بالأظافر', 'مساج');
+    expect([for (final x in m.services) x.category], ['مساج', 'مساج', 'مساج', '']);
+  });
 }
