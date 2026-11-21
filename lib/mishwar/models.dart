@@ -534,6 +534,10 @@ class Trip {
   /// specialists still with me are not picked up, the others are taken home first.
   String fromTrip;
 
+  /// [fromTrip]'s specialists not on this trip were taken home before it
+  /// started ([startLoc] is the last one's home): none is dropped on the way.
+  bool dropsDone;
+
   /// When to set off from [startLoc] to reach the first specialist on time.
   DateTime? leaveAt;
 
@@ -573,6 +577,7 @@ class Trip {
     this.startLoc,
     this.startName = '',
     this.fromTrip = '',
+    this.dropsDone = false,
     this.leaveAt,
     this.smsId = '',
     this.via,
@@ -640,6 +645,7 @@ class Trip {
     'startLoc': startLoc?.toJson(),
     'startName': startName,
     'fromTrip': fromTrip,
+    'dropsDone': dropsDone,
     'leaveAt': leaveAt?.toIso8601String(),
     'smsId': smsId,
     'via': via?.toJson(),
@@ -668,6 +674,7 @@ class Trip {
     startLoc: LatLng.fromJson(j['startLoc']),
     startName: (j['startName'] ?? '') as String,
     fromTrip: (j['fromTrip'] ?? '') as String,
+    dropsDone: j['dropsDone'] == true,
     leaveAt: DateTime.tryParse('${j['leaveAt']}'),
     smsId: (j['smsId'] ?? '') as String,
     via: LatLng.fromJson(j['via']),

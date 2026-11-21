@@ -191,7 +191,7 @@ class MishwarStore extends ChangeNotifier {
       '${session.hour}:${session.minute}',
       for (final x in t.specs) '${x.sid}@${pickLoc(x)?.lat},${pickLoc(x)?.lng}',
       'via${t.via?.lat},${t.via?.lng}@${t.viaAt}',
-      'from${t.fromTrip}',
+      'from${t.fromTrip}${t.dropsDone ? '-' : ''}',
     ].join('|');
   }
 
@@ -698,10 +698,11 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// [t] sets off from [at] (called [name]): the specialists are put in order from there.
-  void startFrom(Trip t, LatLng at, String name, {String fromTrip = ''}) {
+  void startFrom(Trip t, LatLng at, String name, {String fromTrip = '', bool dropsDone = false}) {
     t.startLoc = at;
     t.startName = name;
     t.fromTrip = fromTrip;
+    t.dropsDone = dropsDone;
     orderSpecs(t, from: at);
     save(now: true);
   }
@@ -746,9 +747,22 @@ class MishwarStore extends ChangeNotifier {
     return {for (final x in prev.specs) x.sid}.intersection({for (final x in t.specs) x.sid});
   }
 
+  /// The last of [prev]'s specialists not on [t] to be taken home, going
+  /// from [prev]'s customer: [t] can set off from that home.
+  (TripSpec, LatLng)? lastDrop(Trip t, Trip prev) {
+    final mine = {for (final x in t.specs) x.sid};
+    final from = prev.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final homes = [
+      for (final x in prev.specs)
+        if (!mine.contains(x.sid) && backLoc(x) != null) (x, backLoc(x)!),
+    ];
+    if (homes.isEmpty) return null;
+    return bestOrder(homes, (h) => h.$2, origin: from).last;
+  }
+
   /// The previous trip's specialists who are not on [t]: taken home first.
   List<LatLng> dropsFirst(Trip t) {
-    final prev = t.fromTrip.isEmpty ? null : trip(t.fromTrip);
+    final prev = t.fromTrip.isEmpty || t.dropsDone ? null : trip(t.fromTrip);
     if (prev == null) return const [];
     final mine = {for (final x in t.specs) x.sid};
     final homes = [

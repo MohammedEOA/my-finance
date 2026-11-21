@@ -250,7 +250,7 @@ class _TripScreenState extends State<TripScreen> {
         ),
         children: [
           _stop(null, t.startName.isEmpty || t.startName == 'موقعي' ? 'موقعك الحالي' : 'من ${t.startName}', null),
-          if (t.fromTrip.isNotEmpty)
+          if (t.fromTrip.isNotEmpty && !t.dropsDone)
             for (final x in s.trip(t.fromTrip)?.specs ?? const <TripSpec>[])
               if (!t.specs.any((y) => y.sid == x.sid))
                 _stop('↩', 'إرجاع ${x.name} لموقعه', null, color: const Color(0xFF5B6B7A)),
@@ -504,6 +504,7 @@ class _TripScreenState extends State<TripScreen> {
   Future<void> _startSheet(MishwarStore s, Trip t) async {
     final prev = s.previousTrip(t);
     final prevLoc = prev?.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final drop = prev == null ? null : s.lastDrop(t, prev);
     final pick = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -513,7 +514,7 @@ class _TripScreenState extends State<TripScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text('رتّب المختصين من…', style: Theme.of(c).textTheme.titleMedium),
+              child: Text('رتّب مسار المشوار', style: Theme.of(c).textTheme.titleMedium),
             ),
             ListTile(
               leading: const Icon(Icons.my_location),
@@ -526,6 +527,13 @@ class _TripScreenState extends State<TripScreen> {
                 title: Text('موقع المشوار السابق (مشوار ${prev.no})'),
                 subtitle: Text(prev.dests.map(s.districtName).where((e) => e.isNotEmpty).join('، ')),
                 onTap: () => Navigator.pop(c, 'prev'),
+              ),
+            if (prev != null && drop != null)
+              ListTile(
+                leading: const Icon(Icons.u_turn_left),
+                title: Text('بعد إرجاع ${drop.$1.name} (آخر من يرجع من مشوار ${prev.no})'),
+                subtitle: const Text('من لا عمل له الآن يُرجع قبل هذا المشوار'),
+                onTap: () => Navigator.pop(c, 'drop'),
               ),
             for (final x in s.places)
               if (x.loc != null)
@@ -576,6 +584,11 @@ class _TripScreenState extends State<TripScreen> {
           if (home > 0) 'ترجع $home لموقعه أولاً',
         ].join(' · '),
       );
+    }
+    if (pick == 'drop') {
+      s.startFrom(t, drop!.$2, 'موقع ${drop.$1.name}', fromTrip: prev!.id, dropsDone: true);
+      final withMe = s.carried(t).length;
+      return toast(context, ['رُتّب من موقع ${drop.$1.name}', if (withMe > 0) '$withMe معك من قبل'].join(' · '));
     }
     if (pick.startsWith('place:')) {
       final x = s.places.firstWhere((p) => p.id == pick.substring(6));

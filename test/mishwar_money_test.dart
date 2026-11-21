@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/mishwar/finance.dart';
+import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
@@ -197,5 +198,38 @@ void main() {
     expect((a.no, b.no), (1, 2));
     await m.deleteTrip(a);
     expect(b.no, 1);
+  });
+
+  test('set off from the home of the last specialist taken back from the trip before', () {
+    m.specialists.addAll([
+      Specialist(id: 'a', name: 'سارة', loc: const LatLng(24.70, 46.70)),
+      Specialist(id: 'b', name: 'نورة', loc: const LatLng(24.71, 46.70)),
+      Specialist(id: 'c', name: 'هند', loc: const LatLng(24.80, 46.70)),
+    ]);
+    final prev = Trip(
+      id: 'p',
+      no: 1,
+      createdAt: DateTime(2026, 11, 21, 15),
+      specs: [
+        TripSpec(sid: 'a', name: 'سارة'),
+        TripSpec(sid: 'b', name: 'نورة'),
+        TripSpec(sid: 'c', name: 'هند'),
+      ],
+      dests: [Dest(id: 'd', loc: const LatLng(24.70, 46.70))],
+    );
+    final t = Trip(
+      id: 'n',
+      no: 2,
+      createdAt: DateTime(2026, 11, 21, 17),
+      specs: [TripSpec(sid: 'a', name: 'سارة')],
+    );
+    m.trips.addAll([prev, t]);
+    expect(m.previousTrip(t)?.id, 'p');
+    final drop = m.lastDrop(t, prev)!;
+    expect(drop.$1.name, 'هند', reason: 'Noura is nearer the customer, so Hind is the last one home');
+    m.startFrom(t, drop.$2, 'موقع هند', fromTrip: prev.id, dropsDone: true);
+    expect(m.dropsFirst(t), isEmpty, reason: 'the others were taken home before');
+    expect(m.carried(t), {'a'}, reason: 'Sara is still with me');
+    expect(Trip.fromJson(t.toJson()).dropsDone, isTrue);
   });
 }
