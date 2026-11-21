@@ -486,10 +486,27 @@ void main() {
 
     m.services.add(Service(id: 'x', name: 'مساج علاجي'));
     await show(tester, s, m, const ServicesScreen());
-    expect(find.text('Therapeutic massage'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'بالإنجليزي (لرسالة المختص)'), 'Medical massage');
+    expect(find.text('Therapeutic massage'), findsOneWidget, reason: 'the title only');
+    expect(find.widgetWithText(TextField, 'بالإنجليزي (لرسالة المختص)'), findsNothing);
+    await tester.tap(find.text('مساج علاجي'));
+    await settle(tester);
+    final en = find.widgetWithText(TextField, 'بالإنجليزي (لرسالة المختص)');
+    await tester.enterText(en, 'Medical massage');
     await settle(tester);
     expect(m.services.single.en, 'Medical massage');
+    // Emptying it keeps the same box (it used to jump to another).
+    await tester.enterText(en, '');
+    await settle(tester);
+    expect(m.services.single.en, '');
+    expect(tester.widget<TextField>(en).focusNode?.hasFocus, isTrue);
+    // A section for it.
+    await tester.tap(find.text('اختر القسم'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'قسم جديد'), 'مساج');
+    await tester.tap(find.text('أضف'));
+    await settle(tester);
+    expect(m.services.single.category, 'مساج');
+    await shot(tester, 'trip-services');
   });
 
   testWidgets('sorting districts by ticking them under a category', (tester) async {

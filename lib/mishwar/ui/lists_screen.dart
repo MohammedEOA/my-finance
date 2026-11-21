@@ -747,54 +747,198 @@ class _DistrictCardState extends State<_DistrictCard> {
   }
 }
 
-class ServicesScreen extends StatelessWidget {
+/// The services as titles grouped by section; a tap opens one, a drag moves it.
+class ServicesScreen extends StatefulWidget {
   const ServicesScreen({super.key});
+
+  @override
+  State<ServicesScreen> createState() => _ServicesScreenState();
+}
+
+class _ServicesScreenState extends State<ServicesScreen> {
+  String? _open;
+
+  List<String> _categories(MishwarStore s) => {
+    for (final x in s.services)
+      if (x.category.trim().isNotEmpty) x.category.trim(),
+  }.toList();
+
+  Future<void> _pickCategory(MishwarStore s, Service x) async {
+    final add = TextEditingController();
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('قسم «${x.name}»', style: Theme.of(c).textTheme.titleMedium),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('بدون قسم'),
+              trailing: x.category.isEmpty ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(c, ''),
+            ),
+            for (final k in _categories(s))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(k),
+                trailing: x.category.trim() == k ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(c, k),
+              ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: add,
+                    decoration: const InputDecoration(labelText: 'قسم جديد', isDense: true),
+                  ),
+                ),
+                TextButton(onPressed: () => Navigator.pop(c, add.text.trim()), child: const Text('أضف')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (v == null) return;
+    x.category = v;
+    // A service keeps the others of its section next to it.
+    final rest = s.services.where((o) => o != x).toList();
+    final at = rest.lastIndexWhere((o) => o.category.trim() == v && v.isNotEmpty);
+    rest.insert(at < 0 ? rest.length : at + 1, x);
+    s.services
+      ..clear()
+      ..addAll(rest);
+    s.save(now: true);
+    setState(() {});
+  }
+
+  Widget _details(MishwarStore s, Service x) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        FieldText(
+          value: x.name,
+          label: 'الخدمة',
+          onChanged: (v) {
+            x.name = v.trim();
+            s.save();
+          },
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _pickCategory(s, x),
+          icon: const Icon(Icons.folder_outlined, size: 18),
+          label: Text(x.category.isEmpty ? 'اختر القسم' : 'القسم: ${x.category}'),
+        ),
+        FieldText(
+          value: x.aliases,
+          label: 'كلمات بديلة (افصل بفاصلة)',
+          onChanged: (v) {
+            x.aliases = v;
+            s.save();
+          },
+        ),
+        FieldText(
+          key: ValueKey('en-${x.id}'),
+          value: serviceEn(x),
+          label: 'بالإنجليزي (لرسالة المختص)',
+          ltr: true,
+          helper: x.en.isEmpty ? 'ترجمة تلقائية، صحّحها إن لزم' : null,
+          onChanged: (v) {
+            x.en = v.trim();
+            s.save();
+          },
+        ),
+        _deleteButton(context, 'الخدمة', () => s.removeService(x)),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
-    return _ListPage(
-      title: 'الخدمات',
-      addLabel: 'إضافة خدمة',
-      empty: 'لا توجد خدمات بعد. التطبيق يتعرّف أيضاً على كلمات مثل مساج وبدكير.',
-      onAdd: () => s.addService(),
-      items: [
-        for (final x in s.services)
-          Section(
-            key: ValueKey(x.id),
-            title: x.name.isEmpty ? 'خدمة جديدة' : x.name,
-            children: [
-              FieldText(
-                value: x.name,
-                label: 'الخدمة',
-                onChanged: (v) {
-                  x.name = v.trim();
-                  s.save();
-                },
-              ),
-              FieldText(
-                value: x.aliases,
-                label: 'كلمات بديلة (افصل بفاصلة)',
-                onChanged: (v) {
-                  x.aliases = v;
-                  s.save();
-                },
-              ),
-              FieldText(
-                key: ValueKey('en-${x.id}'),
-                value: serviceEn(x),
-                label: 'بالإنجليزي (لرسالة المختص)',
-                ltr: true,
-                helper: x.en.isEmpty ? 'ترجمة تلقائية، صحّحها إن لزم' : null,
-                onChanged: (v) {
-                  x.en = v.trim();
-                  s.save();
-                },
-              ),
-              _deleteButton(context, 'الخدمة', () => s.removeService(x)),
-            ],
+    final theme = Theme.of(context);
+    final list = s.services;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('الخدمات (${list.length})'),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: FilledButton.icon(
+              onPressed: () => setState(() => _open = s.addService().id),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('إضافة خدمة'),
+            ),
           ),
-      ],
+        ],
+      ),
+      body: list.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'لا توجد خدمات بعد. التطبيق يتعرّف أيضاً على كلمات مثل مساج وبدكير.',
+                textAlign: TextAlign.center,
+              ),
+            )
+          : ReorderableListView.builder(
+              padding: const EdgeInsets.only(bottom: 32),
+              buildDefaultDragHandles: false,
+              itemCount: list.length,
+              onReorderItem: (a, b) {
+                final x = list.removeAt(a);
+                list.insert(b, x);
+                // Dropped among another section's services: it joins that section.
+                final near = [if (b > 0) list[b - 1], if (b + 1 < list.length) list[b + 1]];
+                if (near.isNotEmpty && near.every((o) => o.category != x.category)) x.category = near.first.category;
+                s.save(now: true);
+                setState(() {});
+              },
+              itemBuilder: (_, i) {
+                final x = list[i];
+                final head = i == 0 || list[i - 1].category.trim() != x.category.trim();
+                final open = _open == x.id;
+                return Column(
+                  key: ValueKey(x.id),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (head)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                        child: Text(
+                          x.category.trim().isEmpty ? 'بدون قسم' : x.category.trim(),
+                          style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary),
+                        ),
+                      ),
+                    Card(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ListTile(
+                            leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_indicator)),
+                            title: Text(
+                              x.name.isEmpty ? 'خدمة جديدة' : x.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(serviceEn(x), textDirection: TextDirection.ltr, textAlign: TextAlign.right),
+                            trailing: Icon(open ? Icons.expand_less : Icons.expand_more),
+                            onTap: () => setState(() => _open = open ? null : x.id),
+                          ),
+                          if (open) _details(s, x),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
     );
   }
 }

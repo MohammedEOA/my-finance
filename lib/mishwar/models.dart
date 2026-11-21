@@ -175,18 +175,22 @@ class Service {
   /// Its English name for the specialists' messages (empty = translated automatically).
   String en;
 
-  Service({required this.id, this.name = '', this.aliases = '', this.en = ''});
+  /// Its section in the services list («مساج», «أظافر» …; empty = بدون قسم).
+  String category;
+
+  Service({required this.id, this.name = '', this.aliases = '', this.en = '', this.category = ''});
 
   List<String> get names =>
       [name, ...aliases.split(RegExp('[,،]'))].map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'aliases': aliases, 'en': en};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'aliases': aliases, 'en': en, 'category': category};
 
   factory Service.fromJson(Map<String, dynamic> j) => Service(
     id: j['id'] as String,
     name: (j['name'] ?? '') as String,
     aliases: (j['aliases'] ?? '') as String,
     en: (j['en'] ?? '') as String,
+    category: (j['category'] ?? '') as String,
   );
 }
 

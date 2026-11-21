@@ -25,6 +25,18 @@ class _TripReportScreenState extends State<TripReportScreen> {
   _Period _p = _Period.week;
   DateTimeRange? _custom;
 
+  /// Weeks or months back from this one (0 = now).
+  int _back = 0;
+
+  bool get _steps => _p == _Period.week || _p == _Period.month;
+
+  void _go(int by) {
+    if (!_steps) return;
+    final b = _back + by;
+    if (b > 0) return;
+    setState(() => _back = b);
+  }
+
   Future<void> _pick() async {
     final now = DateTime.now();
     final r = await showDateRangePicker(
@@ -52,8 +64,13 @@ class _TripReportScreenState extends State<TripReportScreen> {
   }
 
   (DateTime, DateTime) _range(DateTime now) => switch (_p) {
-    _Period.week => (TripMoney.weekOfMoment(now).add(const Duration(hours: 4)), now.add(const Duration(days: 1))),
-    _Period.month => (DateTime(now.year, now.month), DateTime(now.year, now.month + 1)),
+    _Period.week => (
+      TripMoney.weekOfMoment(now).add(Duration(days: 7 * _back, hours: 4)),
+      _back == 0
+          ? now.add(const Duration(days: 1))
+          : TripMoney.weekOfMoment(now).add(Duration(days: 7 * (_back + 1), hours: 4)),
+    ),
+    _Period.month => (DateTime(now.year, now.month + _back), DateTime(now.year, now.month + _back + 1)),
     _Period.custom => (_custom!.start, DateTime(_custom!.end.year, _custom!.end.month, _custom!.end.day + 1)),
     _Period.all => (DateTime(2000), now.add(const Duration(days: 1))),
   };
@@ -81,108 +98,143 @@ class _TripReportScreenState extends State<TripReportScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('تقرير المشاوير')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: SegmentedButton<_Period>(
-              showSelectedIcon: false,
-              segments: [
-                const ButtonSegment(value: _Period.week, label: Text('الأسبوع')),
-                const ButtonSegment(value: _Period.month, label: Text('الشهر')),
-                ButtonSegment(
-                  value: _Period.custom,
-                  icon: const Icon(Icons.date_range, size: 18),
-                  label: const Text('مخصص'),
-                ),
-                const ButtonSegment(value: _Period.all, label: Text('الكل')),
-              ],
-              selected: {_p},
-              onSelectionChanged: (v) {
-                if (v.first == _Period.custom) {
-                  _pick();
-                } else {
-                  setState(() => _p = v.first);
-                }
-              },
-            ),
-          ),
-          if (_p == _Period.custom && _custom != null)
-            Center(
-              child: TextButton.icon(
-                onPressed: _pick,
-                icon: const Icon(Icons.edit_calendar, size: 18),
-                label: Text('من ${formatShortDate(_custom!.start)} إلى ${formatShortDate(_custom!.end)}'),
+      // Swipe sideways to the week or month before or after (right = next, as in Arabic).
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: (e) {
+          final v = e.primaryVelocity ?? 0;
+          if (v.abs() >= 300) _go(v > 0 ? 1 : -1);
+        },
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 32),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: SegmentedButton<_Period>(
+                showSelectedIcon: false,
+                segments: [
+                  const ButtonSegment(value: _Period.week, label: Text('الأسبوع')),
+                  const ButtonSegment(value: _Period.month, label: Text('الشهر')),
+                  ButtonSegment(
+                    value: _Period.custom,
+                    icon: const Icon(Icons.date_range, size: 18),
+                    label: const Text('مخصص'),
+                  ),
+                  const ButtonSegment(value: _Period.all, label: Text('الكل')),
+                ],
+                selected: {_p},
+                onSelectionChanged: (v) {
+                  if (v.first == _Period.custom) {
+                    _pick();
+                  } else {
+                    setState(() {
+                      _p = v.first;
+                      _back = 0;
+                    });
+                  }
+                },
               ),
             ),
-          Section(
-            title: 'مطابقة العمل الحر',
-            trailing: Pill(
-              bad.isEmpty ? 'مطابق' : '${bad.length} غير مطابق',
-              bad.isEmpty ? const Color(0xFF0B7A5F) : theme.colorScheme.error,
-            ),
-            children: [
-              if (bad.isEmpty)
-                Text(
-                  list.isEmpty
-                      ? 'لا مشاوير في هذه الفترة.'
-                      : 'كل المشاوير (${list.length}) مسجّلة في العمل الحر بنفس مبالغها.',
-                )
-              else
-                for (final (t, why) in bad)
-                  Text('مشوار ${t.no}: $why', style: TextStyle(color: theme.colorScheme.error)),
-              _row('جلسات المشاوير (للعمل الحر)', formatMoney(sum((t) => t.remaining))),
-              _row('مستحق للعمل الحر الآن', formatMoney(app.freelanceOwed)),
-            ],
-          ),
-          Section(
-            title: 'المال والجلسات',
-            children: [
-              _row('عدد المشاوير', '${list.length}'),
-              _row('عدد الجلسات', '${list.fold(0, (a, t) => a + t.dests.length)}'),
-              _row('الكاش المستلم', formatMoney(sum((t) => t.collected))),
-              _row('دخلك (مندوب + الإضافي)', formatMoney(sum((t) => t.fees + t.rates.bonus)), bold: true),
-              _row('للمختصين', formatMoney(sum((t) => t.allSpecs))),
-            ],
-          ),
-          Section(
-            title: 'الكيلومترات',
-            children: [
-              _row('للوصول للمختصين', kmText(km((t) => t.kmSpecs))),
-              _row('من المختصين للعملاء', kmText(km((t) => t.kmCustomers))),
-              _row('إرجاع المختصين', kmText(km((t) => t.kmReturn))),
-              const Divider(height: 1),
-              _row('المجموع', kmText(km((t) => t.km)), bold: true),
-              if (unmeasured > 0)
-                Text(
-                  '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت).',
-                  style: theme.textTheme.bodySmall,
+            if (_steps)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: _p == _Period.week ? 'الأسبوع السابق' : 'الشهر السابق',
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: () => _go(-1),
+                  ),
+                  Text(
+                    _p == _Period.month
+                        ? formatMonth(from)
+                        : (_back == 0
+                              ? 'هذا الأسبوع'
+                              : 'أسبوع ${formatShortDate(from)} – ${formatShortDate(to.subtract(const Duration(days: 1)))}'),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  IconButton(
+                    tooltip: _p == _Period.week ? 'الأسبوع التالي' : 'الشهر التالي',
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: _back == 0 ? null : () => _go(1),
+                  ),
+                ],
+              ),
+            if (_p == _Period.custom && _custom != null)
+              Center(
+                child: TextButton.icon(
+                  onPressed: _pick,
+                  icon: const Icon(Icons.edit_calendar, size: 18),
+                  label: Text('من ${formatShortDate(_custom!.start)} إلى ${formatShortDate(_custom!.end)}'),
                 ),
-            ],
-          ),
-          Section(
-            title: 'وقت الجلسات',
-            children: [
-              if (ended.isEmpty)
-                const Text('لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.')
-              else ...[
-                _row('في وقتها (±5 دقائق)', '$onTime'),
-                _row('أطول من المحدد', '$longer'),
-                _row('أقصر من المحدد', '$shorter'),
+              ),
+            Section(
+              title: 'مطابقة العمل الحر',
+              trailing: Pill(
+                bad.isEmpty ? 'مطابق' : '${bad.length} غير مطابق',
+                bad.isEmpty ? const Color(0xFF0B7A5F) : theme.colorScheme.error,
+              ),
+              children: [
+                if (bad.isEmpty)
+                  Text(
+                    list.isEmpty
+                        ? 'لا مشاوير في هذه الفترة.'
+                        : 'كل المشاوير (${list.length}) مسجّلة في العمل الحر بنفس مبالغها.',
+                  )
+                else
+                  for (final (t, why) in bad)
+                    Text('مشوار ${t.no}: $why', style: TextStyle(color: theme.colorScheme.error)),
+                _row('جلسات المشاوير (للعمل الحر)', formatMoney(sum((t) => t.remaining))),
+                _row('مستحق للعمل الحر الآن', formatMoney(app.freelanceOwed)),
+              ],
+            ),
+            Section(
+              title: 'المال والجلسات',
+              children: [
+                _row('عدد المشاوير', '${list.length}'),
+                _row('عدد الجلسات', '${list.fold(0, (a, t) => a + t.dests.length)}'),
+                _row('الكاش المستلم', formatMoney(sum((t) => t.collected))),
+                _row('دخلك (مندوب + الإضافي)', formatMoney(sum((t) => t.fees + t.rates.bonus)), bold: true),
+                _row('للمختصين', formatMoney(sum((t) => t.allSpecs))),
+              ],
+            ),
+            Section(
+              title: 'الكيلومترات',
+              children: [
+                _row('للوصول للمختصين', kmText(km((t) => t.kmSpecs))),
+                _row('من المختصين للعملاء', kmText(km((t) => t.kmCustomers))),
+                _row('إرجاع المختصين', kmText(km((t) => t.kmReturn))),
                 const Divider(height: 1),
-                for (final t in ended)
-                  _row(
-                    'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
-                    '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
-                    color: diff(t).abs() <= 5
-                        ? null
-                        : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                _row('المجموع', kmText(km((t) => t.km)), bold: true),
+                if (unmeasured > 0)
+                  Text(
+                    '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت).',
+                    style: theme.textTheme.bodySmall,
                   ),
               ],
-            ],
-          ),
-        ],
+            ),
+            Section(
+              title: 'وقت الجلسات',
+              children: [
+                if (ended.isEmpty)
+                  const Text('لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.')
+                else ...[
+                  _row('في وقتها (±5 دقائق)', '$onTime'),
+                  _row('أطول من المحدد', '$longer'),
+                  _row('أقصر من المحدد', '$shorter'),
+                  const Divider(height: 1),
+                  for (final t in ended)
+                    _row(
+                      'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
+                      '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
+                      color: diff(t).abs() <= 5
+                          ? null
+                          : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                    ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
