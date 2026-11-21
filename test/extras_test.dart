@@ -442,6 +442,12 @@ void main() {
     await s.saveTxn(Txn(id: 'e2', kind: TxnKind.expense, amount: 90000, accountId: acc, categoryId: cat, date: due));
     expect(s.billLeft(s.recurring.single), 0);
     expect(s.billsDue(), isEmpty);
+    expect(s.billExtra(s.recurring.single), 20000, reason: '300 + 900 against 1000');
+    // 100 to next time, 50 left; the rest stays to decide.
+    await s.settleBillExtra(s.recurring.single, next: 10000, ignore: 5000);
+    expect(s.billExtra(s.recurring.single), 5000);
+    final r2 = s.recurring.single;
+    expect(s.coveredByCategory(r2.copyWith(nextDate: r2.after(r2.nextDate))), 10000, reason: 'carried to next time');
     await s.deleteTxn('e2');
     expect(s.billLeft(s.recurring.single), 70000);
   });

@@ -517,8 +517,18 @@ class BillTile extends StatelessWidget {
                       : ''}',
                   style: late ? const TextStyle(color: expenseColor) : null,
                 ),
-                if (r.amount - s.billLeft(r) > 0)
+                if (r.amount - s.billLeft(r) > 0 && s.billLeft(r) > 0)
                   Text('دُفع ${formatMoney(r.amount - s.billLeft(r))} · الباقي ${formatMoney(s.billLeft(r))}'),
+                if (s.billLeft(r) == 0 && r.arrears == 0)
+                  const Text(
+                    'اكتمل المبلغ ✓',
+                    style: TextStyle(color: incomeColor, fontWeight: FontWeight.w600),
+                  ),
+                if (s.billExtra(r) > 0)
+                  Text(
+                    'زيادة على المبلغ: ${formatMoney(s.billExtra(r))}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 if (r.arrears > 0)
                   Text(
                     'متأخرات سابقة: ${formatMoney(r.arrears)}',
@@ -526,9 +536,29 @@ class BillTile extends StatelessWidget {
                   ),
               ],
             ),
-            trailing: AmountText(s.billLeft(r), kind: r.kind),
+            trailing: s.billLeft(r) == 0
+                ? const Icon(Icons.check_circle, color: incomeColor)
+                : AmountText(s.billLeft(r), kind: r.kind),
             onTap: onEdit,
           ),
+          if (s.billExtra(r) > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  builder: (_) => ChangeNotifierProvider.value(
+                    value: context.read<AppState>(),
+                    child: _ExtraSheet(bill: r),
+                  ),
+                ),
+                icon: const Icon(Icons.call_split, size: 18),
+                label: Text('ماذا أفعل بالزيادة (${formatMoney(s.billExtra(r))})؟'),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: Row(
@@ -687,3 +717,93 @@ class BillTile extends StatelessWidget {
 }
 
 enum _PayMode { full, partial, arrears }
+
+/// A bill paid through its category got more than it needed: the extra goes
+/// to its next time, to a debt, or is left, or is split between them.
+class _ExtraSheet extends StatefulWidget {
+  final Recurring bill;
+  const _ExtraSheet({required this.bill});
+
+  @override
+  State<_ExtraSheet> createState() => _ExtraSheetState();
+}
+
+class _ExtraSheetState extends State<_ExtraSheet> {
+  int _next = 0, _debt = 0;
+  String? _debtId;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final r = widget.bill;
+    final extra = s.billExtra(r);
+    final ignore = (extra - _next - _debt).clamp(0, extra);
+    final over = _next + _debt > extra;
+    final debts = s.debts.where((d) => s.remainingOf(d) > 0).toList();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Text('الزيادة على ${billName(s, r)}: ${formatMoney(extra)}', style: Theme.of(context).textTheme.titleMedium),
+          const Text('قسّمها كما تريد، وما يتبقى يُترك (لا يُحسب لشيء).'),
+          MoneyInput(label: 'تُحسب من المرة القادمة', onChanged: (v) => setState(() => _next = v)),
+          if (debts.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              initialValue: _debtId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'سداد لدين', isDense: true),
+              items: [
+                for (final d in debts)
+                  DropdownMenuItem(
+                    value: d.id,
+                    child: Text(
+                      '${d.person} · الباقي ${formatMoney(s.remainingOf(d))}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _debtId = v),
+            ),
+            if (_debtId != null) MoneyInput(label: 'المبلغ للدين', onChanged: (v) => setState(() => _debt = v)),
+          ],
+          Text(
+            over ? 'المجموع أكبر من الزيادة' : 'يُترك: ${formatMoney(ignore)}',
+            style: TextStyle(color: over ? Theme.of(context).colorScheme.error : null),
+          ),
+          FilledButton(
+            onPressed: over
+                ? null
+                : () async {
+                    await s.settleBillExtra(
+                      r,
+                      next: _next,
+                      toDebt: _debtId == null ? 0 : _debt,
+                      debtId: _debtId,
+                      ignore: ignore,
+                    );
+                    if (context.mounted) Navigator.pop(context);
+                  },
+            child: const Text('تم'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// An amount typed in riyals, handed out in halalas (0 when empty).
+class MoneyInput extends StatelessWidget {
+  final String label;
+  final ValueChanged<int> onChanged;
+  const MoneyInput({super.key, required this.label, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(labelText: label, suffixText: 'ر.س', isDense: true),
+    onChanged: (v) => onChanged(parseMoney(v) ?? 0),
+  );
+}

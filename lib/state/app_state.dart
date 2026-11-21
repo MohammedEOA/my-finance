@@ -439,6 +439,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allInstallments = await _db.installments();
     _allBudgets = await _db.budgets();
     _allRecurring = await _db.recurring();
+    await _loadBillCarry();
     _allGoals = await _db.goals();
     _allShop = await _db.shopItems();
     _allBrands = await _db.shopBrands();
@@ -810,8 +811,98 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// the current occurrence's date until the next one. Only for bills marked
   /// [Recurring.fromCategory]. When several such bills share a category, the
   /// one due first takes the expenses until it is covered, then the next.
-  int coveredByCategory(Recurring r, [List<Txn>? source, List<Recurring>? bills]) {
-    if (!r.fromCategory || r.kind != TxnKind.expense || r.categoryId == null) return 0;
+  int coveredByCategory(Recurring r, [List<Txn>? source, List<Recurring>? bills]) => _billAlloc(r, source, bills).$1;
+
+  /// Spent in [r]'s category this time beyond what it needed, not yet dealt
+  /// with (carried to the next time, paid to a debt, or left).
+  int billExtra(Recurring r) {
+    final extra = _billAlloc(r).$2;
+    final done = _billCarry['${r.id}@${dayString(r.nextDate)}#done'] ?? 0;
+    return (extra - done).clamp(0, extra);
+  }
+
+  /// Decisions on bills' extra spending: «id@date» → carried into that time,
+  /// «id@date#done» → how much of that time's extra was dealt with.
+  Map<String, int> _billCarry = {};
+
+  Future<void> _loadBillCarry() async {
+    try {
+      final raw = await _db.getMeta('bill_carry');
+      _billCarry = raw == null
+          ? {}
+          : {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': (e.value as num).toInt()};
+    } catch (_) {
+      _billCarry = {};
+    }
+  }
+
+  /// What to do with [r]'s extra this time: [next] counts toward its next
+  /// time; [debt] goes to [debtId] as a payment (taken off the latest expenses
+  /// in its category, so the money is not counted twice); the rest is left.
+  Future<void> settleBillExtra(Recurring r, {int next = 0, int toDebt = 0, String? debtId, int ignore = 0}) async {
+    final key = '${r.id}@${dayString(r.nextDate)}';
+    if (next > 0) {
+      final k = '${r.id}@${dayString(r.after(r.nextDate))}';
+      _billCarry[k] = (_billCarry[k] ?? 0) + next;
+    }
+    _billCarry['$key#done'] = (_billCarry['$key#done'] ?? 0) + next + toDebt + ignore;
+    await _db.setMeta('bill_carry', jsonEncode(_billCarry));
+    final d = debtId == null ? null : debt(debtId);
+    if (toDebt > 0 && d != null) {
+      final from = DateTime(r.nextDate.year, r.nextDate.month, r.nextDate.day);
+      final to = r.after(from);
+      final list = [
+        for (final t in _allTxns)
+          if (t.kind == TxnKind.expense &&
+              t.categoryId == r.categoryId &&
+              !t.date.isBefore(from) &&
+              t.date.isBefore(to) &&
+              !t.id.startsWith('r-${r.id}-'))
+            t,
+      ]..sort((a, b) => b.date.compareTo(a.date));
+      var left = toDebt;
+      String? account;
+      for (final t in list) {
+        if (left <= 0) break;
+        account ??= t.accountId;
+        if (t.accountId != account) continue;
+        final take = t.amount <= left ? t.amount : left;
+        left -= take;
+        if (take == t.amount) {
+          await deleteTxn(t.id);
+        } else {
+          await saveTxn(
+            Txn(
+              spaceId: t.spaceId,
+              id: t.id,
+              kind: t.kind,
+              amount: t.amount - take,
+              accountId: t.accountId,
+              categoryId: t.categoryId,
+              date: t.date,
+              note: t.note,
+              receipt: t.receipt,
+              createdAt: t.createdAt,
+            ),
+          );
+        }
+      }
+      final paid = toDebt - left;
+      if (paid > 0 && account != null) {
+        await addPayment(
+          d,
+          paid,
+          account,
+          DateTime.now(),
+          'زيادة ${r.note.isNotEmpty ? r.note : category(r.categoryId)?.name ?? ''}',
+        );
+      }
+    }
+    notifyListeners();
+  }
+
+  (int, int) _billAlloc(Recurring r, [List<Txn>? source, List<Recurring>? bills]) {
+    if (!r.fromCategory || r.kind != TxnKind.expense || r.categoryId == null) return (0, 0);
     bool same(Recurring b) =>
         b.fromCategory &&
         b.confirm &&
@@ -840,7 +931,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
     for (final b in siblings) {
       final from = DateTime(b.nextDate.year, b.nextDate.month, b.nextDate.day);
       final to = b.after(from);
-      var need = b.remaining, took = 0;
+      // Carried from last time's extra spending.
+      final carried = (_billCarry['${b.id}@${dayString(b.nextDate)}'] ?? 0).clamp(0, b.remaining);
+      var need = b.remaining - carried, took = carried;
       for (final t in pool) {
         if (need <= 0) break;
         if (t.date.isBefore(from) || !t.date.isBefore(to)) continue;
@@ -849,9 +942,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
         need -= take;
         took += take;
       }
-      if (b.id == r.id) return took;
+      if (b.id == r.id) {
+        // What its category spent here beyond the need (after the bills due before it).
+        var extra = 0;
+        for (final t in pool) {
+          if (!t.date.isBefore(from) && t.date.isBefore(to)) extra += left[t.id]!;
+        }
+        return (took, extra);
+      }
     }
-    return 0;
+    return (0, 0);
   }
 
   /// Still owed for the current occurrence after partial payments and, for
