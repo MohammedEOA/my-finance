@@ -52,6 +52,12 @@ class MishwarStore extends ChangeNotifier {
   /// Nationalities in the order the specialists list shows them (first = top).
   List<String> natOrder = ['اندونيسي', 'فلبيني'];
 
+  /// The specialists' usual order: which column counts first ('pay', 'gender',
+  /// 'nat', 'name'), and which side of pay and gender comes first.
+  List<String> sortKeys = ['pay', 'gender', 'nat', 'name'];
+  bool freeFirst = true;
+  bool menFirst = true;
+
   /// Schedules the «تحرّك الآن» notices (set by the app; replaced on every save).
   static void Function(List<({DateTime when, String title, String body})>)? onAlerts;
 
@@ -105,6 +111,12 @@ class MishwarStore extends ChangeNotifier {
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
     if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
+    if (j['sort_keys'] is List) {
+      final k = [for (final x in j['sort_keys'] as List) '$x'];
+      if (k.toSet().containsAll(const ['pay', 'gender', 'nat', 'name'])) sortKeys = k;
+    }
+    freeFirst = j['free_first'] != false;
+    menFirst = j['men_first'] != false;
     renumber();
     // Pickups worked out already (and maybe moved by hand) stay as they are.
     _pickupSig.clear();
@@ -131,6 +143,9 @@ class MishwarStore extends ChangeNotifier {
     'seeded': seeded,
     'alert_lead': alertLead,
     'nat_order': natOrder,
+    'sort_keys': sortKeys,
+    'free_first': freeFirst,
+    'men_first': menFirst,
   };
 
   /// Restores what a backup file holds (it replaces what is here).
@@ -924,8 +939,11 @@ class MishwarStore extends ChangeNotifier {
     return out;
   }
 
-  void setNatOrder(List<String> order) {
+  void setNatOrder(List<String> order, {List<String>? keys, bool? free, bool? men}) {
     natOrder = [...order];
+    if (keys != null) sortKeys = [...keys];
+    if (free != null) freeFirst = free;
+    if (men != null) menFirst = men;
     save(now: true);
   }
 
@@ -938,11 +956,18 @@ class MishwarStore extends ChangeNotifier {
       return i < 0 ? nats.length : i;
     }
 
+    int by(String k, Specialist a, Specialist b) => switch (k) {
+      'pay' => ((a.later ? 1 : 0) - (b.later ? 1 : 0)) * (freeFirst ? 1 : -1),
+      'gender' => ((a.male ? 0 : 1) - (b.male ? 0 : 1)) * (menFirst ? 1 : -1),
+      'nat' => nat(a) - nat(b),
+      _ => a.name.compareTo(b.name),
+    };
     return [...specialists]..sort((a, b) {
-      for (final c in [(a.later ? 1 : 0) - (b.later ? 1 : 0), (a.male ? 0 : 1) - (b.male ? 0 : 1), nat(a) - nat(b)]) {
+      for (final k in sortKeys) {
+        final c = by(k, a, b);
         if (c != 0) return c;
       }
-      return a.name.compareTo(b.name);
+      return 0;
     });
   }
 

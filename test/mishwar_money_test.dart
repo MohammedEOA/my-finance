@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/mishwar/finance.dart';
+import 'package:my_finance/mishwar/messages.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/store.dart';
@@ -53,17 +54,13 @@ void main() {
     expect(r.firstPart, 17000);
     expect(r.secondPart, 30000);
     expect(r.total, 50000);
-    expect(r.secondName, contains('سارة'));
-    expect(r.secondName, contains('نورة'));
+    expect(r.secondName, 'مختصين', reason: 'the specialists are one account in the records');
     expect(s.freelanceWeekly, 'العمل الحر');
     expect(s.freelanceOwed, 17000);
     // Cash: 500 in, 300 out to the specialists.
     expect(balance() - before, 20000);
-    // Each specialist's debt is opened and settled.
-    for (final n in ['سارة', 'نورة']) {
-      final d = s.personDebt(n)!;
-      expect(s.remainingOf(d), 0);
-    }
+    // Their debt is opened and settled.
+    expect(s.remainingOf(s.personDebt('مختصين')!), 0);
     expect(s.personDebt('أحمد'), isNull, reason: 'on the account: inside what is owed weekly');
 
     // Undo (reopen): everything goes.
@@ -145,5 +142,60 @@ void main() {
     final a2 = ParsedOrder.fromJson(b2.toJson())..services = 'جلسة لومي';
     expect(m.learn(b2, a2), ['خدمة «جلسة لومي»']);
     expect(m.parse('0551234567\nجلسة لومي\n200 ريال', '').services, 'جلسة لومي');
+  });
+
+  test('round of 21 Nov: lengths, per person, unassigned specialist, numbering', () async {
+    // The length is not repeated in the service's name; the customer reads «1.5 ساعة».
+    expect(withoutHours('مساج تايلندي لمدة ساعة ونصف'), 'مساج تايلندي');
+    expect(withoutHours('مساج ساعتين'), 'مساج');
+    expect(withoutHours('حمام مغربي'), 'حمام مغربي');
+    final p = parseOrder('0551234567\nمساج تايلندي لمدة ساعة ونصف\n300 ريال', '');
+    expect(p.services, 'مساج تايلندي');
+    expect(p.hours, 1.5);
+    expect(
+      customerMessage('{الخدمة}', Dest(id: 'x', services: p.services, hours: p.hours), ''),
+      'مساج تايلندي (1.5 ساعة)',
+    );
+    // «بعد ساعة»: a clock time, and not a length.
+    final q = parseOrder('مساج\nبعد ساعة\n300 ريال', '', now: DateTime(2026, 11, 21, 20, 12));
+    expect(q.time, '9:15 مساءً');
+    expect(q.hours, 0);
+
+    // A service counted per person: «1 person», and no hours in the price.
+    m.services = [
+      Service(id: 's1', name: 'مساج'),
+      Service(id: 's2', name: 'حمام مغربي', en: 'Moroccan bath', perPerson: true),
+    ];
+    final sara = Specialist(id: 'a', name: 'سارة', prices: {'s1': 10000, 's2': 8000});
+    final noura = Specialist(id: 'b', name: 'نورة', prices: {'s1': 10000, 's2': 8000});
+    final ahmad = Specialist(id: 'c', name: 'أحمد', male: true, prices: {'s1': 10000});
+    m.specialists = [sara, noura, ahmad];
+    final d = Dest(
+      id: 'd',
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 2, sids: ['a']),
+        Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 1, sids: ['b']),
+      ],
+    )..syncJobs();
+    final t = Trip(id: 't', no: 1, createdAt: DateTime.now(), dests: [d]);
+    m.trips.add(t);
+    m.addSpecToTrip(t, 'a', save: false);
+    m.addSpecToTrip(t, 'b', save: false);
+    m.addSpecToTrip(t, 'c', save: false);
+    expect(t.specs.map((x) => x.amount), [20000, 8000, 0], reason: 'Ahmad gives none of the services');
+    expect(m.specialistMsg(t, t.specs[1]), 'Moroccan bath (1 person)');
+    expect(customerMessage('{الخدمة}', d, '', services: m.services), 'مساج (2 ساعة) + حمام مغربي');
+
+    // Numbered in the week; a deleted trip moves the later ones up.
+    final now = DateTime.now();
+    final a = Trip(id: 'a', no: 0, createdAt: now.subtract(const Duration(minutes: 30)));
+    final b = Trip(id: 'b', no: 0, createdAt: now.subtract(const Duration(minutes: 20)));
+    m.trips
+      ..clear()
+      ..addAll([b, a]);
+    m.renumber();
+    expect((a.no, b.no), (1, 2));
+    await m.deleteTrip(a);
+    expect(b.no, 1);
   });
 }

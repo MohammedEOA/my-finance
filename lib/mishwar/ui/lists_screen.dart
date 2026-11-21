@@ -188,6 +188,9 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
 
   Future<void> _natOrder(MishwarStore s) async {
     final list = s.natList;
+    final keys = [...s.sortKeys];
+    var free = s.freeFirst, men = s.menFirst;
+    const names = {'pay': 'الدفع', 'gender': 'الجنس', 'nat': 'الجنسية', 'name': 'الاسم'};
     final add = TextEditingController();
     await showModalBottomSheet<void>(
       context: context,
@@ -200,11 +203,38 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('ترتيب الجنسيات', style: Theme.of(c).textTheme.titleMedium),
-              Text(
-                'اسحب الجنسية لأعلى أو لأسفل. الجدول يرتّب: الحر قبل الراتب، والمختصين قبل المختصات، ثم بهذا الترتيب.',
-                style: Theme.of(c).textTheme.bodySmall,
+              Text('ترتيب المختصين', style: Theme.of(c).textTheme.titleMedium),
+              Text('اسحب الأعمدة: الأعلى يُرتَّب به أولاً، ثم الذي بعده.', style: Theme.of(c).textTheme.bodySmall),
+              ReorderableListView(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                onReorderItem: (a, b) => set(() => keys.insert(b, keys.removeAt(a))),
+                children: [
+                  for (var i = 0; i < keys.length; i++)
+                    ListTile(
+                      key: ValueKey('k-${keys[i]}'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                      title: Text('${i + 1}. ${names[keys[i]]}'),
+                      trailing: switch (keys[i]) {
+                        'pay' => TextButton(
+                          onPressed: () => set(() => free = !free),
+                          child: Text(free ? 'الحر أولاً' : 'الراتب أولاً'),
+                        ),
+                        'gender' => TextButton(
+                          onPressed: () => set(() => men = !men),
+                          child: Text(men ? 'المختصون أولاً' : 'المختصات أولاً'),
+                        ),
+                        'nat' => const Text('بالترتيب أدناه'),
+                        _ => const Text('أبجدياً'),
+                      },
+                    ),
+                ],
               ),
+              const Divider(),
+              Text('ترتيب الجنسيات', style: Theme.of(c).textTheme.titleSmall),
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.45),
                 child: ReorderableListView(
@@ -248,7 +278,7 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: () {
-                  s.setNatOrder(list);
+                  s.setNatOrder(list, keys: keys, free: free, men: men);
                   Navigator.pop(c);
                 },
                 child: const Text('حفظ الترتيب'),
@@ -361,7 +391,7 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
                   child: OutlinedButton.icon(
                     onPressed: () => _natOrder(s),
                     icon: const Icon(Icons.swap_vert, size: 18),
-                    label: const Text('ترتيب الجنسيات'),
+                    label: const Text('ترتيب المختصين'),
                   ),
                 ),
               ],

@@ -34,10 +34,8 @@ extension TripMoney on AppState {
       // «مندوب» and the fixed extra are mine; the extra is kept from the session.
       mine: t.fees + t.rates.bonus,
       owed: t.owed,
-      seconds: [
-        for (final s in t.specs)
-          if (s.paidNow) (s.name, s.amount),
-      ],
+      // The specialists paid now are one party in the records: «مختصين».
+      seconds: [if (t.paidNow > 0) ('مختصين', t.paidNow)],
       weeklyName: tripWeeklyName,
       accountId: accountId,
       incomeCategoryId: cat ?? '',

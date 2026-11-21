@@ -6,8 +6,9 @@ import 'package:flutter/services.dart';
 /// * the keyboard is closed before the app goes to the background, and while
 ///   no text field is focused the screen never shrinks for a keyboard (this is
 ///   what left the bottom half empty after switching apps);
-/// * the first tap on a text field puts the cursor after the last character
-///   (so the delete key works); later taps in the same field put it where tapped.
+/// * the first tap on a one-line field puts the cursor after the last character
+///   (so the delete key works); later taps, and any tap in a field of several
+///   lines, put it where tapped.
 class InputFixes extends StatefulWidget {
   final Widget child;
   const InputFixes({super.key, required this.child});
@@ -72,6 +73,8 @@ class _InputFixesState extends State<InputFixes> with WidgetsBindingObserver {
         if (ed == null || !ed.mounted) return;
         // Already being edited: the tap moves the cursor where the finger was.
         if (identical(ed, _focusedAtDown)) return;
+        // A text of several lines (an order message): the cursor stays where tapped.
+        if (ed.widget.maxLines != 1) return;
         final c = ed.widget.controller;
         if (!c.selection.isCollapsed) return; // keep a selection made on purpose
         if (c.selection.baseOffset != c.text.length) {

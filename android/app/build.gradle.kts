@@ -28,6 +28,19 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // His phone (Galaxy S23 Ultra) is 64-bit ARM: the libraries for other
+        // processors (the model's are large) are left out of the APK.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // The native libraries are stored compressed in the APK (a much smaller
+    // download); the phone unpacks them once at install.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     // A fixed release key (from the CI secrets) lets every new APK install as
