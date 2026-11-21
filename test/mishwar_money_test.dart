@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
@@ -308,5 +309,13 @@ void main() {
     expect(m.route(t).$1, isNot(contains('24.700000,46.700000')));
     expect(m.pickupSig(t), isNot(before), reason: 'the pickups are worked out again');
     expect(TripSpec.fromJson(sara.toJson()).withMe, isTrue);
+  });
+
+  test('the specialists paid from cash while the session money went to the bank', () async {
+    await s.saveAccount(Account(id: 'bk', name: 'البنك', type: AccountType.bank, openingBalance: 0, color: 0));
+    final before = balance();
+    await s.recordTrip(trip(), 'bk', payAccountId: cash);
+    expect(s.balanceOf('bk'), 50000, reason: 'the 500 came to the bank');
+    expect(balance() - before, -30000, reason: 'the two paid now, from cash');
   });
 }

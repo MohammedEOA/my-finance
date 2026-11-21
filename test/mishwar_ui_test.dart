@@ -162,7 +162,20 @@ void main() {
       isNull,
     );
     await shot(tester, 'trip-arrive');
-    await tester.tap(find.text(s.accounts.first.name).last);
+    await tester.tap(find.text(s.accounts.first.name).first);
+    await tester.pump();
+    expect(find.textContaining('ومن أي حساب دفعت للمختصين'), findsOneWidget, reason: 'often cash, not the same');
+    expect(
+      tester.widget<FilledButton>(find.ancestor(of: record, matching: find.byType(FilledButton))).onPressed,
+      isNull,
+      reason: 'both picked by hand',
+    );
+    final second = find.text(s.accounts.first.name).last;
+    await tester.ensureVisible(second);
+    await tester.pump();
+    await tester.tap(second);
+    await tester.pump();
+    await tester.ensureVisible(record);
     await tester.pump();
     await tester.tap(record);
     for (var k = 0; k < 20 && !t.done; k++) {

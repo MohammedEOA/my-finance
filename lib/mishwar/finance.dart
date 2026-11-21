@@ -27,7 +27,8 @@ extension TripMoney on AppState {
   }
 
   /// Records [t] and returns the receipt key.
-  Future<String> recordTrip(Trip t, String accountId, {DateTime? at}) async {
+  /// [payAccountId]: where the specialists paid now were paid from (the same account when null).
+  Future<String> recordTrip(Trip t, String accountId, {DateTime? at, String? payAccountId}) async {
     await toPersonalSpace();
     final cat = freelanceIncomeCategory ?? categoriesOf(TxnKind.income).firstOrNull?.id;
     return saveTripReceipt(
@@ -38,6 +39,7 @@ extension TripMoney on AppState {
       seconds: [if (t.paidNow > 0) ('مختصين', t.paidNow)],
       weeklyName: tripWeeklyName,
       accountId: accountId,
+      payAccountId: payAccountId,
       incomeCategoryId: cat ?? '',
       date: freelanceWorkDay(at ?? DateTime.now()),
       note: '$tripNotePrefix${t.no}',

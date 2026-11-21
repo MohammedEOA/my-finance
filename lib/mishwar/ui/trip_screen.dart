@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../data/models.dart' show Account;
+import '../../data/models.dart' show Account, AccountType;
 import '../../state/app_state.dart';
 import '../../ui/freelance_screen.dart' show forName;
 import '../../state/freelance.dart';
@@ -1598,14 +1598,15 @@ Future<bool> arrive(BuildContext context, Trip t) async {
     for (final x in t.specs)
       if (x.paidNow && x.amount > 0) x,
   ];
-  final accountId = await showModalBottomSheet<String>(
+  final picked = await showModalBottomSheet<(String, String?)>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (c) => _ArriveSheet(trip: t, accounts: app.accounts, weekly: app.tripWeeklyName, paidNow: paidNow),
   );
-  if (accountId == null) return false;
-  final key = await app.recordTrip(t, accountId);
+  if (picked == null) return false;
+  final (accountId, payAccountId) = picked;
+  final key = await app.recordTrip(t, accountId, payAccountId: payAccountId);
   await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId);
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
@@ -1628,6 +1629,28 @@ class _ArriveSheet extends StatefulWidget {
 
 class _ArriveSheetState extends State<_ArriveSheet> {
   String? _account;
+
+  /// Where the specialists paid now were paid from: often cash, not the account the money came to.
+  String? _pay;
+
+  /// Both are asked: the money came in and specialists were paid on the spot.
+  bool get _two => widget.trip.collected > 0 && widget.paidNow.isNotEmpty;
+
+  /// Cash first: the specialists are mostly paid in cash.
+  List<Account> get _payAccounts => [
+    ...widget.accounts.where((a) => a.type == AccountType.cash),
+    ...widget.accounts.where((a) => a.type != AccountType.cash),
+  ];
+
+  Widget _radios(String? value, List<Account> list, ValueChanged<String?> pick) => RadioGroup<String>(
+    groupValue: value,
+    onChanged: pick,
+    child: Column(
+      children: [
+        for (final a in list) RadioListTile<String>(value: a.id, title: Text(a.name), contentPadding: EdgeInsets.zero),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1671,20 +1694,18 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                 t.collected > 0 ? 'أين الكاش الذي استلمته؟' : 'من أي حساب دفعت للمختصين؟',
                 style: theme.textTheme.titleSmall,
               ),
-              RadioGroup<String>(
-                groupValue: _account,
-                onChanged: (v) => setState(() => _account = v),
-                child: Column(
-                  children: [
-                    for (final a in widget.accounts)
-                      RadioListTile<String>(value: a.id, title: Text(a.name), contentPadding: EdgeInsets.zero),
-                  ],
-                ),
-              ),
+              _radios(_account, widget.accounts, (v) => setState(() => _account = v)),
+              if (_two) ...[
+                const Divider(height: 24),
+                Text('ومن أي حساب دفعت للمختصين (${formatMoney(t.paidNow)})؟', style: theme.textTheme.titleSmall),
+                _radios(_pay, _payAccounts, (v) => setState(() => _pay = v)),
+              ],
               const SizedBox(height: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: _account == null ? null : () => Navigator.pop(context, _account),
+                onPressed: _account == null || (_two && _pay == null)
+                    ? null
+                    : () => Navigator.pop(context, (_account!, _two ? _pay : null)),
                 icon: const Icon(Icons.check_circle_outline),
                 label: const Text('سجّل وجهّز رسالة المجموعة'),
               ),

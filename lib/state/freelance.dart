@@ -650,6 +650,7 @@ extension Freelance on AppState {
     required String incomeCategoryId,
     required DateTime date,
     required String note,
+    String? payAccountId,
   }) async {
     final key = newId();
     final day = DateTime(date.year, date.month, date.day);
@@ -696,7 +697,8 @@ extension Freelance on AppState {
       if (n.trim().isNotEmpty && a > 0) byName[n.trim()] = (byName[n.trim()] ?? 0) + a;
     }
     for (final e in byName.entries) {
-      await passThrough(e.key, e.value, accountId, accountId, day, 'fl2-$key', from);
+      // Paid out from where I paid them (often cash), not always the account the money came to.
+      await passThrough(e.key, e.value, accountId, payAccountId ?? accountId, day, 'fl2-$key', from);
     }
     return key;
   }
