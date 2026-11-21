@@ -450,6 +450,14 @@ void main() {
     expect(s.coveredByCategory(r2.copyWith(nextDate: r2.after(r2.nextDate))), 10000, reason: 'carried to next time');
     await s.deleteTxn('e2');
     expect(s.billLeft(s.recurring.single), 70000);
+
+    // Complete again and «تم السداد» with nothing more to pay: on to next time, no new expense.
+    await s.saveTxn(Txn(id: 'e2', kind: TxnKind.expense, amount: 90000, accountId: acc, categoryId: cat, date: due));
+    final count = s.txns.length;
+    await s.markBillPaid(s.recurring.single, amount: 0);
+    expect(s.txns, hasLength(count));
+    expect(s.recurring.single.nextDate, r.after(due));
+    expect(s.billLeft(s.recurring.single), 90000, reason: '100 of the extra was kept for this time');
   });
 
   test('bank transfer fees follow the bank fee table', () async {

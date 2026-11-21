@@ -486,7 +486,9 @@ class BillTile extends StatelessWidget {
     final r = bill;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final late = r.dueDate.isBefore(today);
+    // Paid in full through its category: not late, whatever the date.
+    final done = s.billLeft(r) == 0 && r.arrears == 0;
+    final late = r.dueDate.isBefore(today) && !done;
     final isToday = dayString(r.dueDate) == dayString(today);
     final when = late
         ? 'متأخرة منذ ${formatShortDate(r.dueDate)}'
@@ -605,6 +607,13 @@ class BillTile extends StatelessWidget {
 
   Future<void> _pay(BuildContext context, Recurring r, _PayMode mode) async {
     final s = context.read<AppState>();
+    if (mode == _PayMode.full && s.billLeft(r) == 0) {
+      // Already paid in full by the category's expenses: just move to the next time.
+      final messenger = ScaffoldMessenger.of(context);
+      await s.markBillPaid(r, amount: 0);
+      messenger.showSnackBar(SnackBar(content: Text('تم. الموعد القادم ${formatShortDate(r.after(r.nextDate))}')));
+      return;
+    }
     final suggested = switch (mode) {
       _PayMode.full => s.billLeft(r),
       _PayMode.partial => 0,
@@ -672,7 +681,8 @@ class BillTile extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    final value = parseMoney(amount.text);
+    final zero = mode == _PayMode.full && RegExp(r'^\s*[0٠]+([.,٫][0٠]*)?\s*$').hasMatch(amount.text);
+    final value = zero ? 0 : parseMoney(amount.text);
     if (value == null || accountId == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب مبلغاً صحيحاً واختر الحساب')));
       return;

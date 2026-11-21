@@ -998,7 +998,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// The next date follows the original schedule, not the day it was paid.
   Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
     final base = 'r-${r.id}-${dayString(r.nextDate)}';
-    await _billTxn(r, r.partial == 0 ? base : '$base-final', amount ?? billLeft(r), paidOn, accountId);
+    final pay = amount ?? billLeft(r);
+    if (pay > 0) await _billTxn(r, r.partial == 0 ? base : '$base-final', pay, paidOn, accountId);
     await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true, partial: 0), r.spaceId);
     await _afterLocalChange();
   }
