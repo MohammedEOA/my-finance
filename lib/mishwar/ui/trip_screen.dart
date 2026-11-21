@@ -2147,9 +2147,17 @@ class SessionCard extends StatelessWidget {
     final t = trip;
     final so = DateTime.now().difference(t.doneAt!).inMinutes;
     final over = so - t.plannedMinutes;
+    final at = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
     return Section(
       title: 'جلسة مشوار ${t.no}',
       accent: const Color(0xFF0B7A5F).withValues(alpha: 0.5),
+      trailing: at == null
+          ? null
+          : IconButton(
+              tooltip: 'الطريق إلى موقع الجلسة',
+              icon: const Icon(Icons.directions),
+              onPressed: () => openLink(routeUrl([at])),
+            ),
       children: [
         Text('بدأت ${clockText(t.doneAt!)} · المحددة ${minutesText(t.plannedMinutes)}'),
         Text(

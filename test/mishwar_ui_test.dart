@@ -607,6 +607,7 @@ void main() {
     expect((t.kmSpecs, t.kmCustomers), (10.0, 10.0));
     await show(tester, s, m, const TripScreen());
     expect(find.text('جلسة مشوار ${t.no}'), findsOneWidget);
+    expect(find.byTooltip('الطريق إلى موقع الجلسة'), findsOneWidget, reason: 'a way back to the session place');
     await shot(tester, 'trip-session');
     await tester.tap(find.text('انتهت الجلسة'));
     await settle(tester);
