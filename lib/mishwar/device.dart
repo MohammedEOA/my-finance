@@ -59,7 +59,7 @@ Future<String?> expandShortLink(String url) async {
       req.followRedirects = false;
       req.headers.set(
         'User-Agent',
-        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+        _desktopUa,
       );
       final res = await req.close().timeout(const Duration(seconds: 10));
       final loc = res.headers.value('location');
@@ -79,13 +79,18 @@ Future<String?> expandShortLink(String url) async {
   }
 }
 
+/// A desktop browser: Google's short links answer it with a plain redirect
+/// (a phone gets a page that tries to open the Maps app instead).
+const _desktopUa =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 /// Some links (a named place, «دبوس مثبت») lead to a page without coordinates
 /// in its address; the page itself has them.
 Future<LatLng?> _coordsInPage(String url) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await client.getUrl(Uri.parse(url));
-    req.headers.set('User-Agent', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36');
+    req.headers.set('User-Agent', _desktopUa);
     req.headers.set('Accept-Language', 'ar,en');
     final res = await req.close().timeout(const Duration(seconds: 10));
     final body = StringBuffer();

@@ -213,4 +213,14 @@ void main() {
     expect(q.jobs.single.sids, ['a', 'b']);
     expect(q.jobs.single.hours, 2);
   });
+
+  test('a short link page that only names the full Maps address', () {
+    const page =
+        '<html><script>window.APP_INITIALIZATION_STATE=[[[1,2,3]]];var u="https:\\/\\/www.google.com\\/maps\\/place\\/x\\/@21.7964344,39.1403137,15z\\/data=!4m6!3m5!1s0x0:0x0!8m2!3d21.7964344!4d39.1403137";</script></html>';
+    final ll = coordsInHtml(page)!;
+    expect(ll.lat, closeTo(21.7964, 0.001));
+    expect(ll.lng, closeTo(39.1403, 0.001));
+    expect(coordsInHtml('<a href="https://www.google.com/maps/@21.5,39.2,15z">x</a>')!.lat, closeTo(21.5, 0.01));
+    expect(coordsInHtml('<html>nothing</html>'), isNull);
+  });
 }

@@ -51,6 +51,11 @@ LatLng? parseLoc(String? input) {
 /// Coordinates written inside a Google Maps page (the map's centre, the pin).
 LatLng? coordsInHtml(String html) {
   final t = html.replaceAll(RegExp('%2C', caseSensitive: false), ',').replaceAll(r'\u0026', '&');
+  // A page that only sends on to the full Maps address: read it from there.
+  for (final m in RegExp(r'''https?:(?://|\\/\\/)(?:www\.)?google\.[a-z.]+(?:/|\\/)maps[^"'\s<>]*''').allMatches(t)) {
+    final ll = parseLoc(m[0]!.replaceAll(r'\/', '/'));
+    if (ll != null) return ll;
+  }
   for (final re in [
     RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)'),
     RegExp(r'center=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)'),
