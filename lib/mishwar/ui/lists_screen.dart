@@ -57,6 +57,43 @@ class TripListsScreen extends StatelessWidget {
           const MapsKeyCard(),
           const SmartCard(),
           Section(
+            title: 'رسالة «اقتربت» للمختص',
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('افتح واتساب للمختص قبل وصولي إليه'),
+                value: s.approachOn,
+                onChanged: (v) => s.setApproach(on: v),
+              ),
+              if (s.approachOn) ...[
+                FieldText(
+                  value: '${s.approachMinutes}',
+                  label: 'قبل الوصول إليه بـ (دقيقة)',
+                  keyboard: TextInputType.number,
+                  onChanged: (v) => s.setApproach(minutes: int.tryParse(westernDigits(v)) ?? 2),
+                ),
+                FieldText(
+                  key: ValueKey('ap${s.approachTemplate == defaultApproachTemplate}'),
+                  value: s.approachTemplate,
+                  label: 'نص الرسالة',
+                  minLines: 2,
+                  maxLines: 5,
+                  onChanged: (v) => s.setApproach(template: v),
+                ),
+                Text(
+                  'المتغيرات: {الاسم} {الدقائق}. أثناء المشوار يتابع التطبيق موقعك (يظهر إشعار «مشوار جارٍ»)، '
+                  'وقبل وصولك لكل مختص يفتح واتساب والرسالة جاهزة. إن كان التطبيق في الخلفية يصلك إشعار تضغطه فيفتح.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (s.approachTemplate != defaultApproachTemplate)
+                  TextButton(
+                    onPressed: () => s.setApproach(template: defaultApproachTemplate),
+                    child: const Text('استرجاع النص الأصلي'),
+                  ),
+              ],
+            ],
+          ),
+          Section(
             title: 'تنبيه «تحرّك الآن»',
             children: [
               FieldText(

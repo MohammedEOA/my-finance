@@ -121,6 +121,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final p = Reminders.tapped.value;
     if (p == null || !mounted) return;
     Reminders.tapped.value = null;
+    // «اقتربت»: WhatsApp with the message to the specialist, ready to send.
+    if (p.startsWith('wa:')) {
+      openLink(p.substring(3));
+      return;
+    }
     Navigator.of(context).popUntil((r) => r.isFirst);
     if (p.startsWith('shop:')) {
       // A family request: show that space's shopping list.

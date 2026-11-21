@@ -49,6 +49,11 @@ class MishwarStore extends ChangeNotifier {
   /// Minutes before a pickup that the «تحرّك الآن» notice comes.
   int alertLead = 10;
 
+  /// «اقتربت»: WhatsApp to a specialist this many minutes before I reach them.
+  bool approachOn = true;
+  int approachMinutes = 2;
+  String approachTemplate = defaultApproachTemplate;
+
   /// Nationalities in the order the specialists list shows them (first = top).
   List<String> natOrder = ['اندونيسي', 'فلبيني'];
 
@@ -110,6 +115,9 @@ class MishwarStore extends ChangeNotifier {
     places = [for (final e in list('places')) StartPlace.fromJson(e)];
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 10;
+    approachOn = j['approach_on'] != false;
+    approachMinutes = (j['approach_min'] as num?)?.toInt() ?? 2;
+    approachTemplate = (j['tpl_approach'] as String?) ?? defaultApproachTemplate;
     if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
     if (j['sort_keys'] is List) {
       final k = [for (final x in j['sort_keys'] as List) '$x'];
@@ -142,6 +150,9 @@ class MishwarStore extends ChangeNotifier {
     'places': places.map((e) => e.toJson()).toList(),
     'seeded': seeded,
     'alert_lead': alertLead,
+    'approach_on': approachOn,
+    'approach_min': approachMinutes,
+    'tpl_approach': approachTemplate,
     'nat_order': natOrder,
     'sort_keys': sortKeys,
     'free_first': freeFirst,
@@ -250,6 +261,42 @@ class MishwarStore extends ChangeNotifier {
     if (sig == _alertSig) return;
     _alertSig = sig;
     cb(list);
+  }
+
+  void setApproach({bool? on, int? minutes, String? template}) {
+    if (on != null) approachOn = on;
+    if (minutes != null) approachMinutes = minutes.clamp(1, 30);
+    if (template != null) approachTemplate = template;
+    save();
+  }
+
+  /// The «اقتربت» message to [sp].
+  String approachMsg(TripSpec sp) =>
+      approachTemplate.replaceAll('{الاسم}', sp.name).replaceAll('{الدقائق}', '$approachMinutes');
+
+  /// Specialists still to be told I'm close: on an open trip, picked up on
+  /// the way, with a place and a phone. Only the next one of each trip.
+  List<(Trip, TripSpec)> get approachDue {
+    if (!approachOn) return const [];
+    final out = <(Trip, TripSpec)>[];
+    for (final t in openTrips) {
+      final withMe = carried(t);
+      final next = t.specs.where((x) => !withMe.contains(x.sid) && !x.nearSent && pickLoc(x) != null).firstOrNull;
+      if (next != null && (specialist(next.sid)?.phone ?? '').trim().isNotEmpty) out.add((t, next));
+    }
+    return out;
+  }
+
+  /// The specialist I'm within [approachMinutes] of at [here], moving at
+  /// [speedKmh] (a city pace when slow or unknown); null when none.
+  (Trip, TripSpec)? closeTo(LatLng here, {double speedKmh = 0}) {
+    final kmh = speedKmh < 25 ? 25.0 : speedKmh;
+    for (final (t, x) in approachDue) {
+      // The road is about a third longer than the straight line.
+      final km = distanceKm(here, pickLoc(x)!) * 1.3;
+      if (km < 0.3 || km / kmh * 60 <= approachMinutes) return (t, x);
+    }
+    return null;
   }
 
   void setAlertLead(int m) {

@@ -318,4 +318,31 @@ void main() {
     expect(s.balanceOf('bk'), 50000, reason: 'the 500 came to the bank');
     expect(balance() - before, -30000, reason: 'the two paid now, from cash');
   });
+
+  test('«اقتربت»: the next specialist to pick up, a couple of minutes away', () {
+    m.specialists.addAll([
+      Specialist(id: 'a', name: 'سارة', phone: '0551111111', loc: const LatLng(24.70, 46.70)),
+      Specialist(id: 'b', name: 'نورة', phone: '0552222222', loc: const LatLng(24.75, 46.70)),
+    ]);
+    final t = Trip(
+      id: 'ap',
+      no: 1,
+      createdAt: DateTime.now(),
+      specs: [
+        TripSpec(sid: 'a', name: 'سارة'),
+        TripSpec(sid: 'b', name: 'نورة'),
+      ],
+    );
+    m.trips.add(t);
+    expect(m.approachDue.single.$2.sid, 'a', reason: 'only the next one');
+    // 3 km away at 40 km/h: about 6 minutes.
+    expect(m.closeTo(const LatLng(24.673, 46.70), speedKmh: 40), isNull);
+    // 1 km away at 40 km/h: about 2 minutes.
+    expect(m.closeTo(const LatLng(24.691, 46.70), speedKmh: 40)?.$2.sid, 'a');
+    t.specs.first.nearSent = true;
+    expect(m.approachDue.single.$2.sid, 'b');
+    expect(m.approachMsg(t.specs[1]), "Hi نورة, I'm 2 minutes away, please be ready 🚗");
+    m.setApproach(on: false);
+    expect(m.approachDue, isEmpty);
+  });
 }
