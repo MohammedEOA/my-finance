@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../util/format.dart';
-import '../models.dart' show Job;
+import '../models.dart' show District, Job, districtTiers, specialTier;
 import '../text.dart' show westernDigits;
 
 /// A text field bound to a value in the model: edits go out through
@@ -432,6 +432,53 @@ class DistrictMismatch extends StatelessWidget {
               FilledButton.tonal(onPressed: onFix, child: Text('صحّح إلى حي $link')),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A district with no category yet, or with its own price: choose its category
+/// or write its price (kept for the district in the settings).
+class DistrictPriceBox extends StatelessWidget {
+  final District district;
+  final void Function(int tier, {int? price}) onSet;
+  const DistrictPriceBox({super.key, required this.district, required this.onSet});
+
+  @override
+  Widget build(BuildContext context) {
+    final x = district;
+    if (x.hasTier) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Text(
+            x.special ? 'حي ${x.name} له سعر خاص' : 'حي ${x.name} غير مصنّف: اختر تصنيفه',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < districtTiers.length; i++)
+                ChoiceChip(label: Text(districtTiers[i]), selected: x.tier == i, onSelected: (_) => onSet(i)),
+              ChoiceChip(label: const Text('سعر خاص'), selected: x.special, onSelected: (_) => onSet(specialTier)),
+            ],
+          ),
+          if (x.special)
+            MoneyField(
+              key: ValueKey('dprice-${x.id}'),
+              halalas: x.price,
+              label: 'سعر حي ${x.name} (ريال)',
+              onChanged: (v) => onSet(specialTier, price: v),
+            ),
         ],
       ),
     );

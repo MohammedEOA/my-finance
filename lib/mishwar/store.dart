@@ -256,6 +256,19 @@ class MishwarStore extends ChangeNotifier {
   /// A district's delivery price (its category's, or its own).
   int districtPrice(District d) => d.priceWith(tierPrices);
 
+  /// A district sorted (or given its own price) from a trip: kept in the
+  /// settings, and the open trips' customers in it follow.
+  void setDistrictTier(District x, int tier, {int? price}) {
+    x.tier = tier;
+    if (price != null) x.price = price;
+    for (final t in openTrips) {
+      for (final d in t.dests) {
+        if (d.districtId == x.id) d.fee = districtPrice(x);
+      }
+    }
+    save(now: true);
+  }
+
   /// A new price for a category: open trips' customers in it follow.
   void setTierPrice(int tier, int price) {
     tierPrices[tier] = price;

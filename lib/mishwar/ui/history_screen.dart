@@ -8,7 +8,7 @@ import '../../util/format.dart';
 import '../finance.dart';
 import '../store.dart';
 import '../text.dart';
-import 'trip_screen.dart' show GroupMessageBox;
+import 'trip_screen.dart' show GroupMessageBox, TripScreen;
 import 'widgets.dart';
 
 /// Finished trips with their group messages; reopen or delete one.
@@ -53,7 +53,16 @@ class TripHistoryScreen extends StatelessWidget {
                 title: Text(
                   'مشوار ${t.no}${t.dests.map(s.districtName).where((e) => e.isNotEmpty).toSet().map((e) => ' — $e').join()}',
                 ),
-                subtitle: Text('${formatWhen(t.doneAt ?? t.createdAt)} · ${t.specs.map((e) => e.name).join('، ')}'),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${formatWhen(t.doneAt ?? t.createdAt)} · ${t.specs.map((e) => e.name).join('، ')}'),
+                    const SizedBox(height: 4),
+                    t.inSession
+                        ? const Pill('● الجلسة جارية', Color(0xFF2E7D32))
+                        : const Pill('انتهت', Color(0xFF5B6B7A)),
+                  ],
+                ),
                 trailing: Text(formatMoney(t.remaining), style: const TextStyle(fontWeight: FontWeight.w700)),
                 childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 children: [
@@ -67,23 +76,25 @@ class TripHistoryScreen extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (s.active == null)
-                        OutlinedButton(
-                          onPressed: () async {
-                            if (!await confirm(
-                              context,
-                              'إعادة فتح المشوار؟',
-                              'يُلغى ما سُجّل له في العمل الحر، وتسجّله من جديد عند «وصلت».',
-                              yes: 'إعادة فتح',
-                            )) {
-                              return;
-                            }
-                            await app.unrecordTrip(t);
-                            await s.reopen(t);
-                            if (context.mounted) Navigator.of(context).pop();
-                          },
-                          child: const Text('إعادة فتح للتعديل'),
-                        ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          if (!await confirm(
+                            context,
+                            'إعادة فتح المشوار؟',
+                            'يُلغى ما سُجّل له في العمل الحر، وتسجّله من جديد عند «وصلت».',
+                            yes: 'إعادة فتح',
+                          )) {
+                            return;
+                          }
+                          await app.unrecordTrip(t);
+                          await s.reopen(t);
+                          if (context.mounted) {
+                            Navigator.of(context)
+                                .pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
+                          }
+                        },
+                        child: const Text('إعادة فتح للتعديل'),
+                      ),
                       TextButton(
                         style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
                         onPressed: () async {

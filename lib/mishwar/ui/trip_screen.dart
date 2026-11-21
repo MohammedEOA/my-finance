@@ -19,8 +19,6 @@ import '../parser.dart' show ParsedOrder, afterNow, districtAt, norm, normPhone;
 import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
-import 'history_screen.dart';
-import 'lists_screen.dart';
 import 'report_screen.dart';
 import 'widgets.dart';
 
@@ -129,7 +127,7 @@ class _TripScreenState extends State<TripScreen> {
     final t = s.active;
     return Scaffold(
       appBar: AppBar(
-        title: Text(t == null ? 'المشاوير' : 'مشوار رقم ${t.no}'),
+        title: Text(t == null ? 'إضافة مشوار' : 'مشوار رقم ${t.no}'),
         actions: [
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 4),
@@ -144,21 +142,6 @@ class _TripScreenState extends State<TripScreen> {
                 ),
               ],
             ),
-          ),
-          IconButton(
-            tooltip: 'تقرير المشاوير',
-            icon: const Icon(Icons.insights_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripReportScreen())),
-          ),
-          IconButton(
-            tooltip: 'سجل المشاوير',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripHistoryScreen())),
-          ),
-          IconButton(
-            tooltip: 'المختصون والأحياء والخدمات',
-            icon: const Icon(Icons.tune),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripListsScreen())),
           ),
         ],
       ),
@@ -1199,21 +1182,13 @@ class _DestCardState extends State<DestCard> {
                 },
               ),
             ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 120,
-              child: MoneyField(
-                key: ValueKey('$k-fee'),
-                halalas: d.fee,
-                label: 'سعر الحي',
-                onChanged: (v) {
-                  d.fee = v;
-                  save();
-                },
-              ),
-            ),
           ],
         ),
+        if (s.district(d.districtId) != null)
+          DistrictPriceBox(
+            district: s.district(d.districtId)!,
+            onSet: (tier, {price}) => s.setDistrictTier(s.district(d.districtId)!, tier, price: price),
+          ),
         Row(
           children: [
             const Text('الموقع  '),
@@ -1804,6 +1779,12 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 ],
                 onChanged: (v) => setState(() => p.districtId = v ?? ''),
               ),
+              if (s.district(p.districtId) != null)
+                DistrictPriceBox(
+                  district: s.district(p.districtId)!,
+                  onSet: (tier, {price}) =>
+                      setState(() => s.setDistrictTier(s.district(p.districtId)!, tier, price: price)),
+                ),
               Row(
                 children: [
                   const Text('الموقع  '),

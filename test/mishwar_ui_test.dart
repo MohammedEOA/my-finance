@@ -106,8 +106,8 @@ void main() {
   testWidgets('a whole trip: paste, read, pay on account, arrive, reopen', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;
     await show(tester, s, m, const FreelanceScreen());
-    expect(find.text('المشاوير'), findsOneWidget);
-    await tester.tap(find.text('المشاوير'));
+    expect(find.text('إضافة مشوار'), findsOneWidget);
+    await tester.tap(find.text('إضافة مشوار'));
     await settle(tester);
     expect(find.text('مشوار جديد'), findsOneWidget);
     await shot(tester, 'trips-new');
@@ -177,7 +177,9 @@ void main() {
     await shot(tester, 'trip-arrived');
 
     // History: reopen takes the records back.
-    await tester.tap(find.byTooltip('سجل المشاوير'));
+    Navigator.of(tester.element(find.byType(TripScreen))).pop();
+    await settle(tester);
+    await tester.tap(find.text('سجل المشاوير'));
     await settle(tester);
     await tester.tap(find.text('مشوار 1 — الملقا'));
     await settle(tester);

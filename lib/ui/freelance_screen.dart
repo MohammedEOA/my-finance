@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../mishwar/store.dart';
 import '../mishwar/ui/history_screen.dart';
+import '../mishwar/ui/lists_screen.dart';
+import '../mishwar/ui/report_screen.dart';
 import '../mishwar/ui/trip_screen.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
@@ -61,24 +63,30 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
       appBar: AppBar(
         title: const Text('العمل الحر'),
         actions: [
-          if (weekly.isNotEmpty)
-            IconButton(
-              tooltip: 'كشف حساب $weekly (PDF)',
-              icon: const Icon(Icons.picture_as_pdf_outlined),
-              onPressed: () => _statement(context),
-            ),
           const SpaceSwitcher(),
+          // Rarely needed now that trips record what they bring in.
+          PopupMenuButton<String>(
+            tooltip: 'المزيد',
+            onSelected: (v) => v == 'pdf' ? _statement(context) : openFreelanceForm(context, null),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'add', child: Text('استلام مبلغ يدوي (بدون مشوار)')),
+              if (weekly.isNotEmpty) PopupMenuItem(value: 'pdf', child: Text('كشف حساب $weekly (PDF)')),
+            ],
+          ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-freelance',
-        onPressed: () => openFreelanceForm(context, null),
-        icon: const Icon(Icons.add),
-        label: const Text('استلام مبلغ'),
-      ),
+      floatingActionButton: trips == null
+          ? FloatingActionButton.extended(
+              heroTag: 'add-freelance',
+              onPressed: () => openFreelanceForm(context, null),
+              icon: const Icon(Icons.add),
+              label: const Text('استلام مبلغ'),
+            )
+          : null,
       body: ListView(
         padding: const EdgeInsets.only(bottom: 120),
         children: [
+          if (trips != null) _TripsCard(trips: trips),
           if (weekly.isNotEmpty)
             Card(
               margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -133,7 +141,6 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 ),
               ),
             ),
-          if (trips != null) _TripsCard(trips: trips),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -169,10 +176,14 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  _line('المستلم هذا الأسبوع', sum((r) => r.total), bold: true),
-                  _line('حصتي', sum((r) => r.mine), indent: true),
-                  _line('حصة ${weekly.isEmpty ? 'الجهة الأولى' : weekly}', sum((r) => r.firstPart), indent: true),
-                  if (sum((r) => r.secondPart) != 0) _line('حصة الجهة الثانية', sum((r) => r.secondPart), indent: true),
+                  // What came in and the shares are in the trips' report; here only the account.
+                  if (trips == null) ...[
+                    _line('المستلم هذا الأسبوع', sum((r) => r.total), bold: true),
+                    _line('حصتي', sum((r) => r.mine), indent: true),
+                    _line('حصة ${weekly.isEmpty ? 'الجهة الأولى' : weekly}', sum((r) => r.firstPart), indent: true),
+                    if (sum((r) => r.secondPart) != 0)
+                      _line('حصة الجهة الثانية', sum((r) => r.secondPart), indent: true),
+                  ],
                   if (s.freelanceHeldOutsideRecords(_week) case final extra when extra > 0 && weekly.isNotEmpty)
                     _line('حصة $weekly من دخل سُجّل من شاشة العملية', extra),
                   if (shown != null && weekly.isNotEmpty) ...[
@@ -224,8 +235,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
               child: EmptyHint(
                 icon: Icons.laptop,
                 text: 'لا يوجد استلام في هذا الأسبوع.\nسجّل ما وصلك ووزّعه بينك وبين الجهات.',
-                action: 'استلام مبلغ',
-                onAction: () => openFreelanceForm(context, null),
+                action: trips == null ? 'استلام مبلغ' : null,
+                onAction: trips == null ? () => openFreelanceForm(context, null) : null,
               ),
             )
           else
@@ -807,31 +818,81 @@ class ClientsScreen extends StatelessWidget {
 /// «لـسعد» but «للمكتب».
 String forName(String n) => n.startsWith('ال') ? 'لل${n.substring(2)}' : 'لـ$n';
 
-/// «المشاوير»: the way into the trips, with the open one if any.
+/// The trips: «إضافة مشوار» on its own, the open ones, and the history,
+/// reports and settings beside it.
 class _TripsCard extends StatelessWidget {
   final MishwarStore trips;
   const _TripsCard({required this.trips});
 
   @override
   Widget build(BuildContext context) {
-    final t = trips.active;
     final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: theme.colorScheme.tertiaryContainer,
-          child: Icon(Icons.directions_car_outlined, color: theme.colorScheme.onTertiaryContainer),
-        ),
-        title: const Text('المشاوير'),
-        subtitle: Text(
-          t == null
-              ? 'الصق رسالة الطلب أو شاركها من واتساب'
-              : 'مشوار ${t.no} مفتوح · ${t.dests.length} عميل · ${t.specs.length} مختص',
-        ),
-        trailing: t == null ? const Icon(Icons.add) : const Icon(Icons.chevron_left),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripScreen())),
+    void go(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    final open = trips.openTrips;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+            onPressed: () {
+              if (open.isNotEmpty) trips.startNewTrip();
+              go(const TripScreen());
+            },
+            icon: const Icon(Icons.add_road),
+            label: const Text('إضافة مشوار', style: TextStyle(fontSize: 17)),
+          ),
+          for (final t in open)
+            Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: theme.colorScheme.tertiaryContainer,
+                  child: Icon(Icons.directions_car_outlined, color: theme.colorScheme.onTertiaryContainer),
+                ),
+                title: Text('مشوار ${t.no} مفتوح'),
+                subtitle: Text(
+                  [if (t.specs.isNotEmpty) t.specs.map((x) => x.name).join('، '), '${t.dests.length} عميل'].join(' · '),
+                ),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () {
+                  trips.showTrip(t.id);
+                  go(const TripScreen());
+                },
+              ),
+            ),
+          Row(
+            spacing: 8,
+            children: [
+              _tile(context, Icons.history, 'سجل المشاوير', () => go(const TripHistoryScreen())),
+              _tile(context, Icons.insights_outlined, 'التقارير', () => go(const TripReportScreen())),
+              _tile(context, Icons.tune, 'إعدادات العمل الحر', () => go(const TripListsScreen())),
+            ],
+          ),
+        ],
       ),
     );
   }
+
+  Widget _tile(BuildContext context, IconData icon, String label, VoidCallback onTap) => Expanded(
+    child: Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          child: Column(
+            children: [
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(height: 4),
+              Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
