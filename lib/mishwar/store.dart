@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../data/db.dart';
+import '../state/freelance.dart' show freelanceWeekOf, freelanceWorkDay;
 import '../util/format.dart';
 import 'device.dart' show Drive, clockText, driveInfo, roundUp5;
 import 'english.dart';
@@ -63,6 +64,9 @@ class MishwarStore extends ChangeNotifier {
   /// Set in tests instead of the model on the phone.
   static SmartEngine? smartEngine;
 
+  /// Places to set off from, kept in the settings.
+  List<StartPlace> places = [];
+
   /// The pickup times follow every change that moves them (off in tests: no network).
   static bool autoPickups = false;
 
@@ -97,9 +101,11 @@ class MishwarStore extends ChangeNotifier {
     mapsKey = (j['maps_key'] ?? '') as String;
     smartModel = (j['smart_model'] ?? '') as String;
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
+    places = [for (final e in list('places')) StartPlace.fromJson(e)];
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
     if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
+    renumber();
     // Pickups worked out already (and maybe moved by hand) stay as they are.
     _pickupSig.clear();
     for (final t in trips) {
@@ -121,6 +127,7 @@ class MishwarStore extends ChangeNotifier {
     'maps_key': mapsKey,
     'smart_model': smartModel,
     'drafts': drafts.map((e) => e.toJson()).toList(),
+    'places': places.map((e) => e.toJson()).toList(),
     'seeded': seeded,
     'alert_lead': alertLead,
     'nat_order': natOrder,
@@ -589,6 +596,7 @@ class MishwarStore extends ChangeNotifier {
       t = Trip(id: newId(), no: _seq, createdAt: DateTime.now(), rates: rates);
       trips.add(t);
       currentId = t.id;
+      renumber();
     }
     final d = Dest(
       id: newId(),
@@ -623,6 +631,39 @@ class MishwarStore extends ChangeNotifier {
     lastDoneId = null;
     await save(now: true);
     return (p, d);
+  }
+
+  /// The trip before [t] on the same working day (the day runs 4 am to 4 am)
+  /// that has a customer's place: [t] can set off from there.
+  Trip? previousTrip(Trip t) {
+    DateTime day(DateTime d) => freelanceWorkDay(d);
+    final same = [
+      for (final x in trips)
+        if (x.id != t.id &&
+            x.createdAt.isBefore(t.createdAt) &&
+            day(x.createdAt) == day(t.createdAt) &&
+            x.dests.any((d) => d.loc != null))
+          x,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return same.lastOrNull;
+  }
+
+  /// [t] sets off from [at] (called [name]): the specialists are put in order from there.
+  void startFrom(Trip t, LatLng at, String name) {
+    t.startLoc = at;
+    t.startName = name;
+    orderSpecs(t, from: at);
+    save(now: true);
+  }
+
+  /// Trips are numbered from 1 in each freelance week, in the order they were
+  /// made; a trip deleted moves those after it up.
+  void renumber() {
+    final byWeek = <DateTime, int>{};
+    for (final t in [...trips]..sort((a, b) => a.createdAt.compareTo(b.createdAt))) {
+      final w = freelanceWeekOf(freelanceWorkDay(t.createdAt));
+      t.no = byWeek[w] = (byWeek[w] ?? 0) + 1;
+    }
   }
 
   /// A customer of [t] back as «هذا ما فهمته», to look over again.
@@ -915,10 +956,12 @@ class MishwarStore extends ChangeNotifier {
 
   (String url, List<String> missing) route(Trip t, {LatLng? from}) {
     final pts = <LatLng>[], miss = <String>[];
-    for (final s in t.specs) {
-      final l = pickLoc(s);
-      l == null ? miss.add(s.name) : pts.add(l);
+    for (var i = 0; i < t.specs.length; i++) {
+      if (t.via != null && t.viaAt == i) pts.add(t.via!);
+      final l = pickLoc(t.specs[i]);
+      l == null ? miss.add(t.specs[i].name) : pts.add(l);
     }
+    if (t.via != null && t.viaAt >= t.specs.length) pts.add(t.via!);
     for (var i = 0; i < t.dests.length; i++) {
       final l = t.dests[i].loc;
       l == null ? miss.add(t.dests.length > 1 ? 'العميل ${i + 1}' : 'العميل') : pts.add(l);
@@ -960,6 +1003,7 @@ class MishwarStore extends ChangeNotifier {
 
   Future<void> deleteTrip(Trip t) async {
     trips.remove(t);
+    renumber();
     if (lastDoneId == t.id) lastDoneId = null;
     await save(now: true);
   }

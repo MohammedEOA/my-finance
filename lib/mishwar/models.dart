@@ -515,6 +515,14 @@ class Trip {
   /// Where I set off from (my location when the route or pickups were worked out).
   LatLng? startLoc;
 
+  /// What [startLoc] is («موقعي», «المشوار 2», a saved place's name).
+  String startName;
+
+  /// A stop on the way (a link), after the specialist number [viaAt] (0 = before them all).
+  LatLng? via;
+  String viaRaw;
+  int viaAt;
+
   /// Kilometres driven: to the specialists, from them to the customers, and taking them back.
   double kmSpecs;
   double kmCustomers;
@@ -540,6 +548,10 @@ class Trip {
     this.weekMsg = '',
     this.rates = const TripRates(),
     this.startLoc,
+    this.startName = '',
+    this.via,
+    this.viaRaw = '',
+    this.viaAt = 0,
     this.kmSpecs = 0,
     this.kmCustomers = 0,
     this.kmReturn = 0,
@@ -600,6 +612,10 @@ class Trip {
     'weekMsg': weekMsg,
     'rates': rates.toJson(),
     'startLoc': startLoc?.toJson(),
+    'startName': startName,
+    'via': via?.toJson(),
+    'viaRaw': viaRaw,
+    'viaAt': viaAt,
     'kmSpecs': kmSpecs,
     'kmCustomers': kmCustomers,
     'kmReturn': kmReturn,
@@ -621,10 +637,32 @@ class Trip {
     weekMsg: (j['weekMsg'] ?? '') as String,
     rates: TripRates.fromJson(j['rates']),
     startLoc: LatLng.fromJson(j['startLoc']),
+    startName: (j['startName'] ?? '') as String,
+    via: LatLng.fromJson(j['via']),
+    viaRaw: (j['viaRaw'] ?? '') as String,
+    viaAt: (j['viaAt'] as num?)?.toInt() ?? 0,
     kmSpecs: (j['kmSpecs'] as num?)?.toDouble() ?? 0,
     kmCustomers: (j['kmCustomers'] as num?)?.toDouble() ?? 0,
     kmReturn: (j['kmReturn'] as num?)?.toDouble() ?? 0,
     sessionEnd: DateTime.tryParse('${j['sessionEnd']}'),
     returned: j['returned'] == true,
+  );
+}
+
+/// A place to set off from, kept in the settings («البيت», «المكتب»).
+class StartPlace {
+  String id;
+  String name;
+  String raw;
+  LatLng? loc;
+  StartPlace({required this.id, this.name = '', this.raw = '', this.loc});
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'raw': raw, 'loc': loc?.toJson()};
+
+  factory StartPlace.fromJson(Map<String, dynamic> j) => StartPlace(
+    id: j['id'] as String,
+    name: (j['name'] ?? '') as String,
+    raw: (j['raw'] ?? '') as String,
+    loc: LatLng.fromJson(j['loc']),
   );
 }

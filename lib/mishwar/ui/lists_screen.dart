@@ -25,7 +25,7 @@ class TripListsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
     return Scaffold(
-      appBar: AppBar(title: const Text('إعدادات المشاوير')),
+      appBar: AppBar(title: const Text('إعدادات العمل الحر')),
       body: ListView(
         children: [
           ListTile(
@@ -52,6 +52,7 @@ class TripListsScreen extends StatelessWidget {
             subtitle: const Text('رسالة الموعد ورسالة «وصلت» للعميل'),
             onTap: () => _push(context, const TemplatesScreen()),
           ),
+          const _PlacesCard(),
           _RatesCard(rates: s.rates),
           const MapsKeyCard(),
           const SmartCard(),
@@ -1481,6 +1482,77 @@ class _DistrictSortScreenState extends State<DistrictSortScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Places to set off from («البيت», «المكتب»): «رتّب من…» offers them.
+class _PlacesCard extends StatelessWidget {
+  const _PlacesCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    return Section(
+      title: 'مواقع الانطلاق',
+      children: [
+        Text(
+          'أماكن تنطلق منها للمشاوير، يظهر كل منها في «رتّب من…» داخل المشوار.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        for (final x in s.places)
+          Row(
+            key: ValueKey('place-${x.id}'),
+            children: [
+              Expanded(
+                child: Column(
+                  spacing: 6,
+                  children: [
+                    FieldText(
+                      value: x.name,
+                      label: 'الاسم (مثال: البيت)',
+                      onChanged: (v) {
+                        x.name = v.trim();
+                        s.save();
+                      },
+                    ),
+                    FieldText(
+                      value: x.raw,
+                      label: 'رابط الموقع',
+                      ltr: true,
+                      helper: x.loc == null ? 'لم يُعرف المكان بعد' : null,
+                      onChanged: (v) async {
+                        x.raw = v.trim();
+                        x.loc = parseLoc(x.raw);
+                        s.save();
+                        if (x.loc == null && isShortLink(x.raw)) {
+                          x.loc = await resolveShort(x.raw);
+                          s.save(now: true);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'احذف الموقع',
+                onPressed: () {
+                  s.places.remove(x);
+                  s.save(now: true);
+                },
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+        OutlinedButton.icon(
+          onPressed: () {
+            s.places.add(StartPlace(id: newId()));
+            s.save(now: true);
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('أضف موقع انطلاق'),
+        ),
+      ],
     );
   }
 }

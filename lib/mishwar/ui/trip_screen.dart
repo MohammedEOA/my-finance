@@ -212,35 +212,21 @@ class _TripScreenState extends State<TripScreen> {
 
   List<Widget> _trip(MishwarStore s, Trip t) {
     final owed = context.watch<AppState>().freelanceOwed;
-    final (url, missing) = s.route(t, from: _here);
+    final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? _here : t.startLoc);
     final free = s.specialists.where((x) => !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
-      for (final x in s.finished.where((x) => x.inSession)) SessionCard(trip: x),
       Section(
         title: 'المسار',
         trailing: TextButton.icon(
-          onPressed: () async {
-            toast(context, 'جاري تحديد موقعك…');
-            final here = await currentLocation();
-            if (!mounted) return;
-            setState(() => _here = here);
-            if (here != null) t.startLoc = here;
-            s.orderSpecs(t, from: here);
-            s.save(now: true);
-            toast(
-              context,
-              here == null
-                  ? 'تعذّر تحديد موقعك. رُتّب المختصون حسب قربهم من العميل.'
-                  : 'رُتّب المختصون من موقعك الحالي',
-            );
-          },
+          onPressed: () => _startSheet(s, t),
           icon: const Icon(Icons.my_location, size: 18),
-          label: const Text('رتّب من موقعي'),
+          label: const Text('رتّب من…'),
         ),
         children: [
-          _stop(null, 'موقعك الحالي', null),
-          for (var i = 0; i < t.specs.length; i++)
+          _stop(null, t.startName.isEmpty || t.startName == 'موقعي' ? 'موقعك الحالي' : 'من ${t.startName}', null),
+          for (var i = 0; i < t.specs.length; i++) ...[
+            if (t.via != null && t.viaAt == i) _viaStop(s, t),
             _stop(
               '${i + 1}',
               t.specs[i].name,
@@ -268,6 +254,8 @@ class _TripScreenState extends State<TripScreen> {
               ],
               color: Theme.of(context).colorScheme.primary,
             ),
+          ],
+          if (t.via != null && t.viaAt >= t.specs.length) _viaStop(s, t),
           for (var i = 0; i < t.dests.length; i++)
             _stop(
               '${t.specs.length + i + 1}',
@@ -282,6 +270,20 @@ class _TripScreenState extends State<TripScreen> {
               label: const Text('افتح المسار في خرائط قوقل'),
             ),
           if (missing.isNotEmpty) Text('بدون موقع: ${missing.join('، ')}', style: TextStyle(color: gold)),
+          if (t.via == null)
+            TextButton.icon(
+              onPressed: () async {
+                final x = await _askLink('نقطة مرور في الطريق', 'رابط المكان الذي تمر عليه');
+                if (x == null) return;
+                t
+                  ..via = x.$2
+                  ..viaRaw = x.$1
+                  ..viaAt = t.specs.length;
+                s.save(now: true);
+              },
+              icon: const Icon(Icons.add_location_outlined, size: 18),
+              label: const Text('أضف نقطة مرور في الطريق'),
+            ),
         ],
       ),
       Section(
@@ -366,6 +368,8 @@ class _TripScreenState extends State<TripScreen> {
           ),
         ],
       ),
+      // Sessions of earlier trips still going: below, out of this trip's way.
+      for (final x in s.finished.where((x) => x.inSession)) SessionCard(trip: x),
     ];
   }
 
@@ -377,6 +381,168 @@ class _TripScreenState extends State<TripScreen> {
     final to = t.dests.where((x) => x.loc != null).firstOrNull?.loc;
     if (from == null || to == null) return '';
     return routeUrl([for (var k = i + 1; k < t.specs.length; k++) ?s.pickLoc(t.specs[k]), to], origin: from);
+  }
+
+  /// The stop on the way, moved up or down among the specialists.
+  Widget _viaStop(MishwarStore s, Trip t) => _stop(
+    '•',
+    'نقطة مرور',
+    Text(t.viaRaw, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+    actions: [
+      IconButton(
+        visualDensity: VisualDensity.compact,
+        tooltip: 'نقطة المرور أبكر',
+        onPressed: t.viaAt == 0
+            ? null
+            : () {
+                t.viaAt--;
+                s.save(now: true);
+              },
+        icon: const Icon(Icons.arrow_upward, size: 18),
+      ),
+      IconButton(
+        visualDensity: VisualDensity.compact,
+        tooltip: 'نقطة المرور أبعد',
+        onPressed: t.viaAt >= t.specs.length
+            ? null
+            : () {
+                t.viaAt++;
+                s.save(now: true);
+              },
+        icon: const Icon(Icons.arrow_downward, size: 18),
+      ),
+      IconButton(
+        visualDensity: VisualDensity.compact,
+        tooltip: 'احذف نقطة المرور',
+        onPressed: () {
+          t
+            ..via = null
+            ..viaRaw = '';
+          s.save(now: true);
+        },
+        icon: const Icon(Icons.close, size: 18),
+      ),
+    ],
+    color: const Color(0xFF7A4BB8),
+  );
+
+  /// A pasted place: its text and where it is (a short link is opened to find out).
+  Future<(String, LatLng)?> _askLink(String title, String label) async {
+    final c = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          textDirection: TextDirection.ltr,
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: IconButton(
+              tooltip: 'لصق',
+              icon: const Icon(Icons.content_paste),
+              onPressed: () async => c.text = await pasteText(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('تم')),
+        ],
+      ),
+    );
+    if (raw == null || raw.isEmpty) return null;
+    var ll = parseLoc(raw);
+    if (ll == null && isShortLink(raw)) {
+      if (mounted) toast(context, 'أفتح الرابط لأعرف مكانه…');
+      ll = await resolveShort(raw);
+    }
+    if (ll == null) {
+      if (mounted) toast(context, 'لم أجد مكاناً في هذا الرابط');
+      return null;
+    }
+    return (raw, ll);
+  }
+
+  /// Where the trip sets off from: here, the previous trip's customer, a saved place, or a link.
+  Future<void> _startSheet(MishwarStore s, Trip t) async {
+    final prev = s.previousTrip(t);
+    final prevLoc = prev?.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('رتّب المختصين من…', style: Theme.of(c).textTheme.titleMedium),
+            ),
+            ListTile(
+              leading: const Icon(Icons.my_location),
+              title: const Text('موقعي الحالي'),
+              onTap: () => Navigator.pop(c, 'here'),
+            ),
+            if (prev != null && prevLoc != null)
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: Text('موقع المشوار السابق (مشوار ${prev.no})'),
+                subtitle: Text(prev.dests.map(s.districtName).where((e) => e.isNotEmpty).join('، ')),
+                onTap: () => Navigator.pop(c, 'prev'),
+              ),
+            for (final x in s.places)
+              if (x.loc != null)
+                ListTile(
+                  leading: const Icon(Icons.place_outlined),
+                  title: Text(x.name.isEmpty ? 'موقع محفوظ' : x.name),
+                  onTap: () => Navigator.pop(c, 'place:${x.id}'),
+                ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('من رابط موقع ألصقه'),
+              onTap: () => Navigator.pop(c, 'link'),
+            ),
+            if (s.places.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(
+                  'تقدر تحفظ مواقع تنطلق منها (البيت، المكتب) من إعدادات العمل الحر.',
+                  style: Theme.of(c).textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    if (pick == 'here') {
+      toast(context, 'جاري تحديد موقعك…');
+      final here = await currentLocation();
+      if (!mounted) return;
+      setState(() => _here = here);
+      if (here == null) {
+        s.orderSpecs(t);
+        s.save(now: true);
+        return toast(context, 'تعذّر تحديد موقعك. رُتّب المختصون حسب قربهم من العميل.');
+      }
+      s.startFrom(t, here, 'موقعي');
+      return toast(context, 'رُتّب المختصون من موقعك الحالي');
+    }
+    if (pick == 'prev') {
+      s.startFrom(t, prevLoc!, 'المشوار ${prev!.no}');
+      return toast(context, 'رُتّب المختصون من موقع المشوار ${prev.no}');
+    }
+    if (pick.startsWith('place:')) {
+      final x = s.places.firstWhere((p) => p.id == pick.substring(6));
+      s.startFrom(t, x.loc!, x.name.isEmpty ? 'موقع محفوظ' : x.name);
+      return toast(context, 'رُتّب المختصون من ${x.name}');
+    }
+    final x = await _askLink('رتّب من موقع', 'رابط الموقع الذي تنطلق منه');
+    if (x == null || !mounted) return;
+    s.startFrom(t, x.$2, 'الرابط');
+    toast(context, 'رُتّب المختصون من الرابط');
   }
 
   void _swap(MishwarStore s, Trip t, int a, int b) {
@@ -1989,12 +2155,14 @@ Future<void> endSession(BuildContext context, Trip t) async {
     ),
   );
   if (choice == null || !context.mounted) return;
+  // The way back opens first: once the session ends its card (this context) is gone.
+  final pts = s.returnPoints(t);
+  if (choice == 'back' && pts.length >= 2) unawaited(openLink(routeUrl(pts.sublist(1), origin: pts.first)));
+  final ctx = Navigator.of(context).context;
   await s.endSession(t, back: choice == 'back');
+  context = ctx;
   if (!context.mounted) return;
-  if (choice == 'back') {
-    final pts = s.returnPoints(t);
-    await openLink(routeUrl(pts.sublist(1), origin: pts.first));
-  } else if (choice == 'next' && s.active == null && s.drafts.isNotEmpty) {
+  if (choice == 'next' && s.active == null && s.drafts.isNotEmpty) {
     await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
   }
 }
