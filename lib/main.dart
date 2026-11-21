@@ -73,6 +73,7 @@ Future<void> main() async {
   await state.runRecurring();
   await state.load();
   final trips = MishwarStore(db);
+  MishwarStore.autoPickups = true;
   MishwarStore.onAlerts = (items) => reminders.scheduleTrip(items).catchError((Object e) => logError('trip.alerts', e));
   await trips.load();
   await state.keepFreelanceIfUsed(hasTrips: !trips.isEmpty);

@@ -30,3 +30,9 @@ String westernDigits(String s) {
 
 String formatWhen(DateTime d) => '${DateFormat('EEEE d/M', 'ar').format(d)} ${DateFormat('h:mm a', 'ar').format(d)}'
     .replaceAllMapped(RegExp('[٠-٩]'), (m) => westernDigits(m[0]!));
+
+/// «6:35 مساءً»: a time of day as the customer message says it.
+String clockText(DateTime t) {
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'صباحاً' : 'مساءً'}';
+}

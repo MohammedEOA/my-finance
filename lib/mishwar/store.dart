@@ -63,6 +63,9 @@ class MishwarStore extends ChangeNotifier {
   /// Set in tests instead of the model on the phone.
   static SmartEngine? smartEngine;
 
+  /// The pickup times follow every change that moves them (off in tests: no network).
+  static bool autoPickups = false;
+
   /// The finished trip whose group message is shown on the trips page.
   String? lastDoneId;
 
@@ -97,6 +100,11 @@ class MishwarStore extends ChangeNotifier {
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 20;
     if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
+    // Pickups worked out already (and maybe moved by hand) stay as they are.
+    _pickupSig.clear();
+    for (final t in trips) {
+      if (!t.done && t.specs.any((x) => x.pickup != null)) _pickupSig[t.id] = pickupSig(t);
+    }
   }
 
   Map<String, dynamic> toJson() => {
@@ -133,6 +141,7 @@ class MishwarStore extends ChangeNotifier {
   Future<void> save({bool now = false}) {
     notifyListeners();
     _alerts();
+    _pickupsFollow();
     _timer?.cancel();
     if (now) return _write();
     _timer = Timer(const Duration(milliseconds: 400), _write);
@@ -143,6 +152,46 @@ class MishwarStore extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     await db.setMeta(_key, jsonEncode(toJson()));
+  }
+
+  final _pickupSig = <String, String>{};
+  Timer? _pickupTimer;
+
+  /// What the pickup times of [t] depend on: the customer's place and time,
+  /// the specialists, their order and places.
+  String pickupSig(Trip t) {
+    final d = t.dests.where((x) => x.loc != null).firstOrNull;
+    if (d == null) return '';
+    final session = d.eta ?? (d.byRoute ? null : parseClock(d.time, DateTime.now()));
+    if (session == null) return '';
+    return [
+      '${d.loc!.lat},${d.loc!.lng}',
+      '${session.hour}:${session.minute}',
+      for (final x in t.specs) '${x.sid}@${pickLoc(x)?.lat},${pickLoc(x)?.lng}',
+    ].join('|');
+  }
+
+  /// A change that moves the pickups: they are worked out again a moment later.
+  void _pickupsFollow() {
+    if (!autoPickups) return;
+    final due = [
+      for (final t in openTrips)
+        if (t.specs.isNotEmpty && pickupSig(t).isNotEmpty && _pickupSig[t.id] != pickupSig(t)) t,
+    ];
+    if (due.isEmpty) return;
+    _pickupTimer?.cancel();
+    _pickupTimer = Timer(const Duration(milliseconds: 1500), () async {
+      for (final t in due) {
+        final sig = pickupSig(t);
+        if (sig.isEmpty || _pickupSig[t.id] == sig) continue;
+        _pickupSig[t.id] = sig;
+        try {
+          await setPickups(t);
+        } catch (_) {
+          _pickupSig.remove(t.id);
+        }
+      }
+    });
   }
 
   String _alertSig = '';
@@ -461,11 +510,19 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// «Are you available at 10:00 pm?» with the service and its length.
-  String availabilityMsg(ParsedOrder p, DateTime? at) {
+  String availabilityMsg(ParsedOrder p, DateTime? at, {String sid = ''}) {
     final d = Dest(id: '', services: p.services, serviceIds: p.serviceIds, hours: p.hours);
+    // With several services: only theirs when chosen already, else all of them.
+    final mine = p.jobs.where((j) => j.sids.contains(sid)).toList();
+    final jobs = p.jobs.length > 1 ? (mine.isEmpty ? p.jobs : mine) : const <Job>[];
     return [
       at == null ? 'Are you available now?' : 'Are you available at ${clockEn(at)}?',
-      '${destEnglish(d, services)} (${hoursEn(p.hours)})',
+      if (jobs.isEmpty)
+        '${destEnglish(d, services)} (${lengthEn(p.hours, perPersonOf(p.serviceIds, services))})'
+      else
+        for (final j in jobs)
+          if (j.name.trim().isNotEmpty)
+            '${jobEnglish(j, services)} (${lengthEn(j.hours, perPersonOf(j.serviceIds, services))})',
     ].join('\n');
   }
 
@@ -555,6 +612,102 @@ class MishwarStore extends ChangeNotifier {
     return (p, d);
   }
 
+  /// A customer of [t] back as «هذا ما فهمته», to look over again.
+  ParsedOrder orderOf(Trip t, Dest d) {
+    final mine = {for (final j in d.jobs) ...j.sids};
+    return ParsedOrder()
+      ..phone = d.phone
+      ..services = d.services
+      ..amount = d.amount
+      ..prepaid = d.prepaid
+      ..old = d.old
+      ..time = d.time
+      ..districtId = d.districtId
+      ..districtGuess = d.districtGuess
+      ..address = d.address
+      ..notes = d.notes
+      ..locRaw = d.locRaw
+      ..loc = d.loc
+      ..serviceIds = [...d.serviceIds]
+      ..hours = d.hours
+      ..byRoute = d.byRoute
+      ..jobs = d.jobs.length > 1 ? [for (final j in d.jobs) j.copy()] : []
+      ..specIds = [
+        for (final x in t.specs)
+          if (t.dests.length == 1 || mine.contains(x.sid)) x.sid,
+      ];
+  }
+
+  /// [p] looked over again: [d] takes it, and the specialists follow.
+  Future<void> applyOrder(Trip t, Dest d, ParsedOrder p) async {
+    final placeMoved = d.loc != p.loc;
+    d
+      ..phone = p.phone
+      ..services = p.services
+      ..amount = p.amount
+      ..prepaid = p.prepaid
+      ..old = p.old
+      ..districtGuess = p.districtGuess
+      ..address = p.address
+      ..notes = p.notes
+      ..locRaw = p.locRaw
+      ..loc = p.loc
+      ..serviceIds = [...p.serviceIds]
+      ..hours = p.hours
+      ..byRoute = p.byRoute
+      ..jobs = p.jobs.length > 1 ? [for (final j in p.jobs) j.copy()] : [];
+    if (d.time != p.time) {
+      d.time = p.time;
+      d.eta = null;
+    }
+    if (d.districtId != p.districtId) {
+      d.districtId = p.districtId;
+      final x = district(p.districtId);
+      d.fee = x == null ? 0 : districtPrice(x);
+    }
+    d.syncJobs();
+    // With one customer the trip's specialists are those ticked.
+    if (t.dests.length == 1) t.specs.removeWhere((x) => !p.specIds.contains(x.sid));
+    for (final id in p.specIds) {
+      addSpecToTrip(t, id, save: false);
+    }
+    for (final x in t.specs) {
+      final sp = specialist(x.sid);
+      if (sp != null) x.amount = specAmount(t, sp);
+    }
+    if (placeMoved) orderSpecs(t);
+    await save(now: true);
+  }
+
+  /// The registered services named in [text].
+  List<String> serviceIdsIn(String text) {
+    final t = norm(text);
+    return [
+      for (final x in services)
+        if (x.names.any((n) => norm(n).isNotEmpty && t.contains(norm(n)))) x.id,
+    ];
+  }
+
+  /// Another specialist taken by hand: a customer's one service stays with those
+  /// already there, and the newcomer is given a service in the customer's box.
+  void addAnotherSpec(Trip t, String sid) {
+    if (t.specs.isNotEmpty) {
+      for (final d in t.dests) {
+        if (d.jobs.isNotEmpty) continue;
+        d.jobs = [
+          Job(
+            name: d.services,
+            en: d.servicesEn,
+            serviceIds: [...d.serviceIds],
+            hours: d.hours,
+            sids: [for (final x in t.specs) x.sid],
+          ),
+        ];
+      }
+    }
+    addSpecToTrip(t, sid);
+  }
+
   void addSpecToTrip(Trip t, String sid, {bool save = true}) {
     if (t.specs.any((s) => s.sid == sid)) return;
     final s = specialist(sid);
@@ -574,10 +727,17 @@ class MishwarStore extends ChangeNotifier {
           if (j.sids.contains(s.id)) j,
     ];
     if (mine.isNotEmpty) {
-      return mine.fold(0, (a, j) => a + (s.amountFor(j.serviceIds) * specUnits(j.hours)).round());
+      return mine.fold(
+        0,
+        (a, j) =>
+            a + (s.amountFor(j.serviceIds) * (perPersonOf(j.serviceIds, services) ? 1 : specUnits(j.hours))).round(),
+      );
     }
-    final svc = [for (final d in t.dests) ...d.serviceIds];
-    final units = t.dests.fold<double>(1, (a, d) => specUnits(d.hours) > a ? specUnits(d.hours) : a);
+    // Services given one by one, and none of them theirs: nothing for them there.
+    final plain = t.dests.where((d) => d.jobs.isEmpty).toList();
+    if (plain.isEmpty) return 0;
+    final svc = [for (final d in plain) ...d.serviceIds];
+    final units = plain.fold<double>(1, (a, d) => specUnits(d.hours) > a ? specUnits(d.hours) : a);
     return (s.amountFor(svc) * units).round();
   }
 
@@ -753,7 +913,7 @@ class MishwarStore extends ChangeNotifier {
     return (routeUrl(pts, origin: from), miss);
   }
 
-  String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d));
+  String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d), services: services);
 
   /// Marks the trip as arrived; [weekOf] gives the freelance week of a moment
   /// (the group message adds up this week's sessions).

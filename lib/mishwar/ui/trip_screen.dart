@@ -15,7 +15,7 @@ import '../geo.dart';
 import '../messages.dart';
 import '../english.dart';
 import '../models.dart';
-import '../parser.dart' show ParsedOrder, districtAt, normPhone;
+import '../parser.dart' show ParsedOrder, afterNow, districtAt, norm, normPhone;
 import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
@@ -28,6 +28,18 @@ import 'widgets.dart';
 class OrderDraft {
   static final message = TextEditingController();
   static final location = TextEditingController();
+
+  /// The draft whose message was put back here: reading it again updates that
+  /// draft instead of making a second one. Emptying the box forgets it.
+  static String? draftId;
+  static bool _watching = false;
+  static void watch() {
+    if (_watching) return;
+    _watching = true;
+    message.addListener(() {
+      if (message.text.trim().isEmpty && location.text.trim().isEmpty) draftId = null;
+    });
+  }
 
   /// Puts shared text where it belongs: a bare link goes to the location.
   static void fill(String text) {
@@ -297,13 +309,10 @@ class _TripScreenState extends State<TripScreen> {
               'لم يُذكر مختص في الرسالة: اختر بنفسك من القائمة.',
               style: TextStyle(color: gold, fontWeight: FontWeight.w600),
             ),
-          if (t.specs.isNotEmpty)
-            OutlinedButton.icon(
-              onPressed: _timing ? null : () => _pickups(s, t),
-              icon: _timing
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.schedule, size: 18),
-              label: const Text('احسب وقت المرور على كل مختص'),
+          if (t.specs.isNotEmpty && s.pickupSig(t).isEmpty)
+            Text(
+              'وقت المرور على كل مختص يُحسب وحده حين يُعرف موقع العميل ووقت الوصول.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           for (final sp in t.specs) _specTile(s, t, sp),
           if (free.isNotEmpty)
@@ -312,7 +321,7 @@ class _TripScreenState extends State<TripScreen> {
               decoration: const InputDecoration(labelText: 'إضافة مختص', isDense: true),
               items: [for (final x in free) DropdownMenuItem(value: x.id, child: Text('${x.name} (${x.about})'))],
               onChanged: (v) {
-                if (v != null) s.addSpecToTrip(t, v);
+                if (v != null) s.addAnotherSpec(t, v);
               },
             ),
         ],
@@ -377,30 +386,6 @@ class _TripScreenState extends State<TripScreen> {
     ];
   }
 
-  bool _timing = false;
-
-  /// Each specialist's pickup: back from the session time (or on from here when it is «by the drive»).
-  Future<void> _pickups(MishwarStore s, Trip t) async {
-    final d = t.dests.where((x) => x.loc != null).firstOrNull;
-    if (d == null) return toast(context, 'حدّد موقع العميل أولاً');
-    final back = d.eta != null || (!d.byRoute && parseClock(d.time, DateTime.now()) != null);
-    if (!back && d.byRoute == false) return toast(context, 'اكتب وقت الجلسة أولاً (مثال: 10:30)');
-    setState(() => _timing = true);
-    final here = back ? null : await currentLocation();
-    final n = await s.setPickups(t, here: here ?? _here);
-    if (!mounted) return;
-    setState(() => _timing = false);
-    final missing = t.specs.length - n;
-    toast(
-      context,
-      n == 0
-          ? 'تعذّر الحساب: تأكد من مواقع المختصين والاتصال.'
-          : back
-          ? 'حُسب الوقت قبل الجلسة: الطريق مقرّباً لـ5 دقائق + 5 احتياط${missing > 0 ? ' · $missing بدون موقع' : ''}'
-          : 'حُسب من موقعك الآن${missing > 0 ? ' · $missing بدون موقع' : ''}',
-    );
-  }
-
   /// Google Maps from this specialist, past those after them, to the customer
   /// (Maps shows the time with traffic, to compare).
   String _legUrl(MishwarStore s, Trip t, TripSpec sp) {
@@ -441,24 +426,37 @@ class _TripScreenState extends State<TripScreen> {
 
   Widget _specTile(MishwarStore s, Trip t, TripSpec sp) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.5), width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Text(sp.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(width: 6),
-              genderPill(sp.male),
-              if ((s.specialist(sp.sid)?.nationality ?? '').trim().isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Pill(s.specialist(sp.sid)!.nationality.trim(), const Color(0xFF5B6B7A)),
-              ],
-              const Spacer(),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sp.name,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      [
+                        sp.male ? 'رجل' : 'امرأة',
+                        if ((s.specialist(sp.sid)?.nationality ?? '').trim().isNotEmpty)
+                          s.specialist(sp.sid)!.nationality.trim(),
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
               TextButton(onPressed: () => s.removeSpecFromTrip(t, sp), child: const Text('إزالة')),
             ],
           ),
@@ -524,6 +522,11 @@ class _TripScreenState extends State<TripScreen> {
               ],
             ],
           ),
+          if (t.dests.any((d) => d.jobs.isNotEmpty) && !t.dests.any((d) => d.jobs.any((j) => j.sids.contains(sp.sid))))
+            Text(
+              'لم تُحدَّد له خدمة بعد: اختره في خدمات العميل بالأسفل.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           WhatsAppButton(
             label: 'رسالة للمختص',
             onPressed: () {
@@ -733,9 +736,10 @@ class NewOrderCard extends StatelessWidget {
     }
     if (!context.mounted) return;
     // Show what was read so a mistake is put right before it is used.
-    final what = await reviewOrder(context, read);
+    final what = await reviewOrder(context, read, draftId: OrderDraft.draftId, quiet: true);
     // Used (started or kept as a draft): the fields empty for the next order.
     if (what == null) return;
+    OrderDraft.draftId = null;
     OrderDraft.message.clear();
     OrderDraft.location.clear();
   }
@@ -769,7 +773,13 @@ Future<List<String>?> _understand(BuildContext context, MishwarStore s, ParsedOr
 
 /// Shows what was read from an order. «صحيح» adds it to the trip, «مسودة»
 /// keeps it for later. Returns 'go', 'draft' or null (back).
-Future<String?> reviewOrder(BuildContext context, ParsedOrder p, {String? draftId}) async {
+Future<String?> reviewOrder(
+  BuildContext context,
+  ParsedOrder p, {
+  String? draftId,
+  bool quiet = false,
+  (Trip, Dest)? dest,
+}) async {
   final s = context.read<MishwarStore>();
   final before = ParsedOrder.fromJson(p.toJson());
   final what = await showModalBottomSheet<String>(
@@ -778,19 +788,41 @@ Future<String?> reviewOrder(BuildContext context, ParsedOrder p, {String? draftI
     showDragHandle: true,
     builder: (_) => ChangeNotifierProvider.value(
       value: s,
-      child: OrderReviewSheet(order: p, first: s.active == null),
+      child: OrderReviewSheet(order: p, first: s.active == null, again: dest != null),
     ),
   );
-  if (what == null && draftId != null && (p.raw.isNotEmpty || p.rawLoc.isNotEmpty)) {
-    // Back from a draft: its message as it was pasted, to read again or fix.
+  if (what == null && draftId != null && !quiet && (p.raw.isNotEmpty || p.rawLoc.isNotEmpty)) {
+    // Back from a draft: its message as it was pasted, to read again or fix
+    // (still the same draft: reading it again updates it).
+    OrderDraft.watch();
     OrderDraft.message.text = p.raw;
     OrderDraft.location.text = p.rawLoc;
+    OrderDraft.draftId = draftId;
     if (context.mounted) toast(context, 'رجعت رسالة المسودة إلى خانة الطلب');
   }
+  // «بعد ساعة» becomes the clock time it means.
+  if (what != null) p.time = afterNow(p.time, DateTime.now()) ?? p.time;
   if (what != null) {
     // Each correction teaches the reading (another name of a district, a specialist, a service).
     final learnt = s.learn(before, p);
     if (learnt.isNotEmpty && context.mounted) toast(context, 'تعلّمت: ${learnt.join('، ')}');
+  }
+  if (dest != null) {
+    final (t, d) = dest;
+    if (what == 'go') {
+      await s.applyOrder(t, d, p);
+    } else if (what == 'draft') {
+      // Back to the drafts: off the trip (and the trip goes when it had only this one).
+      await s.saveDraft(p);
+      t.dests.remove(d);
+      if (t.dests.isEmpty) {
+        await s.deleteTrip(t);
+      } else {
+        await s.save(now: true);
+      }
+      if (context.mounted) toast(context, 'حُفظ الطلب في المسودات');
+    }
+    return what;
   }
   if (what == 'draft') {
     await s.saveDraft(p, id: draftId);
@@ -902,6 +934,10 @@ class _DestCardState extends State<DestCard> {
   bool _timing = false;
 
   static String _hoursText(double h) => h == h.roundToDouble() ? '${h.toInt()}' : '$h';
+  String _distIgnored = '';
+
+  /// The arrival time +/- move from.
+  DateTime? _base(Dest d) => d.eta ?? parseClock(d.time, DateTime.now());
 
   /// From here, past the specialists, to this customer; rounded up to 5 minutes.
   Future<void> _timeFromRoute(MishwarStore s, Trip t, Dest d) async {
@@ -917,6 +953,22 @@ class _DestCardState extends State<DestCard> {
     toast(
       context,
       'الطريق ${roundUp5(min)} دقيقة${here == null ? ' (من أول مختص، لم يُحدَّد موقعك)' : ''}${s.mapsKey.isEmpty ? ' · بدون حساب الزحام' : ''}',
+    );
+  }
+
+  Widget? _mismatch(MishwarStore s, Dest d) {
+    final at = d.loc == null ? null : districtAt(d.loc!, s.districts);
+    final chosen = s.district(d.districtId);
+    if (at == null || chosen == null || at.id == chosen.id || _distIgnored == '${at.id}>${chosen.id}') return null;
+    return DistrictMismatch(
+      link: at.name,
+      chosen: chosen.name,
+      onFix: () {
+        d.districtId = at.id;
+        d.fee = s.districtPrice(at);
+        s.save(now: true);
+      },
+      onIgnore: () => setState(() => _distIgnored = '${at.id}>${chosen.id}'),
     );
   }
 
@@ -941,32 +993,56 @@ class _DestCardState extends State<DestCard> {
             )
           : null,
       children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () => reviewOrder(context, s.orderOf(t, d), dest: (t, d)),
+            icon: const Icon(Icons.fact_check_outlined, size: 18),
+            label: const Text('رجوع إلى «هذا ما فهمته»'),
+          ),
+        ),
+        FieldText(
+          key: ValueKey('$k-phone'),
+          value: d.phone,
+          label: 'جوال العميل',
+          ltr: true,
+          keyboard: TextInputType.phone,
+          onChanged: (v) {
+            d.phone = v.trim();
+            save();
+          },
+        ),
         Row(
           children: [
             Expanded(
-              child: FieldText(
-                key: ValueKey('$k-phone'),
-                value: d.phone,
-                label: 'جوال العميل',
-                ltr: true,
-                keyboard: TextInputType.phone,
-                onChanged: (v) {
-                  d.phone = v.trim();
-                  save();
+              child: InkWell(
+                key: ValueKey('$k-time'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () async {
+                  final at = await pickClock(context, d.eta ?? parseClock(d.time, DateTime.now()));
+                  if (at != null) s.setEta(d, at);
                 },
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'وقت الوصول',
+                    isDense: true,
+                    suffixIcon: Icon(Icons.schedule, size: 20),
+                  ),
+                  child: Text(d.time.isEmpty ? 'اضغط لتختار الوقت' : d.time),
+                ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FieldText(
-                key: ValueKey('$k-time'),
-                value: d.time,
-                label: 'وقت الوصول',
-                onChanged: (v) {
-                  d.time = v;
-                  save();
-                },
-              ),
+            IconButton(
+              tooltip: 'أبكر 5 دقائق',
+              visualDensity: VisualDensity.compact,
+              onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.subtract(const Duration(minutes: 5))),
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            IconButton(
+              tooltip: 'أبعد 5 دقائق',
+              visualDensity: VisualDensity.compact,
+              onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.add(const Duration(minutes: 5))),
+              icon: const Icon(Icons.add_circle_outline),
             ),
           ],
         ),
@@ -974,7 +1050,7 @@ class _DestCardState extends State<DestCard> {
           children: [
             SizedBox(
               width: 120,
-              child: d.jobs.length > 1
+              child: d.jobs.isNotEmpty
                   ? InputDecorator(
                       decoration: const InputDecoration(labelText: 'مدة الجلسة', isDense: true),
                       child: Text(_hoursText(d.hours)),
@@ -991,27 +1067,14 @@ class _DestCardState extends State<DestCard> {
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
                 onPressed: _timing ? null : () => _timeFromRoute(s, t, d),
                 icon: _timing
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.schedule, size: 18),
-                label: const Text('من الطريق'),
+                    : const Icon(Icons.route_outlined, size: 18),
+                label: const Text('احسب الوصول من الطريق'),
               ),
             ),
-            if (d.eta != null) ...[
-              IconButton(
-                tooltip: 'أبكر 5 دقائق',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => s.setEta(d, d.eta!.subtract(const Duration(minutes: 5))),
-                icon: const Icon(Icons.remove_circle_outline),
-              ),
-              IconButton(
-                tooltip: 'أبعد 5 دقائق',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => s.setEta(d, d.eta!.add(const Duration(minutes: 5))),
-                icon: const Icon(Icons.add_circle_outline),
-              ),
-            ],
           ],
         ),
         if (d.byRoute && d.eta == null)
@@ -1019,14 +1082,18 @@ class _DestCardState extends State<DestCard> {
             'الرسالة تقول إن الوقت حسب الطريق: اضغط «من الطريق» قبل إرسال رسالة الموعد.',
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if (d.jobs.length > 1)
+        if (d.jobs.isNotEmpty)
           JobsEditor(
             keyPrefix: '$k-job',
             jobs: d.jobs,
+            options: [for (final x in s.services) x.name],
+            idsOf: s.serviceIdsIn,
             people: [for (final x in t.specs) (x.sid, x.name)],
             english: (j) => jobEnglish(j, s.services),
             onChanged: () => s.jobsChanged(t, d),
             onSingle: (j) {
+              // Several specialists: the one service stays with who gives it.
+              if (t.specs.length > 1) return s.jobsChanged(t, d);
               d.jobs.clear();
               d
                 ..services = j.name
@@ -1041,10 +1108,11 @@ class _DestCardState extends State<DestCard> {
             key: ValueKey('$k-svc'),
             value: d.services,
             label: 'الخدمة',
-            maxLines: 3,
+            options: [for (final x in s.services) x.name],
             onChanged: (v) {
               d.services = v;
-              save();
+              d.serviceIds = s.serviceIdsIn(v);
+              s.jobsChanged(t, d);
             },
           ),
           FieldText(
@@ -1181,6 +1249,7 @@ class _DestCardState extends State<DestCard> {
             }
           },
         ),
+        ?_mismatch(s, d),
         FieldText(
           key: ValueKey('$k-addr'),
           value: d.address,
@@ -1195,6 +1264,7 @@ class _DestCardState extends State<DestCard> {
           value: d.notes,
           label: 'ملاحظات',
           maxLines: 3,
+          clearable: true,
           onChanged: (v) {
             d.notes = v;
             save();
@@ -1414,7 +1484,10 @@ class _ArriveSheetState extends State<_ArriveSheet> {
 class OrderReviewSheet extends StatefulWidget {
   final ParsedOrder order;
   final bool first;
-  const OrderReviewSheet({super.key, required this.order, required this.first});
+
+  /// A customer already on the trip, looked over again.
+  final bool again;
+  const OrderReviewSheet({super.key, required this.order, required this.first, this.again = false});
 
   /// While a sheet is open: a place shared from Maps goes into it.
   static void Function(String raw)? takePlace;
@@ -1428,6 +1501,11 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   bool _all = false;
   String? _asking;
   bool _finding = false;
+  String _q = '';
+  int _picked = 0;
+
+  /// The district the link falls in, when it differs from the one chosen and was not waved off.
+  String _distIgnored = '';
 
   @override
   void initState() {
@@ -1478,6 +1556,14 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   /// without anyone gets them (a guess to put right in the boxes above).
   void _toggle(ParsedOrder p, String id, bool on) => setState(() {
     if (on) {
+      // One service, one specialist: taking another lets the first go.
+      if (p.jobs.length <= 1) {
+        p.specIds.clear();
+        for (final j in p.jobs) {
+          j.sids.clear();
+        }
+        if (p.jobs.isNotEmpty) p.jobs.single.sids.add(id);
+      }
       if (!p.specIds.contains(id)) p.specIds.add(id);
       if (p.jobs.length > 1) (p.jobs.where((j) => j.sids.isEmpty).firstOrNull ?? p.jobs.first).sids.add(id);
     } else {
@@ -1494,10 +1580,28 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
     if (p.jobs.length > 1 ? p.jobs.any((j) => j.name.trim().isEmpty) : p.services.trim().isEmpty) 'الخدمة',
     if (p.amount == 0 && !p.prepaid) 'المبلغ',
     if (p.time.trim().isEmpty && !p.byRoute) 'وقت الوصول',
-    if (p.loc == null) 'الموقع',
     if (p.specIds.isEmpty) 'المختص',
     if (p.jobs.length > 1 && p.jobs.any((j) => j.sids.isEmpty)) 'مختص لكل خدمة',
   ];
+
+  /// The specialists whose name or nationality has what was typed in the search.
+  List<Specialist> _found(MishwarStore s, ParsedOrder p) => [
+    for (final x in s.suggested(p))
+      if ([...x.names, x.nationality].any((n) => norm(n).contains(_q)) || p.specIds.contains(x.id)) x,
+  ];
+
+  /// «الرابط في حي كذا وأنت اخترت حي كذا»: put it right or leave it.
+  Widget? _mismatch(MishwarStore s, ParsedOrder p) {
+    final at = p.loc == null ? null : districtAt(p.loc!, s.districts);
+    final chosen = s.district(p.districtId);
+    if (at == null || chosen == null || at.id == chosen.id || _distIgnored == '${at.id}>${chosen.id}') return null;
+    return DistrictMismatch(
+      link: at.name,
+      chosen: chosen.name,
+      onFix: () => setState(() => p.districtId = at.id),
+      onIgnore: () => setState(() => _distIgnored = '${at.id}>${chosen.id}'),
+    );
+  }
 
   /// One specialist: tick to take them; ask on WhatsApp if they are free.
   Widget _specRow(MishwarStore s, ParsedOrder p, Specialist x) {
@@ -1535,7 +1639,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                         if (!mounted) return;
                         setState(() => _asking = null);
                         await openLink(
-                          whatsappUrl(x.phone.isEmpty ? '' : normPhone(x.phone), s.availabilityMsg(p, at)),
+                          whatsappUrl(x.phone.isEmpty ? '' : normPhone(x.phone), s.availabilityMsg(p, at, sid: x.id)),
                         );
                       },
                 icon: _asking == x.id
@@ -1583,6 +1687,8 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 JobsEditor(
                   keyPrefix: 'review-job',
                   jobs: p.jobs,
+                  options: [for (final x in s.services) x.name],
+                  idsOf: s.serviceIdsIn,
                   people: [
                     for (final id in p.specIds)
                       if (s.specialist(id) != null) (id, s.specialist(id)!.name),
@@ -1603,8 +1709,11 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 FieldText(
                   value: p.services,
                   label: 'الخدمة',
-                  maxLines: 3,
-                  onChanged: (v) => setState(() => p.services = v),
+                  options: [for (final x in s.services) x.name],
+                  onChanged: (v) => setState(() {
+                    p.services = v;
+                    p.serviceIds = s.serviceIdsIn(v);
+                  }),
                 ),
                 TextButton.icon(
                   onPressed: () => setState(() {
@@ -1641,9 +1750,23 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 children: [
                   Expanded(
                     child: FieldText(
+                      key: ValueKey('review-time-$_picked'),
                       value: p.time,
                       label: 'وقت الوصول',
-                      hint: 'مثال: 10:30 مساءً',
+                      hint: 'مثال: 10:30 مساءً أو بعد ساعة',
+                      suffix: IconButton(
+                        tooltip: 'اختر من الساعة',
+                        icon: const Icon(Icons.schedule, size: 20),
+                        onPressed: () async {
+                          final at = await pickClock(context, parseClock(p.time, DateTime.now()));
+                          if (at != null) {
+                            setState(() {
+                              p.time = clockText(at);
+                              _picked++;
+                            });
+                          }
+                        },
+                      ),
                       onChanged: (v) => setState(() => p.time = v),
                     ),
                   ),
@@ -1676,7 +1799,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   for (final x in s.districts)
                     DropdownMenuItem(
                       value: x.id,
-                      child: Text('${x.name} · ${formatMoney(s.districtPrice(x))}', overflow: TextOverflow.ellipsis),
+                      child: Text(x.name, overflow: TextOverflow.ellipsis),
                     ),
                 ],
                 onChanged: (v) => setState(() => p.districtId = v ?? ''),
@@ -1701,6 +1824,12 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   if (p.loc == null && isShortLink(raw)) _findLoc(raw);
                 },
               ),
+              if (p.loc == null && !_finding)
+                Text(
+                  'بدون موقع: يمكنك البدء، لكن لن يُعرف الحي من الرابط ولن يُحسب الطريق حتى تضيفه.',
+                  style: TextStyle(color: gold),
+                ),
+              ?_mismatch(s, p),
               if (s.placesOf(p.phone).isNotEmpty) ...[
                 Text('عميل سابق: اختر أحد مواقعه أو أبقِ الموقع الجديد', style: TextStyle(color: gold)),
                 Wrap(
@@ -1730,7 +1859,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
               ],
               if (p.address.isNotEmpty) FieldText(value: p.address, label: 'العنوان', onChanged: (v) => p.address = v),
               if (p.notes.isNotEmpty)
-                FieldText(value: p.notes, label: 'ملاحظات', maxLines: 3, onChanged: (v) => p.notes = v),
+                FieldText(
+                  value: p.notes,
+                  label: 'ملاحظات',
+                  maxLines: 3,
+                  clearable: true,
+                  onChanged: (v) => p.notes = v,
+                ),
               const Divider(height: 8),
               Text('المختصون', style: theme.textTheme.titleSmall),
               if (!named)
@@ -1743,9 +1878,19 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
               if (s.specialists.isEmpty)
                 const Text('لا يوجد مختصون مسجّلون بعد.')
               else ...[
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'ابحث باسم المختص أو جنسيته',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _q = norm(v.trim())),
+                ),
                 if (p.loc != null) Text('الأقرب للعميل أولاً.', style: theme.textTheme.bodySmall),
-                for (final x in _all ? s.suggested(p) : s.suggested(p).take(6)) _specRow(s, p, x),
-                if (!_all && s.suggested(p).length > 6)
+                for (final x in _q.isNotEmpty ? _found(s, p) : (_all ? s.suggested(p) : s.suggested(p).take(6)))
+                  _specRow(s, p, x),
+                if (_q.isNotEmpty && _found(s, p).isEmpty) const Text('لا يوجد مختص بهذا الاسم.'),
+                if (_q.isEmpty && !_all && s.suggested(p).length > 6)
                   TextButton(
                     onPressed: () => setState(() => _all = true),
                     child: Text('عرض الكل (${s.suggested(p).length})'),
@@ -1761,14 +1906,23 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: _missing(p).isNotEmpty ? null : () => Navigator.pop(context, 'go'),
                 icon: const Icon(Icons.check),
-                label: Text(widget.first ? 'صحيح، ابدأ المشوار' : 'صحيح، أضف الوجهة'),
+                label: Text(
+                  widget.again
+                      ? 'صحيح، احفظ التعديل'
+                      : widget.first
+                      ? 'صحيح، ابدأ المشوار'
+                      : 'صحيح، أضف الوجهة',
+                ),
               ),
               OutlinedButton.icon(
                 onPressed: () => Navigator.pop(context, 'draft'),
                 icon: const Icon(Icons.save_outlined),
                 label: const Text('احفظ كمسودة وأكمل لاحقاً'),
               ),
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('رجوع للرسالة')),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(widget.again ? 'رجوع بدون تغيير' : 'رجوع للرسالة'),
+              ),
             ],
           ),
         ),
@@ -1890,4 +2044,19 @@ class MismatchBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A clock to choose a time from; today, or tomorrow when it is well past.
+Future<DateTime?> pickClock(BuildContext context, DateTime? base) async {
+  final now = DateTime.now();
+  final b = base ?? now;
+  final x = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay(hour: b.hour, minute: b.minute),
+    helpText: 'وقت الوصول',
+  );
+  if (x == null) return null;
+  var at = DateTime(now.year, now.month, now.day, x.hour, x.minute);
+  if (at.isBefore(now.subtract(const Duration(hours: 2)))) at = at.add(const Duration(days: 1));
+  return at;
 }

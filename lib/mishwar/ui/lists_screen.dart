@@ -836,6 +836,18 @@ class _ServicesScreenState extends State<ServicesScreen> {
           icon: const Icon(Icons.folder_outlined, size: 18),
           label: Text(x.category.isEmpty ? 'اختر القسم' : 'القسم: ${x.category}'),
         ),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('تُحسب بالساعة')),
+            ButtonSegment(value: true, label: Text('تُحسب بالشخص')),
+          ],
+          selected: {x.perPerson},
+          onSelectionChanged: (v) {
+            x.perPerson = v.first;
+            s.save(now: true);
+          },
+        ),
         FieldText(
           value: x.aliases,
           label: 'كلمات بديلة (افصل بفاصلة)',

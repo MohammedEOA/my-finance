@@ -172,6 +172,7 @@ ParsedOrder parseOrder(
   List<Specialist> specialists = const [],
   List<Service> services = const [],
   List<District> districts = const [],
+  DateTime? now,
 }) {
   final r = ParsedOrder();
   final lines = text.split(RegExp(r'\n+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
@@ -236,6 +237,7 @@ ParsedOrder parseOrder(
   }
 
   // Time
+  var afterLine = -1;
   const period = 'صباحا|صباح|مساء|مساءا|م|ص|عصرا|عصر|ظهرا|ظهر|الظهر|العصر|المغرب|العشاء|الليل|الفجر';
   for (var i = 0; i < lines.length; i++) {
     final n = nl[i];
@@ -261,14 +263,23 @@ ParsedOrder parseOrder(
       break;
     }
     if (n.startsWith(RegExp(r'بعد\s')) || n.startsWith(RegExp('الان|حالا|فوري'))) {
-      r.time = lines[i];
+      r.time = afterNow(lines[i], now ?? DateTime.now()) ?? lines[i];
       used[i] = true;
+      if (r.time != lines[i]) afterLine = i;
       break;
     }
   }
 
   // Length: «ساعتين», «ساعة ونص», «90 دقيقة», «1.5 ساعة» (not «الساعة 6»).
-  r.hours = readHours(all);
+  // («بعد ساعة» is when, not how long.)
+  r.hours = readHours(
+    afterLine < 0
+        ? all
+        : [
+            for (var i = 0; i < nl.length; i++)
+              if (i != afterLine) nl[i],
+          ].join('\n'),
+  );
   r.byRoute = RegExp(r'حسب\s*(?:ال)?(?:مسافه|طريق|مشوار|وصول)|مسافه\s*الطريق').hasMatch(all);
   if (r.byRoute && r.time.isEmpty) r.time = 'حسب الطريق';
 
@@ -315,8 +326,11 @@ ParsedOrder parseOrder(
     }
   }
   r.jobs = guessJobs(svc, r, services);
+  for (final j in r.jobs) {
+    j.name = withoutHours(j.name);
+  }
   // «مساج لشخصين» above the details is only a title.
-  r.services = (r.jobs.length > 1 ? r.jobs.map((j) => j.name) : svc).join(' + ');
+  r.services = (r.jobs.length > 1 ? r.jobs.map((j) => j.name) : svc.map(withoutHours)).join(' + ');
 
   // District: by name, else by where the location falls.
   final dm = RegExp(r'حي\s+([^\n،,.\-]+)').firstMatch(text);
@@ -413,6 +427,35 @@ District? districtAt(LatLng p, List<District> districts) {
     if (poly.length >= 3 && inPolygon(p, poly)) return d;
   }
   return null;
+}
+
+/// «بعد ساعة», «بعد ساعتين», «بعد نص ساعة», «بعد 40 دقيقة»: the clock time it
+/// means from [now], rounded up to 5 minutes; null when it is not that.
+String? afterNow(String text, DateTime now) {
+  final t = norm(text).trim();
+  if (!t.startsWith(RegExp(r'بعد\s'))) return null;
+  final h = readHours(t);
+  if (h <= 0) return null;
+  final at = now.add(Duration(minutes: (h * 60).round()));
+  final m = at.minute % 5 == 0 ? 0 : 5 - at.minute % 5;
+  return clockText(DateTime(at.year, at.month, at.day, at.hour, at.minute).add(Duration(minutes: m)));
+}
+
+/// A service's name without its length («مساج تايلندي لمدة ساعة ونصف» → «مساج تايلندي»):
+/// the length has its own box.
+String withoutHours(String name) {
+  const n = r'[\d٠-٩]+(?:[.,][\d٠-٩]+)?';
+  final re = RegExp(
+    '[(\\[]?\\s*(?:(?:ل|ب)?\\s*مد[ةه]\\s*)?'
+    '(?:$n\\s*(?:ساع[ةه]|ساعات|دقيق[ةه]|دقايق|دقائق)|ساعتين|ساعتان|(?:نص|نصف)\\s*ساع[ةه]|(?<!ال)ساع[ةه])'
+    '(?:\\s*و\\s*(?:نص|نصف|ربع))?\\s*[)\\]]?',
+  );
+  final out = name
+      .replaceAll(re, ' ')
+      .replaceAll(RegExp(r'\s{2,}'), ' ')
+      .replaceAll(RegExp(r'\s*[-–:،,]\s*$'), '')
+      .trim();
+  return out.isEmpty ? name.trim() : out;
 }
 
 /// The length of a session named in [text] (normalised), in hours; 0 when none.

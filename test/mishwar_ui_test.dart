@@ -125,6 +125,8 @@ void main() {
     await settle(tester);
     expect(find.text('هذا ما فهمته من الرسالة'), findsOneWidget);
     expect(m.active, isNull, reason: 'nothing starts before it is checked');
+    await tester.ensureVisible(find.text('رجوع للرسالة'));
+    await settle(tester);
     await tester.tap(find.text('صحيح، ابدأ المشوار'));
     await settle(tester);
     final t = m.active!;
@@ -322,6 +324,8 @@ void main() {
     m.setEta(t.dests.single, DateTime(2026, 11, 20, 18, 33));
     await settle(tester);
     expect(t.dests.single.time, '6:35 مساءً');
+    await tester.ensureVisible(find.byTooltip('أبعد 5 دقائق'));
+    await tester.pump();
     await tester.tap(find.byTooltip('أبعد 5 دقائق'));
     await settle(tester);
     expect(t.dests.single.time, '6:40 مساءً');
@@ -384,17 +388,17 @@ void main() {
     // Correct the amount before starting.
     await tester.enterText(find.widgetWithText(TextField, 'المبلغ (ريال)').last, '500');
     await tester.pump();
-    // No place yet: it cannot start, and says what is missing.
-    expect(find.text('ينقص قبل البدء: الموقع'), findsOneWidget);
+    // No place yet: it can start, with a warning.
+    expect(find.textContaining('بدون موقع: يمكنك البدء'), findsOneWidget);
     final go = find.text('صحيح، ابدأ المشوار');
-    expect(tester.widget<FilledButton>(find.ancestor(of: go, matching: find.byType(FilledButton))).onPressed, isNull);
+    expect(find.textContaining('ينقص قبل البدء'), findsNothing);
     final loc = find.widgetWithText(TextField, 'رابط الموقع (قوقل ماب أو لوكيشن واتساب)');
     await tester.ensureVisible(loc);
     await tester.enterText(loc, '24.77,46.60');
     await tester.pump();
     expect(find.textContaining('ينقص قبل البدء'), findsNothing);
-    await tester.ensureVisible(go);
-    await tester.pump();
+    await tester.ensureVisible(find.text('رجوع للرسالة'));
+    await settle(tester);
     await tester.tap(go);
     await settle(tester);
     final t = m.active!;

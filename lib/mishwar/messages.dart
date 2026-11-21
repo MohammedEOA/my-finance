@@ -15,7 +15,7 @@ const defaultArrivedTemplate = '''السلام عليكم
 وصلت عند موقعكم، أرجو التكرم بإبلاغي عند الجاهزية.''';
 
 /// The appointment message for one customer, from the template.
-String customerMessage(String template, Dest d, String districtName) {
+String customerMessage(String template, Dest d, String districtName, {List<Service> services = const []}) {
   var lines = template.split('\n');
   if (d.prepaid) {
     lines = [
@@ -26,7 +26,7 @@ String customerMessage(String template, Dest d, String districtName) {
   String or(String s) => s.trim().isEmpty ? '***' : s.trim();
   return lines
       .join('\n')
-      .replaceAll('{الخدمة}', or(d.services))
+      .replaceAll('{الخدمة}', or(destServicesAr(d, services)))
       .replaceAll('{الوقت}', or(d.time))
       .replaceAll('{الحي}', or(districtName))
       .replaceAll('{المبلغ}', tripMoney(d.amount, withCurrency: false));

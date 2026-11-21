@@ -19,6 +19,12 @@ class FieldText extends StatefulWidget {
   final Widget? suffix;
   final String? helper;
 
+  /// An × to empty it.
+  final bool clearable;
+
+  /// Choices offered as you type (the registered services); typing narrows them.
+  final List<String> options;
+
   const FieldText({
     super.key,
     required this.value,
@@ -31,6 +37,8 @@ class FieldText extends StatefulWidget {
     this.hint,
     this.suffix,
     this.helper,
+    this.clearable = false,
+    this.options = const [],
   });
 
   @override
@@ -54,23 +62,69 @@ class _FieldTextState extends State<FieldText> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: _c,
-    focusNode: _focus,
-    keyboardType: widget.keyboard,
-    maxLines: widget.maxLines,
-    minLines: widget.minLines,
-    textDirection: widget.ltr ? TextDirection.ltr : null,
-    decoration: InputDecoration(
-      labelText: widget.label,
-      hintText: widget.hint,
-      helperText: widget.helper,
-      suffixIcon: widget.suffix,
-      isDense: true,
+  Widget _field(BuildContext context, VoidCallback? submit) => ListenableBuilder(
+    listenable: _c,
+    builder: (_, _) => TextField(
+      controller: _c,
+      focusNode: _focus,
+      keyboardType: widget.keyboard,
+      maxLines: widget.maxLines,
+      minLines: widget.minLines,
+      textDirection: widget.ltr ? TextDirection.ltr : null,
+      decoration: InputDecoration(
+        labelText: widget.label,
+        hintText: widget.hint,
+        helperText: widget.helper,
+        suffixIcon:
+            widget.suffix ??
+            (widget.clearable && _c.text.isNotEmpty
+                ? IconButton(
+                    tooltip: 'امسح',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () {
+                      _c.clear();
+                      widget.onChanged('');
+                    },
+                  )
+                : null),
+        isDense: true,
+      ),
+      onChanged: widget.onChanged,
+      onSubmitted: submit == null ? null : (_) => submit(),
     ),
-    onChanged: widget.onChanged,
   );
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.options.isEmpty) return _field(context, null);
+    return RawAutocomplete<String>(
+      textEditingController: _c,
+      focusNode: _focus,
+      optionsBuilder: (v) {
+        final q = v.text.trim();
+        if (q.isEmpty) return widget.options;
+        return widget.options.where((o) => o.contains(q) && o != q);
+      },
+      onSelected: widget.onChanged,
+      fieldViewBuilder: (context, _, _, submit) => _field(context, submit),
+      optionsViewBuilder: (context, pick, options) => Align(
+        alignment: AlignmentDirectional.topStart,
+        child: Material(
+          elevation: 4,
+          borderRadius: BorderRadius.circular(12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240, maxWidth: 320),
+            child: ListView(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              children: [for (final o in options) ListTile(dense: true, title: Text(o), onTap: () => pick(o))],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// An amount in riyals, kept as halalas.
@@ -212,6 +266,10 @@ class JobsEditor extends StatelessWidget {
   final String Function(Job)? english;
   final String keyPrefix;
 
+  /// The registered services to choose from, and the ids of those a name holds.
+  final List<String> options;
+  final List<String> Function(String)? idsOf;
+
   const JobsEditor({
     super.key,
     required this.jobs,
@@ -220,6 +278,8 @@ class JobsEditor extends StatelessWidget {
     required this.onSingle,
     this.english,
     this.keyPrefix = 'job',
+    this.options = const [],
+    this.idsOf,
   });
 
   static String _hours(double h) => h == 0 ? '' : (h == h.roundToDouble() ? '${h.toInt()}' : '$h');
@@ -247,16 +307,17 @@ class JobsEditor extends StatelessWidget {
                   children: [
                     Text('الخدمة ${i + 1}', style: theme.textTheme.titleSmall),
                     const Spacer(),
-                    IconButton(
-                      tooltip: 'احذف الخدمة ${i + 1}',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () {
-                        jobs.removeAt(i);
-                        if (jobs.length == 1) return onSingle(jobs.single);
-                        onChanged();
-                      },
-                    ),
+                    if (jobs.length > 1)
+                      IconButton(
+                        tooltip: 'احذف الخدمة ${i + 1}',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () {
+                          jobs.removeAt(i);
+                          if (jobs.length == 1) return onSingle(jobs.single);
+                          onChanged();
+                        },
+                      ),
                   ],
                 ),
                 Row(
@@ -265,8 +326,10 @@ class JobsEditor extends StatelessWidget {
                       child: FieldText(
                         value: jobs[i].name,
                         label: 'الخدمة',
+                        options: options,
                         onChanged: (v) {
                           jobs[i].name = v;
+                          if (idsOf != null) jobs[i].serviceIds = idsOf!(v);
                           onChanged();
                         },
                       ),
@@ -327,6 +390,50 @@ class JobsEditor extends StatelessWidget {
           label: const Text('خدمة أخرى'),
         ),
       ],
+    );
+  }
+}
+
+/// The link's district is not the one chosen: put it right or leave it.
+class DistrictMismatch extends StatelessWidget {
+  final String link;
+  final String chosen;
+  final VoidCallback onFix;
+  final VoidCallback onIgnore;
+  const DistrictMismatch({
+    super.key,
+    required this.link,
+    required this.chosen,
+    required this.onFix,
+    required this.onIgnore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const c = Color(0xFFB4371F);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.08),
+        border: Border.all(color: c.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'الرابط في حي $link وأنت اخترت حي $chosen',
+            style: const TextStyle(color: c, fontWeight: FontWeight.w600),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(onPressed: onIgnore, child: const Text('تجاهل')),
+              FilledButton.tonal(onPressed: onFix, child: Text('صحّح إلى حي $link')),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -178,12 +178,29 @@ class Service {
   /// Its section in the services list («مساج», «أظافر» …; empty = بدون قسم).
   String category;
 
-  Service({required this.id, this.name = '', this.aliases = '', this.en = '', this.category = ''});
+  /// Counted per person (a bath, nails), not per hour (a massage).
+  bool perPerson;
+
+  Service({
+    required this.id,
+    this.name = '',
+    this.aliases = '',
+    this.en = '',
+    this.category = '',
+    this.perPerson = false,
+  });
 
   List<String> get names =>
       [name, ...aliases.split(RegExp('[,،]'))].map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'aliases': aliases, 'en': en, 'category': category};
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'aliases': aliases,
+    'en': en,
+    'category': category,
+    'perPerson': perPerson,
+  };
 
   factory Service.fromJson(Map<String, dynamic> j) => Service(
     id: j['id'] as String,
@@ -191,8 +208,37 @@ class Service {
     aliases: (j['aliases'] ?? '') as String,
     en: (j['en'] ?? '') as String,
     category: (j['category'] ?? '') as String,
+    perPerson: j['perPerson'] == true,
   );
 }
+
+/// Whether [ids] are all services counted per person (none: per hour).
+bool perPersonOf(List<String> ids, List<Service> services) {
+  if (ids.isEmpty) return false;
+  for (final id in ids) {
+    final x = services.where((s) => s.id == id).firstOrNull;
+    if (x == null || !x.perPerson) return false;
+  }
+  return true;
+}
+
+/// «1.5 ساعة», «ساعتان» … as a plain number: «1 ساعة», «2 ساعة».
+String hoursAr(double h) {
+  final x = h <= 0 ? 1.0 : h;
+  return '${x == x.roundToDouble() ? x.toInt() : x} ساعة';
+}
+
+/// A service as the customer reads it: its name with its length («مساج (1.5 ساعة)»).
+String serviceWithHours(String name, double hours, bool perPerson) =>
+    perPerson || hours <= 0 || name.trim().isEmpty ? name.trim() : '${name.trim()} (${hoursAr(hours)})';
+
+/// The services of [d] for the customer's message, each with its length.
+String destServicesAr(Dest d, List<Service> services) => d.jobs.length > 1
+    ? d.jobs
+          .where((j) => j.name.trim().isNotEmpty)
+          .map((j) => serviceWithHours(j.name, j.hours, perPersonOf(j.serviceIds, services)))
+          .join(' + ')
+    : serviceWithHours(d.services, d.hours, perPersonOf(d.serviceIds, services));
 
 /// A specialist on one trip, with what they get for it.
 class TripSpec {

@@ -10,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'geo.dart';
 
+export 'text.dart' show clockText;
+
 /// Opens WhatsApp, Google Maps or any link in its own app.
 Future<bool> openLink(String url) async {
   try {
@@ -57,10 +59,7 @@ Future<String?> expandShortLink(String url) async {
     for (var i = 0; i < 8; i++) {
       final req = await client.getUrl(cur!);
       req.followRedirects = false;
-      req.headers.set(
-        'User-Agent',
-        _desktopUa,
-      );
+      req.headers.set('User-Agent', _desktopUa);
       final res = await req.close().timeout(const Duration(seconds: 10));
       final loc = res.headers.value('location');
       await res.drain<void>();
@@ -218,9 +217,3 @@ Future<Drive?> _osrm(List<LatLng> points) async {
 
 /// Minutes rounded up to the next 5 (33 → 35).
 int roundUp5(int minutes) => (minutes + 4) ~/ 5 * 5;
-
-/// «6:35 مساءً»: a time of day as the customer message says it.
-String clockText(DateTime t) {
-  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
-  return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'صباحاً' : 'مساءً'}';
-}
