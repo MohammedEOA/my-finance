@@ -234,4 +234,11 @@ void main() {
       expect(p('0551234567\nمساج\n$text').time, want, reason: text);
     }
   });
+
+  test('«حسب مسافة الطريق» is the time only, not the address or a note', () {
+    final r = p('0551234567\nمساج\n300 ريال\nالوقت حسب مسافة الطريق\nشارع التحلية فيلا 4');
+    expect(r.byRoute, isTrue);
+    expect(r.address, isNot(contains('مسافة')));
+    expect(r.notes, isNot(contains('مسافة')));
+  });
 }

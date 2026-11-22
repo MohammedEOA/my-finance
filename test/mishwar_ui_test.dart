@@ -400,7 +400,8 @@ void main() {
     final sara = find.text('سارة');
     expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(sara).dy), reason: 'the asked nationality first');
     expect(find.text('متاح؟'), findsWidgets);
-    expect(find.text('نورة'), findsNothing, reason: 'paid later (the centre\'s own): not suggested');
+    final order = m.suggested(m.parse('مساج', '')).map((x) => x.name).toList();
+    expect(order.last, 'نورة', reason: 'paid later (the centre\'s own): after the others');
     await shot(tester, 'trip-review');
     await tester.ensureVisible(first);
     await tester.pump();
@@ -623,7 +624,7 @@ void main() {
     await tester.tap(find.text('اقرأ الطلب وابدأ'));
     await settle(tester);
     expect(find.textContaining('عميل سابق'), findsOneWidget);
-    await tester.tap(find.text('حي الملقا · فيلا 12'));
+    await tester.tap(find.textContaining('حي الملقا · فيلا 12 · آخر مرة'));
     await settle(tester);
     final go = find.text('صحيح، ابدأ المشوار');
     await tester.ensureVisible(go);

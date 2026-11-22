@@ -226,7 +226,7 @@ List<String> applySmart(
     got.add('الحي');
   }
   final address = str('address');
-  if (p.address.isEmpty && address.isNotEmpty) {
+  if (p.address.isEmpty && address.isNotEmpty && !byRouteRe.hasMatch(norm(address))) {
     p.address = address;
     got.add('العنوان');
   }

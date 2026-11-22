@@ -330,8 +330,12 @@ ParsedOrder parseOrder(
     final v = x == null ? null : double.tryParse(x.$1.replaceAll(':', '.'));
     if (v != null && v > 0 && v <= 6) r.hours = v;
   }
-  r.byRoute = RegExp(r'حسب\s*(?:ال)?(?:مسافه|طريق|مشوار|وصول)|مسافه\s*الطريق').hasMatch(all);
+  r.byRoute = byRouteRe.hasMatch(all);
   if (r.byRoute && r.time.isEmpty) r.time = 'حسب الطريق';
+  // That line is the time: not an address or a note too.
+  for (var i = 0; i < nl.length; i++) {
+    if (byRouteRe.hasMatch(nl[i])) used[i] = true;
+  }
 
   // Nationality and gender asked for.
   for (final x in specialists) {
@@ -406,6 +410,9 @@ ParsedOrder parseOrder(
   r.notes = notes.join(' • ');
   return r;
 }
+
+/// «حسب مسافة الطريق»: the time follows the drive (on normalised text).
+final byRouteRe = RegExp(r'حسب\s*(?:ال)?(?:مسافه|طريق|مشوار|وصول)|مسافه\s*الطريق');
 
 /// «لشخصين», «لـ3 أشخاص»: a line that only says how many people.
 final _forPeople = RegExp(r'ل\s*(?:ـ\s*)?(?:شخصين|\d+\s*(?:اشخاص|شخص)|(?:ثلاث|ثلاثه|اربع|اربعه)\s*اشخاص)');

@@ -54,9 +54,21 @@ class OrderDraft {
   }
 }
 
-/// Text shared into the app: a place for the open trip's customer who has
-/// none yet goes straight there; anything else waits in the order fields.
-void takeShared(BuildContext context, String text) {
+/// A place's text as kept: only its link when it has one («دبوس مثبت
+/// https://…» → the link), so editing it never loses the place.
+String linkOnly(String v) {
+  final u = findUrl(v);
+  return u.isNotEmpty ? u : v.trim();
+}
+
+/// Where shared text went: into the page already open (nothing to open),
+/// to an open trip's customer, or to a new order's fields.
+enum SharedTo { here, trip, order }
+
+/// Text shared into the app: a place while an order is being looked over or
+/// added stays on that page; one for the open trip's customer who has none
+/// yet goes straight there; anything else waits in the order fields.
+SharedTo takeShared(BuildContext context, String text) {
   final s = context.read<MishwarStore>();
   final t = s.active;
   final url = findUrl(text);
@@ -65,7 +77,15 @@ void takeShared(BuildContext context, String text) {
       (url.isNotEmpty || parseLoc(text) != null) && rest.replaceAll(RegExp(r'[^ء-ي\d]'), '').length < 25;
   // The order being checked takes the place first.
   final sheet = OrderReviewSheet.takePlace;
-  if (onlyLocation && sheet != null) return sheet(url.isNotEmpty ? url : text.trim());
+  if (onlyLocation && sheet != null) {
+    sheet(url.isNotEmpty ? url : text.trim());
+    return SharedTo.here;
+  }
+  // «إضافة مشوار» is open: it goes into its fields, without leaving it.
+  if (sheet != null || TripScreen.adding > 0) {
+    OrderDraft.fill(text);
+    return SharedTo.here;
+  }
   final waiting = t?.dests.where((d) => d.loc == null && d.locRaw.isEmpty).firstOrNull;
   if (onlyLocation && waiting != null) {
     waiting.locRaw = text.trim();
@@ -81,9 +101,10 @@ void takeShared(BuildContext context, String text) {
       s.orderSpecs(t!);
       s.save(now: true);
     }
-    return;
+    return SharedTo.trip;
   }
   OrderDraft.fill(text);
+  return SharedTo.order;
 }
 
 /// «المشاوير»: with [add], a new trip (or a draft to finish); otherwise the
@@ -92,6 +113,9 @@ void takeShared(BuildContext context, String text) {
 class TripScreen extends StatefulWidget {
   final bool add;
   const TripScreen({super.key, this.add = false});
+
+  /// «إضافة مشوار» pages open now (a place shared then goes into them).
+  static int adding = 0;
 
   @override
   State<TripScreen> createState() => _TripScreenState();
@@ -107,6 +131,7 @@ class _TripScreenState extends State<TripScreen> {
   void initState() {
     super.initState();
     _store = context.read<MishwarStore>();
+    if (widget.add) TripScreen.adding++;
     // Trips and their money live in the personal space.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<AppState>().toPersonalSpace();
@@ -117,6 +142,7 @@ class _TripScreenState extends State<TripScreen> {
 
   @override
   void dispose() {
+    if (widget.add) TripScreen.adding--;
     _store.flush();
     _scroll.dispose();
     _pages?.dispose();
@@ -1478,8 +1504,9 @@ class _DestCardState extends State<DestCard> {
                   onPressed: () => openLink(findUrl(d.locRaw)),
                 )
               : null,
+          clearable: true,
           onChanged: (v) async {
-            d.locRaw = v.trim();
+            d.locRaw = linkOnly(v);
             final ll = parseLoc(d.locRaw);
             s.setDestLoc(d, ll);
             if (ll == null && isShortLink(d.locRaw)) {
@@ -1779,10 +1806,14 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   /// The district the link falls in, when it differs from the one chosen and was not waved off.
   String _distIgnored = '';
 
+  /// Bumped when the place is set from outside the box (shared, a past place): the box shows it.
+  int _locGen = 0;
+
   @override
   void initState() {
     super.initState();
     final p = widget.order;
+    p.locRaw = linkOnly(p.locRaw);
     if (p.loc == null && isShortLink(p.locRaw)) _findLoc(p.locRaw);
     OrderReviewSheet.takePlace = _shared;
   }
@@ -1796,7 +1827,9 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   void _shared(String raw) {
     if (!mounted) return;
     final p = widget.order;
+    raw = linkOnly(raw);
     setState(() {
+      _locGen++;
       p.locRaw = raw;
       _setLoc(parseLoc(raw));
     });
@@ -2091,12 +2124,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 ],
               ),
               FieldText(
-                key: ValueKey('review-loc-${p.loc == null}'),
+                key: ValueKey('review-loc-$_locGen'),
                 value: p.locRaw,
                 label: 'رابط الموقع (قوقل ماب أو لوكيشن واتساب)',
                 ltr: true,
+                clearable: true,
                 onChanged: (v) {
-                  final raw = v.trim();
+                  final raw = linkOnly(v);
                   setState(() {
                     p.locRaw = raw;
                     _setLoc(parseLoc(raw));
@@ -2117,16 +2151,25 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   runSpacing: 6,
                   children: [
                     for (final x in s.placesOf(p.phone))
-                      ChoiceChip(
+                      InputChip(
                         label: Text(
                           [
                             if (s.districtName(x).isNotEmpty) 'حي ${s.districtName(x)}',
                             if (x.address.isNotEmpty) x.address,
+                            // Two places in one district: told apart by when they were last used.
+                            if (s.trips.where((t) => t.dests.contains(x)).firstOrNull case final t?)
+                              'آخر مرة ${formatShortDate(t.createdAt)}',
                           ].join(' · ').ifEmpty('موقع سابق'),
                           overflow: TextOverflow.ellipsis,
                         ),
+                        deleteIcon: const Icon(Icons.map_outlined, size: 18),
+                        deleteButtonTooltipMessage: 'افتحه في الخرائط',
+                        onDeleted: x.loc == null
+                            ? null
+                            : () => openLink('https://maps.google.com/?q=${x.loc!.lat},${x.loc!.lng}'),
                         selected: p.loc != null && x.loc != null && distanceKm(p.loc!, x.loc!) < 0.15,
                         onSelected: (_) => setState(() {
+                          _locGen++;
                           p.old = true;
                           p.loc = x.loc;
                           p.locRaw = x.locRaw;
@@ -2137,15 +2180,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   ],
                 ),
               ],
-              if (p.address.isNotEmpty) FieldText(value: p.address, label: 'العنوان', onChanged: (v) => p.address = v),
-              if (p.notes.isNotEmpty)
-                FieldText(
-                  value: p.notes,
-                  label: 'ملاحظات',
-                  maxLines: 3,
-                  clearable: true,
-                  onChanged: (v) => p.notes = v,
-                ),
+              FieldText(
+                key: ValueKey('review-addr-$_locGen'),
+                value: p.address,
+                label: 'العنوان',
+                onChanged: (v) => p.address = v,
+              ),
+              FieldText(value: p.notes, label: 'ملاحظات', maxLines: 3, clearable: true, onChanged: (v) => p.notes = v),
               const Divider(height: 8),
               Text('المختصون', style: theme.textTheme.titleSmall),
               if (!named)

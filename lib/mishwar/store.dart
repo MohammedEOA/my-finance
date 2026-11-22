@@ -798,14 +798,15 @@ class MishwarStore extends ChangeNotifier {
   List<Specialist> suggested(ParsedOrder p, {Set<String> first = const {}}) {
     final chosen = chosenCount;
     int score(Specialist x) =>
-        (first.contains(x.id) ? 0 : 4) +
+        (first.contains(x.id) ? 0 : 8) +
+        // The centre's own (paid later) come after the others.
+        (x.later && !first.contains(x.id) ? 4 : 0) +
         (p.nationality.isNotEmpty && sameNationality(x.nationality, p.nationality) ? 0 : 2) +
         (p.male != null && x.male != p.male ? 1 : 0);
     double far(Specialist x) => x.loc == null || p.loc == null ? 1e6 : distanceKm(x.loc!, p.loc!);
-    // Only those paid on the spot are asked; the centre's own (paid later) aren't suggested.
     return [
       for (final x in specialists)
-        if ((!x.later && x.available) || p.specIds.contains(x.id)) x,
+        if (x.available || p.specIds.contains(x.id)) x,
     ]..sort((a, b) {
       var c = score(a).compareTo(score(b));
       if (c == 0) c = (chosen[b.id] ?? 0).compareTo(chosen[a.id] ?? 0);

@@ -111,9 +111,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (text == null || !mounted) return;
     SharedIn.text.value = null;
     if (!context.read<AppState>().showFreelance) return;
+    // Into the page already open («إضافة مشوار», «هذا ما فهمته»): stay there.
+    final to = takeShared(context, text);
+    if (to == SharedTo.here) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
-    takeShared(context, text);
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripScreen()));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TripScreen(add: to == SharedTo.order)));
   }
 
   /// A tapped notification opens the tab it is about.
