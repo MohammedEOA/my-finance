@@ -1,0 +1,289 @@
+import '../data/models.dart';
+import '../util/format.dart';
+import 'app_state.dart';
+import 'freelance.dart';
+
+/// One line of a month's plan: a category, a bill or a debt.
+class PlanLine {
+  final String name;
+
+  /// Expected in the month (for this month: the whole month).
+  final int expected;
+
+  /// Already in this month (0 for later months).
+  final int done;
+
+  /// What the expectation stands on: «حد» (the limit set), «متوسط» (the
+  /// last 3 months), «متكرر» (a recurring bill/income), «دين».
+  final String basis;
+  final String? categoryId;
+  final String? debtId;
+
+  /// The monthly limit set for the category (expenses only).
+  final int? limit;
+
+  /// The last 3 months' monthly average (categories only).
+  final int average;
+  const PlanLine(
+    this.name,
+    this.expected, {
+    this.done = 0,
+    required this.basis,
+    this.categoryId,
+    this.debtId,
+    this.limit,
+    this.average = 0,
+  });
+
+  /// Still to come in the month.
+  int get left => expected - done < 0 ? 0 : expected - done;
+}
+
+/// A month's expected budget.
+class MonthPlan {
+  final DateTime month;
+  final List<PlanLine> income;
+  final List<PlanLine> expenses;
+  final List<PlanLine> debtsOut;
+  final List<PlanLine> debtsIn;
+
+  /// Balance of all accounts at the start (this month: now) and the end.
+  final int startBalance;
+  const MonthPlan(this.month, this.income, this.expenses, this.debtsOut, this.debtsIn, this.startBalance);
+
+  static int _sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.expected);
+  static int _left(List<PlanLine> l) => l.fold(0, (a, x) => a + x.left);
+
+  int get incomeTotal => _sum(income) + _sum(debtsIn);
+  int get outTotal => _sum(expenses) + _sum(debtsOut);
+
+  /// The month's whole income less all its spending and debt payments.
+  int get net => incomeTotal - outTotal;
+
+  int get endBalance => startBalance + _left(income) + _left(debtsIn) - _left(expenses) - _left(debtsOut);
+}
+
+/// A hint to make the budget better.
+class BudgetHint {
+  final String text;
+
+  /// warn: a problem; tip: an advice; good: going well.
+  final String level;
+
+  /// A limit to set with one tap: (category, amount).
+  final (String, int)? setLimit;
+  const BudgetHint(this.text, this.level, {this.setLimit});
+}
+
+/// The budget of this month and the months after, from the bills and
+/// recurring income, the debts' payment plans, and each category's usual
+/// spending and income (its limit when one is set).
+extension Forecast on AppState {
+  static bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month;
+
+  /// A category's monthly average over the last 3 full months, by hand only
+  /// (not bills made by the app, not debt movements).
+  int averageOf(String categoryId, TxnKind kind, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final from = DateTime(n.year, n.month - 3), to = DateTime(n.year, n.month);
+    var sum = 0;
+    for (final t in txns) {
+      if (t.kind != kind || t.categoryId != categoryId || t.debtId != null || t.id.startsWith('r-')) continue;
+      if (t.date.isBefore(from) || !t.date.isBefore(to)) continue;
+      sum += t.amount;
+    }
+    // Months with records only (a new app has fewer than 3).
+    final first = txns.isEmpty ? n : txns.map((t) => t.date).reduce((a, b) => a.isBefore(b) ? a : b);
+    final since = DateTime(first.year, first.month);
+    var months = 0;
+    for (var k = 1; k <= 3; k++) {
+      if (!DateTime(n.year, n.month - k).isBefore(since)) months++;
+    }
+    return months <= 0 ? 0 : sum ~/ months;
+  }
+
+  /// What a category had in [month] (by hand only, as in [averageOf]).
+  int _doneIn(String categoryId, TxnKind kind, DateTime month) =>
+      txnsInMonth(month)
+          .where((t) => t.kind == kind && t.categoryId == categoryId && t.debtId == null && !t.id.startsWith('r-'))
+          .fold(0, (a, t) => a + t.amount);
+
+  /// The plan of [month] (this month or a later one).
+  MonthPlan planFor(DateTime month, {int? startBalance, DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final m = DateTime(month.year, month.month);
+    final current = _same(m, n);
+    final monthEnd = DateTime(m.year, m.month + 1, 0);
+    final prevEnd = DateTime(m.year, m.month, 0);
+
+    // Recurring: each time it falls in the month (this month: what is not paid yet, arrears too).
+    final recIn = <PlanLine>[], recOut = <PlanLine>[];
+    final billCategories = <String, int>{};
+    for (final r in recurring.where((r) => r.active && r.kind != TxnKind.transfer)) {
+      var amount = current ? r.arrears : 0;
+      var d = r.nextDate;
+      var first = true;
+      for (var guard = 0; !d.isAfter(monthEnd) && guard < 400; guard++) {
+        if (r.endDate != null && d.isAfter(r.endDate!)) break;
+        if (!d.isBefore(DateTime(m.year, m.month)) || current) amount += first && current ? billLeft(r) : r.amount;
+        first = false;
+        d = r.after(d);
+      }
+      if (r.fromCategory && r.categoryId != null) {
+        // Paid through its category's expenses: counted in the category.
+        billCategories[r.categoryId!] = (billCategories[r.categoryId!] ?? 0) + (current ? r.amount : amount);
+        continue;
+      }
+      if (amount <= 0) continue;
+      final name = r.note.isNotEmpty ? r.note : (category(r.categoryId)?.name ?? 'عملية متكررة');
+      (r.kind == TxnKind.income ? recIn : recOut).add(PlanLine(name, amount, basis: 'متكرر', categoryId: r.categoryId));
+    }
+
+    // Categories: the limit when set, else the usual (and never below a bill paid through it).
+    PlanLine? cat(Category c, TxnKind kind) {
+      final avg = averageOf(c.id, kind, now: n);
+      final limit = kind == TxnKind.expense ? budgetFor(c.id)?.amount : null;
+      final bill = billCategories[c.id] ?? 0;
+      var expected = limit ?? avg;
+      if (expected < bill) expected = bill;
+      final done = current ? _doneIn(c.id, kind, m) : 0;
+      if (expected == 0 && done == 0) return null;
+      return PlanLine(
+        c.name,
+        expected < done ? done : expected,
+        done: done,
+        basis: limit != null ? 'حد' : (bill > 0 && bill >= avg ? 'متكرر' : 'متوسط'),
+        categoryId: c.id,
+        limit: limit,
+        average: avg,
+      );
+    }
+
+    final income = [...recIn, for (final c in categoriesOf(TxnKind.income)) ?cat(c, TxnKind.income)]
+      ..sort((a, b) => b.expected.compareTo(a.expected));
+    final expenses = [...recOut, for (final c in categoriesOf(TxnKind.expense)) ?cat(c, TxnKind.expense)]
+      ..sort((a, b) => b.expected.compareTo(a.expected));
+
+    // Debts: what their plans and installments ask in the month.
+    final out = <PlanLine>[], inn = <PlanLine>[];
+    final notFreelance = nonFreelanceLeft();
+    for (final d in debts) {
+      var due = dueOnDebtBy(d, monthEnd) - (current ? 0 : dueOnDebtBy(d, prevEnd));
+      final rest = d.direction == DebtDirection.iOwe ? notFreelance[d.id] : null;
+      // The freelance money held for them is apart (weekly).
+      if (rest != null && due > rest) due = rest;
+      if (due <= 0) continue;
+      (d.direction == DebtDirection.iOwe ? out : inn).add(PlanLine(d.person, due, basis: 'دين', debtId: d.id));
+    }
+    if (current && freelanceOwed > 0) {
+      out.add(
+        PlanLine('${freelanceWeekly.isEmpty ? 'العمل الحر' : freelanceWeekly} (الأسبوعي)', freelanceOwed, basis: 'دين'),
+      );
+    }
+    return MonthPlan(m, income, expenses, out, inn, startBalance ?? totalBalance);
+  }
+
+  /// This month and the [count] − 1 after it, each starting from the last one's end.
+  List<MonthPlan> plans({int count = 6, DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final out = <MonthPlan>[];
+    int? start;
+    for (var i = 0; i < count; i++) {
+      final p = planFor(DateTime(n.year, n.month + i), startBalance: start, now: n);
+      out.add(p);
+      start = p.endBalance;
+    }
+    return out;
+  }
+
+  /// Hints to make the budget better, the most pressing first.
+  List<BudgetHint> budgetHints(List<MonthPlan> months, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final out = <BudgetHint>[];
+    if (months.isEmpty) return out;
+    final cur = months.first;
+
+    // The balance falling below zero.
+    final low = months.where((p) => p.endBalance < 0).firstOrNull;
+    if (low != null) {
+      out.add(
+        BudgetHint(
+          'رصيدك المتوقع ينزل تحت الصفر نهاية ${formatMonth(low.month)} (${formatMoney(low.endBalance)}). خفّض مصروفاً أو أجّل دفعة دين.',
+          'warn',
+        ),
+      );
+    }
+    // Months spending more than they bring.
+    for (final p in months.where((p) => p.net < 0).take(2)) {
+      out.add(
+        BudgetHint('${formatMonth(p.month)}: المصروفات والأقساط أكثر من الدخل بـ ${formatMoney(-p.net)}.', 'warn'),
+      );
+    }
+    // Over the limit, or going faster than the month.
+    final day = n.day, days = DateTime(n.year, n.month + 1, 0).day;
+    for (final l in cur.expenses.where((l) => l.limit != null)) {
+      if (l.done > l.limit!) {
+        out.add(BudgetHint('تجاوزت حد ${l.name} بـ ${formatMoney(l.done - l.limit!)} هذا الشهر.', 'warn'));
+      } else if (day >= 5 && l.done > l.limit! * day / days * 1.2) {
+        final pace = (l.done * days / day).round();
+        out.add(
+          BudgetHint(
+            '${l.name}: بهذه السرعة تصل ${formatMoney(pace)} نهاية الشهر، وحدّك ${formatMoney(l.limit!)}.',
+            'warn',
+          ),
+        );
+      }
+    }
+    // Debt payments heavy against income.
+    final debtOut = cur.debtsOut.fold(0, (a, x) => a + x.expected);
+    if (cur.incomeTotal > 0 && debtOut > cur.incomeTotal * 0.4) {
+      out.add(
+        BudgetHint(
+          'أقساط الديون هذا الشهر ${(debtOut * 100 / cur.incomeTotal).round()}% من دخلك. الأفضل أقل من 40%: وزّع خطة السداد على أشهر أكثر.',
+          'tip',
+        ),
+      );
+    }
+    // The biggest categories with no limit: one tap sets the usual less 10%.
+    final noLimit =
+        cur.expenses
+            .where((l) => l.categoryId != null && l.limit == null && l.basis == 'متوسط' && l.average > 0)
+            .toList()
+          ..sort((a, b) => b.average.compareTo(a.average));
+    for (final l in noLimit.take(3)) {
+      final target = (l.average * 0.9 / 5000).floor() * 5000;
+      if (target <= 0) continue;
+      out.add(
+        BudgetHint(
+          '${l.name} بلا حد، ومتوسطه ${formatMoney(l.average)} شهرياً. حدّ ${formatMoney(target)} يوفّر ${formatMoney(l.average - target)}.',
+          'tip',
+          setLimit: (l.categoryId!, target),
+        ),
+      );
+    }
+    // A limit far above what is really spent.
+    for (final l in cur.expenses.where((l) => l.limit != null && l.average > 0 && l.limit! > l.average * 1.5)) {
+      final target = ((l.average * 1.1) / 5000).ceil() * 5000;
+      out.add(
+        BudgetHint(
+          'حد ${l.name} (${formatMoney(l.limit!)}) أعلى بكثير من صرفك المعتاد (${formatMoney(l.average)}). حد أقرب للواقع يحرّر ${formatMoney(l.limit! - target)} للتخطيط.',
+          'tip',
+          setLimit: (l.categoryId!, target),
+        ),
+      );
+    }
+    // Saving rate.
+    if (cur.incomeTotal > 0 && cur.net > 0) {
+      final rate = (cur.net * 100 / cur.incomeTotal).round();
+      out.add(
+        BudgetHint(
+          rate >= 10
+              ? 'يتبقى لك هذا الشهر ${formatMoney(cur.net)} ($rate% من الدخل). جيد، خصّص جزءاً منه لهدف ادخار.'
+              : 'يتبقى لك هذا الشهر $rate% فقط من الدخل. المقترح 10% على الأقل.',
+          rate >= 10 ? 'good' : 'tip',
+        ),
+      );
+    }
+    return out;
+  }
+}

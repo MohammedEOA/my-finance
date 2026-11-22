@@ -22,6 +22,7 @@ import 'package:my_finance/mishwar/ui/trip_screen.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/prefs.dart';
+import 'package:my_finance/ui/budgets_screen.dart';
 import 'package:my_finance/ui/feedback.dart';
 import 'package:my_finance/ui/freelance_screen.dart';
 import 'package:provider/provider.dart';
@@ -903,6 +904,56 @@ void main() {
     await tester.tap(find.byTooltip('حذف الرسالة'));
     await settle(tester);
     expect(m.examples, isEmpty);
+  });
+  testWidgets('the budget: this month and the next, hints, a limit with one tap', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      final n = DateTime.now();
+      final acc = s.accounts.first.id;
+      final food = s.categoriesOf(TxnKind.expense).first.id;
+      for (var k = 1; k <= 3; k++) {
+        await s.saveTxn(
+          Txn(
+            id: 'bf$k',
+            kind: TxnKind.expense,
+            amount: 120000,
+            accountId: acc,
+            categoryId: food,
+            date: DateTime(n.year, n.month - k, 8),
+          ),
+        );
+      }
+      final last = DateTime(n.year, n.month + 1, 0);
+      await s.saveRecurring(
+        Recurring(
+          id: 'sal',
+          kind: TxnKind.income,
+          amount: 900000,
+          accountId: acc,
+          categoryId: s.categoriesOf(TxnKind.income).first.id,
+          frequency: Frequency.monthly,
+          startDate: last,
+          nextDate: last,
+          note: 'الراتب',
+        ),
+      );
+    });
+    await show(tester, s, m, const BudgetsScreen());
+    expect(find.textContaining('الموازنة المتوقعة'), findsOneWidget);
+    expect(find.text('مؤشرات لتحسين ميزانيتك'), findsOneWidget);
+    await shot(tester, 'budget');
+    await tester.tap(find.byType(ChoiceChip).at(1));
+    await settle(tester);
+    expect(find.textContaining('الرصيد أول الشهر'), findsOneWidget);
+    await tester.tap(find.byType(ChoiceChip).first);
+    await settle(tester);
+    final apply = find.textContaining('اعتمد الحد').first;
+    await tester.ensureVisible(apply);
+    await settle(tester);
+    await tester.tap(apply);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await settle(tester);
+    expect(s.budgets, hasLength(1));
   });
 }
 

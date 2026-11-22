@@ -74,10 +74,10 @@ List<_Entry> _tools(AppState s) => [
   ),
   _Entry(
     Icons.pie_chart_outline,
-    'الميزانيات',
-    'حد شهري لكل تصنيف',
+    'الميزانية',
+    'الموازنة المتوقعة للأشهر القادمة، ومؤشرات، وحد لكل تصنيف',
     (c) => _push(c, const BudgetsScreen()),
-    words: 'حد ميزانية',
+    words: 'حد ميزانية موازنة توقع مؤشرات',
   ),
   _Entry(
     Icons.flag_outlined,
