@@ -181,6 +181,8 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
       RegExp(r'\bat\s*[:：]?\s*([^\n;]+)', caseSensitive: false),
       RegExp(r'(?:الى|إلى|الي|المستفيد)\s*[:：]\s*([^\d\n;*][^\n;]*)'),
       RegExp(r'(?:من|المرسل)\s*[:：]\s*([^\d\n;*][^\n;]*)'),
+      // «من1234; فلان الفلاني»: the sender's name after their account.
+      RegExp(r'(?:من|المرسل)\s*[:：]?\s*[\d*xX×•]{3,}\s*;\s*([^\d\n;*][^\n;]*)'),
       RegExp(r'\b(?:to|from)\s*[:：]\s*([^\d\n;*][^\n;]*)', caseSensitive: false),
     ]) {
       final m = p.firstMatch(text);
@@ -195,8 +197,11 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
   }
 
   // Card or account numbers: the first is mine; after «إلى/to» is the other side.
-  const masked = r'[*xX•.\s]{0,10}(\d{4})(?!\d)';
-  final mine =
+  const masked = r'[*xX×•.\s]{0,10}(\d{4})(?!\d)';
+  // «لـ1234» at a line's start: the account the money reached (mine); «من»
+  // is then the sender's.
+  final reached = RegExp('(?:^|\n)\\s*لـ?\\s*[:：]?\\s*$masked').firstMatch(text);
+  final mine0 =
       RegExp(
         '(?:بطاقة|البطاقة|مدى|حساب|الحساب|من|card|account|acct|a/c|from)\\s*[:：]?\\s*(?:رقم\\s*)?$masked',
         caseSensitive: false,
@@ -204,10 +209,12 @@ BankSms? parseBankSms(String raw, {DateTime? now}) {
       // Some banks show only 3 digits of the account («من:848»); only after a colon,
       // so «أكثر من 500 ريال» is not taken for an account.
       RegExp(r'(?:من|حساب|بطاقة|from|account|card)\s*[:：]\s*(\d{3})(?!\d)', caseSensitive: false).firstMatch(text);
-  final other = RegExp(
+  final other0 = RegExp(
     '(?:الى|إلى|الي|لحساب|المستفيد|to)\\s*[:：]?\\s*(?:حساب\\s*)?(?:رقم\\s*)?$masked',
     caseSensitive: false,
   ).firstMatch(text);
+  final mine = reached ?? mine0;
+  final other = reached != null ? mine0 : other0;
   // A real bank transaction names the card or account it touched; a shop's or an
   // instalment app's notice (Amazon, Tabby …) does not, whatever its wording.
   if (mine == null && other == null && !_account.hasMatch(folded)) return null;

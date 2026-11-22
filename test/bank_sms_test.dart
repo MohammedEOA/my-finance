@@ -136,4 +136,18 @@ void main() {
   test('a sum after «من» is not an account', () {
     expect(parseBankSms('خصم 20% على مشترياتك بأكثر من 500 ريال'), isNull);
   });
+
+  test('incoming transfer: «لـ» is my account, «من…; name» the sender', () {
+    final m = parseBankSms(
+      'حوالة داخلية واردة بـSR 750\nلـ3842\nمن2155; فلان الفلاني\n26/11/22 22:09',
+      now: DateTime(2026, 11, 22, 22, 14),
+    )!;
+    expect(m.amount, 75000);
+    expect(m.kind, TxnKind.income);
+    expect(m.transfer, isTrue);
+    expect(m.last4, '3842');
+    expect(m.otherLast4, '2155');
+    expect(m.merchant, 'فلان الفلاني');
+    expect(m.date, DateTime(2026, 11, 22, 22, 9));
+  });
 }
