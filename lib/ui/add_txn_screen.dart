@@ -49,8 +49,6 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   String? _toAccountId;
   late DateTime _date;
 
-  /// The month it counts for, picked by hand (null: the usual one).
-  DateTime? _forMonth;
   String? _error;
   late final String _id = widget.existing?.id ?? newId();
   late String? _receipt = widget.existing?.receipt;
@@ -126,14 +124,13 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   /// An expense paid by bank transfer: its fee is recorded with it.
   bool _withFee = false;
 
-  /// The month the transaction counts for in reports and the budget: the
-  /// one picked, else the one it had, else the usual (a salary in a
-  /// month's last days counts for the next month).
-  DateTime _monthFor(AppState s) {
-    if (_forMonth != null) return _forMonth!;
+  /// The month the transaction counts for in reports and the budget: a
+  /// bill payment keeps its due month, a salary in a month's last days
+  /// counts for the next month, anything else for its date's month.
+  DateTime? _monthFor(AppState s) {
     final e = widget.existing;
-    if (e != null && e.otherMonth) return e.month;
-    return s.autoMonth(_kind, _categoryId, _date) ?? DateTime(_date.year, _date.month);
+    if (e != null && e.id.startsWith('r-') && e.otherMonth) return e.month;
+    return s.autoMonth(_kind, _categoryId, _date);
   }
 
   /// The date was picked by hand (otherwise freelance uses the work day).
@@ -255,7 +252,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount|$_forMonth';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount';
   // A new entry counts as changed only once something was typed (switching
   // between expense/income/transfer alone is not an edit).
   bool get _dirty =>
@@ -743,7 +740,6 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                 }
               },
             ),
-            if (!_isFreelance(s) && _kind != TxnKind.transfer) _monthChips(s),
             if (_isFreelance(s))
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
@@ -778,35 +774,6 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// «يُحسب لشهر»: the month before the date's, its own, or the one after.
-  Widget _monthChips(AppState s) {
-    final chosen = _monthFor(s);
-    final own = DateTime(_date.year, _date.month);
-    final months = [DateTime(own.year, own.month - 1), own, DateTime(own.year, own.month + 1)];
-    if (!months.contains(chosen)) months.add(chosen);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('يُحسب في التقارير والميزانية لشهر', style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final m in months)
-                ChoiceChip(
-                  label: Text(formatMonth(m)),
-                  selected: m == chosen,
-                  onSelected: (_) => setState(() => _forMonth = m),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }
