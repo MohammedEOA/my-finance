@@ -717,3 +717,67 @@ class StartPlace {
     loc: LatLng.fromJson(j['loc']),
   );
 }
+
+/// What a field of an order is called in a learnt word («زمن الوصول» → the time).
+const lessonFields = {'time': 'الوقت', 'amount': 'المبلغ', 'hours': 'مدة الجلسة'};
+
+/// A word learnt from my corrections: the number after it in a message is
+/// [field] («زمن الوصول 9» → the time is 9).
+class LabelRule {
+  final String id;
+  String label;
+  String field;
+  bool on;
+  int used;
+  DateTime at;
+  LabelRule({required this.id, required this.label, required this.field, this.on = true, this.used = 0, DateTime? at})
+    : at = at ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    'field': field,
+    'on': on,
+    'used': used,
+    'at': at.toIso8601String(),
+  };
+
+  factory LabelRule.fromJson(Map<String, dynamic> j) => LabelRule(
+    id: j['id'] as String,
+    label: (j['label'] ?? '') as String,
+    field: (j['field'] ?? 'time') as String,
+    on: j['on'] != false,
+    used: (j['used'] as num?)?.toInt() ?? 0,
+    at: DateTime.tryParse('${j['at']}'),
+  );
+}
+
+/// A message I corrected, with what it really says: shown to the smart
+/// reading as an example before it reads a message like it.
+class ReadExample {
+  final String id;
+  String message;
+
+  /// The smart reading's keys (amount, service, hours, time, district, address) and their right values.
+  Map<String, String> answer;
+  bool on;
+  DateTime at;
+  ReadExample({required this.id, required this.message, required this.answer, this.on = true, DateTime? at})
+    : at = at ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'message': message,
+    'answer': answer,
+    'on': on,
+    'at': at.toIso8601String(),
+  };
+
+  factory ReadExample.fromJson(Map<String, dynamic> j) => ReadExample(
+    id: j['id'] as String,
+    message: (j['message'] ?? '') as String,
+    answer: {for (final e in ((j['answer'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'},
+    on: j['on'] != false,
+    at: DateTime.tryParse('${j['at']}'),
+  );
+}

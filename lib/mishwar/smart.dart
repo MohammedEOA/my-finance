@@ -134,7 +134,11 @@ const smartSystem =
     '"nationality": الجنسية المطلوبة أو ""، '
     '"prepaid": true إذا ذُكر أن المبلغ مدفوع أو محوّل مسبقاً وإلا false.';
 
-String smartPrompt(String message) => 'الرسالة:\n$message\n\nJSON:';
+/// The message to read, after examples of messages I corrected and what they really said.
+String smartPrompt(String message, {List<ReadExample> examples = const []}) => [
+  for (final x in examples) 'مثال صحّحه صاحب الجوال:\nالرسالة:\n${x.message}\n\nJSON: ${jsonEncode(x.answer)}\n\n',
+  'الرسالة:\n$message\n\nJSON:',
+].join();
 
 /// The JSON object in a model's reply (it may wrap it in text or ```).
 Map<String, dynamic>? smartJson(String? reply) {

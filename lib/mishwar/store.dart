@@ -13,6 +13,7 @@ import 'geo.dart';
 import 'messages.dart';
 import 'models.dart';
 import 'smart.dart';
+import 'text.dart' show westernDigits;
 import 'parser.dart';
 
 /// The trips (المشاوير) part of the freelance section: specialists, districts,
@@ -78,6 +79,11 @@ class MishwarStore extends ChangeNotifier {
   /// Places to set off from, kept in the settings.
   List<StartPlace> places = [];
 
+  /// «التصحيحات التلقائية»: words learnt from my corrections, and corrected
+  /// messages shown to the smart reading as examples.
+  List<LabelRule> rules = [];
+  List<ReadExample> examples = [];
+
   /// The pickup times follow every change that moves them (off in tests: no network).
   static bool autoPickups = false;
 
@@ -113,6 +119,8 @@ class MishwarStore extends ChangeNotifier {
     smartModel = (j['smart_model'] ?? '') as String;
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
     places = [for (final e in list('places')) StartPlace.fromJson(e)];
+    rules = [for (final e in list('rules')) LabelRule.fromJson(e)];
+    examples = [for (final e in list('examples')) ReadExample.fromJson(e)];
     seeded = j['seeded'] == true;
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 10;
     approachOn = j['approach_on'] != false;
@@ -148,6 +156,8 @@ class MishwarStore extends ChangeNotifier {
     'smart_model': smartModel,
     'drafts': drafts.map((e) => e.toJson()).toList(),
     'places': places.map((e) => e.toJson()).toList(),
+    'rules': rules.map((e) => e.toJson()).toList(),
+    'examples': examples.map((e) => e.toJson()).toList(),
     'seeded': seeded,
     'alert_lead': alertLead,
     'approach_on': approachOn,
@@ -419,8 +429,110 @@ class MishwarStore extends ChangeNotifier {
   }
 
   // ---------- trips ----------
-  ParsedOrder parse(String text, String loc) =>
-      parseOrder(text, loc, specialists: specialists, services: services, districts: districts);
+  ParsedOrder parse(String text, String loc) {
+    final p = parseOrder(text, loc, specialists: specialists, services: services, districts: districts, rules: rules);
+    for (final id in p.rulesUsed) {
+      rules.where((x) => x.id == id).firstOrNull?.used++;
+    }
+    if (p.rulesUsed.isNotEmpty) save();
+    return p;
+  }
+
+  /// The words before [number] on the message's line with it («زمن الوصول» in «زمن الوصول 9»).
+  static String? labelBefore(String raw, String number) {
+    for (final line in raw.split('\n')) {
+      final t = westernDigits(line);
+      final m = RegExp('(^|[^\\d.:])${RegExp.escape(number)}(?![\\d])').firstMatch(t);
+      if (m == null) continue;
+      final words = t
+          .substring(0, m.start + m[1]!.length)
+          .replaceAll(RegExp(r'[^ء-ي\s]'), ' ')
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      if (words.isEmpty) continue;
+      return words.skip(words.length > 3 ? words.length - 3 : 0).join(' ');
+    }
+    return null;
+  }
+
+  /// Saves what my corrections of an order teach: the word before a number
+  /// I set by hand, and the message itself as an example.
+  List<String> _learnFields(ParsedOrder before, ParsedOrder after) {
+    final out = <String>[];
+    final raw = after.raw.isNotEmpty ? after.raw : before.raw;
+    if (raw.trim().isEmpty) return out;
+    String n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+    final changed = <String, String>{
+      if (after.time != before.time && RegExp(r'\d').hasMatch(westernDigits(after.time)))
+        'time': RegExp(r'\d{1,2}(?::\d{2})?').firstMatch(westernDigits(after.time))![0]!,
+      if (after.amount != before.amount && after.amount > 0) 'amount': n(after.amount / 100),
+      if (after.hours != before.hours && after.hours > 0) 'hours': n(after.hours),
+    };
+    for (final e in changed.entries) {
+      final label = labelBefore(raw, e.value);
+      if (label == null) continue;
+      if (rules.any((x) => x.field == e.key && norm(x.label) == norm(label))) continue;
+      rules.add(LabelRule(id: newId(), label: label, field: e.key));
+      out.add('«$label» = ${lessonFields[e.key]}');
+    }
+    final fixed =
+        changed.isNotEmpty ||
+        after.services.trim() != before.services.trim() ||
+        after.districtId != before.districtId ||
+        after.address.trim() != before.address.trim();
+    if (fixed) {
+      final at = parseClock(after.time, DateTime.now());
+      examples.add(
+        ReadExample(
+          id: newId(),
+          message: raw.length > 800 ? raw.substring(0, 800) : raw,
+          answer: {
+            if (after.amount > 0) 'amount': n(after.amount / 100),
+            if (after.services.trim().isNotEmpty) 'service': after.services.trim(),
+            if (after.hours > 0) 'hours': n(after.hours),
+            if (at != null) 'time': '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}',
+            if ((district(after.districtId)?.name ?? after.districtGuess).isNotEmpty)
+              'district': district(after.districtId)?.name ?? after.districtGuess,
+            if (after.address.trim().isNotEmpty) 'address': after.address.trim(),
+          },
+        ),
+      );
+      // The latest 40 are kept.
+      if (examples.length > 40) examples.removeRange(0, examples.length - 40);
+    }
+    return out;
+  }
+
+  /// The corrected messages most like [text] (by shared words), for the smart reading.
+  List<ReadExample> examplesFor(String text, {int max = 2}) {
+    Set<String> words(String t) => norm(t).split(RegExp(r'[^ء-ي]+')).where((w) => w.length >= 3).toSet();
+    final mine = words(text);
+    final scored = [
+      for (final x in examples)
+        if (x.on) (x, words(x.message).intersection(mine).length),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return [
+      for (final (x, n) in scored.take(max))
+        if (n > 0) x,
+    ];
+  }
+
+  void saveRule(LabelRule x) {
+    if (!rules.contains(x)) rules.add(x);
+    save(now: true);
+  }
+
+  void removeRule(LabelRule x) {
+    rules.remove(x);
+    save(now: true);
+  }
+
+  void removeExample(ReadExample x) {
+    examples.remove(x);
+    save(now: true);
+  }
 
   /// Learns from what was corrected on the check after reading, so the same
   /// wording is read right next time. Returns what was learnt (for a note).
@@ -461,7 +573,8 @@ class MishwarStore extends ChangeNotifier {
         out.add('خدمة «$svc»');
       }
     }
-    if (out.isNotEmpty) save(now: true);
+    out.addAll(_learnFields(before, after));
+    save(now: true);
     return out;
   }
 
@@ -1061,7 +1174,7 @@ class MishwarStore extends ChangeNotifier {
     final m = smartModelById(smartModel);
     final engine = smartEngine ?? (m == null ? null : GemmaEngine(m));
     if (engine == null) return null;
-    final j = smartJson(await engine.ask(smartSystem, smartPrompt(text)));
+    final j = smartJson(await engine.ask(smartSystem, smartPrompt(text, examples: examplesFor(text))));
     if (j == null) return null;
     return applySmart(p, j, specialists: specialists, services: services, districts: districts);
   }

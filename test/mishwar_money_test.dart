@@ -7,6 +7,7 @@ import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
+import 'package:my_finance/mishwar/smart.dart';
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
@@ -344,5 +345,30 @@ void main() {
     expect(m.approachMsg(t.specs[1]), "Hi نورة, I'm 2 minutes away, please be ready 🚗");
     m.setApproach(on: false);
     expect(m.approachDue, isEmpty);
+  });
+
+  test('التصحيحات التلقائية: a corrected time teaches the word before it, and the message is an example', () {
+    const msg = '0551234567\nمساج\nالتوقيت المطلوب 9\nالمبلغ 300';
+    final before = m.parse(msg, '')..raw = msg;
+    expect(before.time, '');
+    expect(before.notes, contains('التوقيت'));
+    final after = ParsedOrder.fromJson(before.toJson())..time = '9 مساءً';
+    final learnt = m.learn(before, after);
+    expect(learnt, contains('«التوقيت المطلوب» = الوقت'));
+    expect(m.examples.single.answer['time'], '21:00');
+    expect(m.examples.single.answer['amount'], '300');
+
+    // The next message with the same words: read by the learnt word, not left in the notes.
+    final next = m.parse('0551234567\nمساج\nالتوقيت المطلوب 10', '');
+    expect(next.time, '10 مساءً');
+    expect(next.notes, isNot(contains('التوقيت')));
+    expect(m.rules.single.used, 1);
+    // Turned off: not used.
+    m.rules.single.on = false;
+    expect(m.parse('0551234567\nمساج\nالتوقيت المطلوب 8', '').time, '');
+
+    // The smart reading sees the example before a message like it.
+    expect(m.examplesFor('مساج التوقيت المطلوب 7').single.id, m.examples.single.id);
+    expect(smartPrompt('x', examples: m.examplesFor('مساج التوقيت')), contains('"time":"21:00"'));
   });
 }

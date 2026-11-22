@@ -12,6 +12,9 @@ class ParsedOrder {
   bool prepaid = false;
   bool old = false;
   String time = '';
+
+  /// The learnt words that read this order (not kept).
+  final rulesUsed = <String>[];
   String districtId = '';
   String districtGuess = '';
   String address = '';
@@ -174,6 +177,7 @@ ParsedOrder parseOrder(
   List<Specialist> specialists = const [],
   List<Service> services = const [],
   List<District> districts = const [],
+  List<LabelRule> rules = const [],
   DateTime? now,
 }) {
   final r = ParsedOrder();
@@ -181,6 +185,23 @@ ParsedOrder parseOrder(
   final nl = lines.map(norm).toList();
   final used = List.filled(lines.length, false);
   final all = norm(text);
+
+  /// A word learnt from my corrections for [field]: the number after it (and the line it is on).
+  (String, String?, int)? learnt(String field) {
+    for (final x in rules) {
+      final label = norm(x.label).trim();
+      if (!x.on || x.field != field || label.isEmpty) continue;
+      final re = RegExp('(?:^|\\s)${RegExp.escape(label)}\\s*[:=\\-]?\\s*(\\d{1,5}(?:[:.]\\d{1,2})?)\\s*([ء-ي]+)?');
+      for (var i = 0; i < nl.length; i++) {
+        final m = re.firstMatch(westernDigits(nl[i]));
+        if (m == null) continue;
+        r.rulesUsed.add(x.id);
+        used[i] = true;
+        return (m[1]!, m[2], i);
+      }
+    }
+    return null;
+  }
 
   // Phone
   for (var i = 0; i < lines.length; i++) {
@@ -223,6 +244,11 @@ ParsedOrder parseOrder(
       r.amount = (double.parse(m[1]!) * 100).round();
       used[i] = true;
     }
+  }
+  if (r.amount == 0) {
+    final x = learnt('amount');
+    final v = x == null ? null : double.tryParse(x.$1.replaceAll(':', '.'));
+    if (v != null) r.amount = (v * 100).round();
   }
   if (r.amount == 0) {
     for (var i = 0; i < lines.length; i++) {
@@ -274,6 +300,21 @@ ParsedOrder parseOrder(
     }
   }
 
+  if (r.time.isEmpty) {
+    final x = learnt('time');
+    if (x != null) {
+      final clock = x.$1.replaceAll('.', ':');
+      final h = int.tryParse(clock.split(':').first) ?? 99;
+      final word = x.$2 ?? '';
+      final p = RegExp(r'^(صباح|صباحا|ص)$').hasMatch(word)
+          ? 'صباحاً'
+          : RegExp(r'^(مساء|مساءا|م)$').hasMatch(word) || h <= 12
+          ? 'مساءً'
+          : '';
+      if (h <= 23) r.time = '$clock $p'.trim();
+    }
+  }
+
   // Length: «ساعتين», «ساعة ونص», «90 دقيقة», «1.5 ساعة» (not «الساعة 6»).
   // («بعد ساعة» is when, not how long.)
   r.hours = readHours(
@@ -284,6 +325,11 @@ ParsedOrder parseOrder(
               if (i != afterLine) nl[i],
           ].join('\n'),
   );
+  if (r.hours == 0) {
+    final x = learnt('hours');
+    final v = x == null ? null : double.tryParse(x.$1.replaceAll(':', '.'));
+    if (v != null && v > 0 && v <= 6) r.hours = v;
+  }
   r.byRoute = RegExp(r'حسب\s*(?:ال)?(?:مسافه|طريق|مشوار|وصول)|مسافه\s*الطريق').hasMatch(all);
   if (r.byRoute && r.time.isEmpty) r.time = 'حسب الطريق';
 

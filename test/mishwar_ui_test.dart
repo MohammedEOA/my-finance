@@ -15,6 +15,7 @@ import 'package:my_finance/mishwar/parser.dart' show districtAt;
 import 'package:my_finance/mishwar/smart.dart' show SmartEngine;
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/mishwar/finance.dart';
+import 'package:my_finance/mishwar/ui/lessons_screen.dart';
 import 'package:my_finance/mishwar/ui/lists_screen.dart';
 import 'package:my_finance/mishwar/ui/report_screen.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
@@ -875,6 +876,33 @@ void main() {
     await tester.tap(first);
     await settle(tester);
     expect(m.active, t);
+  });
+  testWidgets('التصحيحات التلقائية: learnt words and corrected messages, turned off and edited', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.rules.add(LabelRule(id: 'r1', label: 'زمن الوصول', field: 'time', used: 3));
+    m.examples.add(
+      ReadExample(
+        id: 'e1',
+        message: 'مساج سويدي ساعة\nزمن الوصول 9\n300',
+        answer: {'amount': '300', 'service': 'مساج سويدي', 'hours': '1', 'time': '21:00'},
+      ),
+    );
+    await show(tester, s, m, const LessonsScreen());
+    expect(find.text('«زمن الوصول» ← الوقت'), findsOneWidget);
+    expect(find.text('استُخدمت 3 مرة'), findsOneWidget);
+    await shot(tester, 'trip-lessons');
+    await tester.tap(find.byType(Switch).first);
+    await settle(tester);
+    expect(m.rules.single.on, isFalse);
+    await tester.tap(find.text('«زمن الوصول» ← الوقت'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'زمن الوصول'), 'موعد الحضور');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(m.rules.single.label, 'موعد الحضور');
+    await tester.tap(find.byTooltip('حذف الرسالة'));
+    await settle(tester);
+    expect(m.examples, isEmpty);
   });
 }
 

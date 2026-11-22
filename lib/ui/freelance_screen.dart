@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../mishwar/store.dart';
 import '../mishwar/ui/history_screen.dart';
+import '../mishwar/ui/lessons_screen.dart';
 import '../mishwar/ui/lists_screen.dart';
 import '../mishwar/ui/report_screen.dart';
 import '../mishwar/ui/trip_screen.dart';
@@ -85,8 +86,13 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
           // Rarely needed now that trips record what they bring in.
           PopupMenuButton<String>(
             tooltip: 'المزيد',
-            onSelected: (v) => v == 'pdf' ? _statement(context) : openFreelanceForm(context, null),
+            onSelected: (v) => switch (v) {
+              'pdf' => _statement(context),
+              'lessons' => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LessonsScreen())),
+              _ => openFreelanceForm(context, null),
+            },
             itemBuilder: (_) => [
+              if (trips != null) const PopupMenuItem(value: 'lessons', child: Text('التصحيحات التلقائية')),
               const PopupMenuItem(value: 'add', child: Text('استلام مبلغ يدوي (بدون مشوار)')),
               if (weekly.isNotEmpty) PopupMenuItem(value: 'pdf', child: Text('كشف حساب $weekly (PDF)')),
             ],
