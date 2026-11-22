@@ -716,7 +716,7 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             const Spacer(),
             if (s.specialists.length > 1)
               IconButton(
-                tooltip: 'انسخ خدماته وأسعاره لمختصين آخرين',
+                tooltip: 'انسخ أسعاره أو خدماته وأسعاره لمختصين آخرين',
                 onPressed: () => _copyTo(context, s, x),
                 icon: const Icon(Icons.copy_all_outlined),
               ),
@@ -1300,20 +1300,33 @@ class _ServicePricesState extends State<_ServicePrices> {
 /// Picks the specialists who take [from]'s prices and way of payment.
 Future<void> _copyTo(BuildContext context, MishwarStore s, Specialist from) async {
   final picked = <String>{};
+  var pricesOnly = false;
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, set) {
         final others = s.specialists.where((x) => x.id != from.id).toList();
         return AlertDialog(
-          title: Text('نفس خدمات وأسعار ${from.name.isEmpty ? 'هذا المختص' : from.name}'),
+          title: Text('النسخ من ${from.name.isEmpty ? 'هذا المختص' : from.name}'),
           content: SizedBox(
             width: double.maxFinite,
             child: ListView(
               shrinkWrap: true,
               children: [
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('الخدمات والأسعار')),
+                    ButtonSegment(value: true, label: Text('الأسعار فقط')),
+                  ],
+                  selected: {pricesOnly},
+                  onSelectionChanged: (v) => set(() => pricesOnly = v.first),
+                ),
+                const SizedBox(height: 6),
                 Text(
-                  'تُنسخ أسعار الخدمات، والمبلغ المعتاد، و«يستلم الآن/على الحساب».',
+                  pricesOnly
+                      ? 'تتغيّر أسعار الخدمات التي يقدّمها كل مختص فقط، ولا تُضاف له خدمات جديدة.'
+                      : 'تُنسخ الخدمات بأسعارها، والمبلغ المعتاد، و«يستلم الآن/على الحساب».',
                   style: Theme.of(c).textTheme.bodySmall,
                 ),
                 for (final sex in [false, true])
@@ -1352,8 +1365,10 @@ Future<void> _copyTo(BuildContext context, MishwarStore s, Specialist from) asyn
     ),
   );
   if (ok != true) return;
-  s.copyPrices(from, s.specialists.where((x) => picked.contains(x.id)));
-  if (context.mounted) toast(context, 'نُسخت الخدمات والأسعار إلى ${picked.length} مختص');
+  s.copyPrices(from, s.specialists.where((x) => picked.contains(x.id)), pricesOnly: pricesOnly);
+  if (context.mounted) {
+    toast(context, '${pricesOnly ? 'نُسخت الأسعار' : 'نُسخت الخدمات والأسعار'} إلى ${picked.length} مختص');
+  }
 }
 
 /// The driver's prices besides each district's: hours, specialists, fixed extra.

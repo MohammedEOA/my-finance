@@ -311,7 +311,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('تعديل سارة'));
     await settle(tester);
-    await tester.tap(find.byTooltip('انسخ خدماته وأسعاره لمختصين آخرين').first);
+    await tester.tap(find.byTooltip('انسخ أسعاره أو خدماته وأسعاره لمختصين آخرين').first);
     await settle(tester);
     await tester.tap(find.text('كل النساء'));
     await tester.pump();

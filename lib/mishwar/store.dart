@@ -1232,8 +1232,15 @@ class MishwarStore extends ChangeNotifier {
     orderSections({for (final k in order) k == from ? to : k}.toList());
   }
 
-  void copyPrices(Specialist from, Iterable<Specialist> to) {
+  /// With [pricesOnly], only the prices of the services each already gives change.
+  void copyPrices(Specialist from, Iterable<Specialist> to, {bool pricesOnly = false}) {
     for (final x in to) {
+      if (pricesOnly) {
+        for (final k in x.prices.keys.toList()) {
+          if (from.prices.containsKey(k)) x.prices[k] = from.prices[k]!;
+        }
+        continue;
+      }
       x.prices = {...from.prices};
       x.later = from.later;
       x.fee = from.fee;

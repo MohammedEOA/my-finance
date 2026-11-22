@@ -387,4 +387,15 @@ void main() {
     expect(m.examplesFor('مساج التوقيت المطلوب 7').single.id, m.examples.single.id);
     expect(smartPrompt('x', examples: m.examplesFor('مساج التوقيت')), contains('"time":"21:00"'));
   });
+
+  test('copy: prices only changes the prices of the services each already gives', () {
+    final a = Specialist(id: 'a', name: 'A', prices: {'s1': 10000, 's2': 8000});
+    final b = Specialist(id: 'b', name: 'B', prices: {'s1': 9000});
+    final c = Specialist(id: 'c', name: 'C', prices: {'s1': 9000});
+    m.specialists = [a, b, c];
+    m.copyPrices(a, [b], pricesOnly: true);
+    expect(b.prices, {'s1': 10000});
+    m.copyPrices(a, [c]);
+    expect(c.prices, {'s1': 10000, 's2': 8000});
+  });
 }
