@@ -13,6 +13,7 @@ import '../store.dart';
 import '../text.dart';
 import '../../ui/search_box.dart';
 import '../../util/error_log.dart';
+import 'report_screen.dart' show TimingView;
 import 'widgets.dart';
 
 void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
@@ -499,7 +500,16 @@ class SpecialistEditScreen extends StatelessWidget {
       appBar: AppBar(title: Text(isNew ? 'مختص جديد' : 'تعديل المختص')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 96),
-        children: [_SpecialistCard(sp: sp, isNew: isNew)],
+        children: [
+          _SpecialistCard(sp: sp, isNew: isNew),
+          if (!isNew)
+            Section(
+              title: 'الالتزام بمدة الجلسة',
+              children: [
+                TimingView(sessionTiming(s.finished, sid: sp.id), empty: 'لا جلسات منتهية بزر «انتهت الجلسة» بعد.'),
+              ],
+            ),
+        ],
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(

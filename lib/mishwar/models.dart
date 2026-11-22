@@ -406,6 +406,9 @@ class Dest {
   /// Its services one by one, each with its specialists and hours (empty = the one in [services]).
   List<Job> jobs;
 
+  /// The session needs decorating and setting up: [decorMinutes] more.
+  bool decor;
+
   Dest({
     required this.id,
     this.phone = '',
@@ -427,6 +430,7 @@ class Dest {
     this.eta,
     this.servicesEn = '',
     List<Job>? jobs,
+    this.decor = false,
   }) : serviceIds = serviceIds ?? [],
        jobs = jobs ?? [];
 
@@ -464,6 +468,7 @@ class Dest {
     'eta': eta?.toIso8601String(),
     'servicesEn': servicesEn,
     'jobs': [for (final x in jobs) x.toJson()],
+    'decor': decor,
   };
 
   factory Dest.fromJson(Map<String, dynamic> j) => Dest(
@@ -487,8 +492,18 @@ class Dest {
     eta: DateTime.tryParse('${j['eta']}'),
     servicesEn: (j['servicesEn'] ?? '') as String,
     jobs: jobsFromJson(j['jobs']),
+    decor: j['decor'] == true,
   );
 }
+
+/// Minutes a session with decorating and setting up takes more.
+const decorMinutes = 10;
+
+/// Minutes over the set length a specialist may take before it counts as late.
+const sessionGrace = 10;
+
+/// Minutes after the customer's time my arrival may be before it counts as late.
+const arriveGrace = 5;
 
 /// Hours counted for the driver: up to one hour is one; more is rounded up.
 int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
@@ -573,6 +588,12 @@ class Trip {
   /// The specialists were taken back after it.
   bool returned;
 
+  /// The customer's time, kept at «وصلت» (to see whether I came on time).
+  DateTime? dueAt;
+
+  /// The specialists' order was changed by hand: it is not put in order again by itself.
+  bool manualOrder;
+
   Trip({
     required this.id,
     required this.no,
@@ -600,6 +621,8 @@ class Trip {
     this.kmReturn = 0,
     this.sessionEnd,
     this.returned = false,
+    this.dueAt,
+    this.manualOrder = false,
   }) : specs = specs ?? [],
        dests = dests ?? [];
 
@@ -627,11 +650,24 @@ class Trip {
   /// What is really owed after the driver's fixed extra is kept.
   int get owed => remaining - rates.bonus;
 
-  /// The session's set length in minutes (the longest customer's; one hour if not said).
+  /// Decorating and setting up is needed at one of the customers.
+  bool get decor => dests.any((d) => d.decor);
+
+  /// The session's set length in minutes (the longest customer's; one hour if
+  /// not said), with [decorMinutes] more for decorating.
   int get plannedMinutes {
     final h = dests.fold<double>(0, (a, d) => d.hours > a ? d.hours : a);
-    return h <= 0 ? 60 : (h * 60).round();
+    return (h <= 0 ? 60 : (h * 60).round()) + (decor ? decorMinutes : 0);
   }
+
+  /// Minutes the session went over its set length (below zero: shorter).
+  int? get overMinutes => actualMinutes == null ? null : actualMinutes! - plannedMinutes;
+
+  /// Minutes counted late for the specialists: over the set length, less [sessionGrace].
+  int? get sessionLate => overMinutes == null ? null : (overMinutes! > sessionGrace ? overMinutes! - sessionGrace : 0);
+
+  /// Minutes I came after the customer's time (below zero: early).
+  int? get arriveLate => doneAt == null || dueAt == null ? null : doneAt!.difference(dueAt!).inMinutes;
 
   /// How long it really took, from «وصلت» to «انتهت الجلسة».
   int? get actualMinutes => doneAt == null || sessionEnd == null ? null : sessionEnd!.difference(doneAt!).inMinutes;
@@ -668,6 +704,8 @@ class Trip {
     'kmReturn': kmReturn,
     'sessionEnd': sessionEnd?.toIso8601String(),
     'returned': returned,
+    'dueAt': dueAt?.toIso8601String(),
+    'manualOrder': manualOrder,
   };
 
   factory Trip.fromJson(Map<String, dynamic> j) => Trip(
@@ -697,6 +735,8 @@ class Trip {
     kmReturn: (j['kmReturn'] as num?)?.toDouble() ?? 0,
     sessionEnd: DateTime.tryParse('${j['sessionEnd']}'),
     returned: j['returned'] == true,
+    dueAt: DateTime.tryParse('${j['dueAt']}'),
+    manualOrder: j['manualOrder'] == true,
   );
 }
 
@@ -780,4 +820,63 @@ class ReadExample {
     on: j['on'] != false,
     at: DateTime.tryParse('${j['at']}'),
   );
+}
+
+/// Keeping to time over some trips: sessions (a specialist's) or arrivals (mine).
+class Timing {
+  /// Trips measured.
+  final int count;
+
+  /// The late ones, newest first, each with its minutes late.
+  final List<(Trip, int)> late;
+
+  /// Minutes late in all, and the minutes set for all (for the share late).
+  final int lateMinutes;
+  final int planned;
+  const Timing(this.count, this.late, this.lateMinutes, this.planned);
+
+  /// On time, out of 100 (null: nothing measured).
+  int? get onTimePct => count == 0 ? null : ((count - late.length) * 100 / count).round();
+
+  /// The minutes late as a share of the minutes set, out of 100.
+  int get latePct => planned == 0 ? 0 : (lateMinutes * 100 / planned).round();
+
+  /// The average minutes late of the late ones.
+  int get avgLate => late.isEmpty ? 0 : (lateMinutes / late.length).round();
+}
+
+/// The sessions of [trips] that [sid] was on and that were ended with «انتهت
+/// الجلسة»: late when over the set length by more than [sessionGrace].
+Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
+  var count = 0, minutes = 0, planned = 0;
+  final late = <(Trip, int)>[];
+  for (final t in trips) {
+    if (t.sessionLate == null || (sid != null && !t.specs.any((x) => x.sid == sid))) continue;
+    count++;
+    planned += t.plannedMinutes;
+    if (t.sessionLate! > 0) {
+      late.add((t, t.sessionLate!));
+      minutes += t.sessionLate!;
+    }
+  }
+  late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
+  return Timing(count, late, minutes, planned);
+}
+
+/// My arrivals at «وصلت» against the customers' times: late after [arriveGrace] minutes.
+Timing arriveTiming(Iterable<Trip> trips) {
+  var count = 0, minutes = 0, planned = 0;
+  final late = <(Trip, int)>[];
+  for (final t in trips) {
+    final m = t.arriveLate;
+    if (m == null) continue;
+    count++;
+    planned += t.plannedMinutes;
+    if (m > arriveGrace) {
+      late.add((t, m));
+      minutes += m;
+    }
+  }
+  late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
+  return Timing(count, late, minutes, planned);
 }

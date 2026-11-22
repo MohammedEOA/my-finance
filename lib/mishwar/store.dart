@@ -108,6 +108,9 @@ class MishwarStore extends ChangeNotifier {
     districts = [for (final e in list('districts')) District.fromJson(e)];
     services = [for (final e in list('services')) Service.fromJson(e)];
     trips = [for (final e in list('trips')) Trip.fromJson(e)];
+    for (final t in trips) {
+      if (t.doneAt != null && t.dueAt == null) t.dueAt = dueOf(t, t.doneAt!);
+    }
     customerTemplate = (j['tpl_customer'] as String?) ?? defaultCustomerTemplate;
     arrivedTemplate = (j['tpl_arrived'] as String?) ?? defaultArrivedTemplate;
     _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
@@ -879,7 +882,7 @@ class MishwarStore extends ChangeNotifier {
     t.startName = name;
     t.fromTrip = fromTrip;
     t.dropsDone = dropsDone;
-    orderSpecs(t, from: at);
+    orderSpecs(t, from: at, force: true);
     save(now: true);
   }
 
@@ -1084,6 +1087,7 @@ class MishwarStore extends ChangeNotifier {
     if (s == null) return;
     // Their preset: paid now or later, and the price of the trip's services they give.
     t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: specAmount(t, s), paidNow: !s.later));
+    orderSpecs(t);
     if (save) this.save(now: true);
   }
 
@@ -1308,7 +1312,11 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Specialists in the order that makes the shortest drive.
-  void orderSpecs(Trip t, {LatLng? from}) {
+  /// Once changed by hand it stays, unless [force] (the order asked for again).
+  void orderSpecs(Trip t, {LatLng? from, bool force = false}) {
+    if (t.manualOrder && !force) return;
+    if (force) t.manualOrder = false;
+    from ??= t.startLoc;
     final withMe = carried(t);
     final here = t.specs.where((s) => withMe.contains(s.sid)).toList();
     final withLoc = t.specs.where((s) => !withMe.contains(s.sid) && pickLoc(s) != null).toList();
@@ -1379,6 +1387,25 @@ class MishwarStore extends ChangeNotifier {
     return false;
   }
 
+  /// The customer's time of [t] (the first with a time), nearest to [around].
+  static DateTime? dueOf(Trip t, DateTime around) {
+    for (final d in t.dests) {
+      if (d.eta != null) return d.eta;
+      final at = d.byRoute ? null : clockNear(d.time, around);
+      if (at != null) return at;
+    }
+    return null;
+  }
+
+  /// The specialists of [t] swapped by hand: the order stays as set.
+  void swapSpecs(Trip t, int a, int b) {
+    final x = t.specs[a];
+    t.specs[a] = t.specs[b];
+    t.specs[b] = x;
+    t.manualOrder = true;
+    save(now: true);
+  }
+
   /// Marks the trip as arrived; [weekOf] gives the freelance week of a moment
   /// (the group message adds up this week's sessions).
   Future<void> finish(
@@ -1389,6 +1416,7 @@ class MishwarStore extends ChangeNotifier {
   }) async {
     t.done = true;
     t.doneAt = DateTime.now();
+    t.dueAt = dueOf(t, t.doneAt!);
     t.fin = fin;
     t.accountId = accountId;
     t.groupMsg = groupMessage(t);

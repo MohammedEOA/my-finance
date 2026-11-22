@@ -7,6 +7,7 @@ import '../../util/format.dart';
 import '../finance.dart';
 import '../models.dart';
 import '../store.dart';
+import '../text.dart' show clockText;
 import 'trip_screen.dart' show minutesText;
 import 'widgets.dart';
 
@@ -213,6 +214,25 @@ class _TripReportScreenState extends State<TripReportScreen> {
               ],
             ),
             Section(
+              title: 'التزامي بالمواعيد',
+              children: [
+                TimingView(arriveTiming(list), arrivals: true, empty: 'لا مشاوير لها موعد محدد في هذه الفترة.'),
+              ],
+            ),
+            Section(
+              title: 'التزام المختصين بمدة الجلسة',
+              children: [
+                TimingView(sessionTiming(list), empty: 'لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.'),
+                for (final x in s.specialists)
+                  if (sessionTiming(list, sid: x.id) case final st when st.count > 0)
+                    _row(
+                      x.name,
+                      '${st.onTimePct}% · تأخر ${st.late.length} من ${st.count}',
+                      color: st.late.isEmpty ? null : theme.colorScheme.error,
+                    ),
+              ],
+            ),
+            Section(
               title: 'وقت الجلسات',
               children: [
                 if (ended.isEmpty)
@@ -245,6 +265,77 @@ class _TripReportScreenState extends State<TripReportScreen> {
       children: [
         Expanded(child: Text(a, style: st)),
         Text(b, style: st),
+      ],
+    );
+  }
+}
+
+/// Keeping to time: the share on time, how often late, by how much, and when.
+class TimingView extends StatelessWidget {
+  final Timing timing;
+
+  /// What is measured, for the words: true = my arrivals, false = sessions.
+  final bool arrivals;
+  final String empty;
+  const TimingView(this.timing, {super.key, this.arrivals = false, required this.empty});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = timing;
+    if (t.count == 0) return Text(empty, style: theme.textTheme.bodySmall);
+    Widget row(String a, String b, {Color? color, bool bold = false}) {
+      final st = TextStyle(fontWeight: bold ? FontWeight.w700 : null, color: color);
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            Expanded(child: Text(a, style: st)),
+            Text(b, style: st),
+          ],
+        ),
+      );
+    }
+
+    final pct = t.onTimePct!;
+    final good = pct >= 90, ok = pct >= 70;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row(
+          'الالتزام بالوقت',
+          '$pct% (${t.count - t.late.length} من ${t.count})',
+          bold: true,
+          color: good ? const Color(0xFF2E7D32) : (ok ? const Color(0xFF9A5F06) : theme.colorScheme.error),
+        ),
+        row(arrivals ? 'مرات تأخّري' : 'مرات التأخير', '${t.late.length}'),
+        if (t.late.isNotEmpty) ...[
+          row('متوسط التأخير', minutesText(t.avgLate)),
+          row(arrivals ? 'التأخير من مدة الجلسات' : 'التأخير من مدة الجلسات', '${t.latePct}%'),
+        ],
+        Text(
+          arrivals
+              ? 'يُحسب من ضغطة «وصلت» مقابل موعد العميل، ولا يُعد تأخيراً ما كان خلال $arriveGrace دقائق.'
+              : 'يُحسب من «وصلت» إلى «انتهت الجلسة» مقابل المدة المحددة (+$decorMinutes دقائق للديكور)، ولا تُعد أول $sessionGrace دقائق زائدة تأخيراً.',
+          style: theme.textTheme.bodySmall,
+        ),
+        if (t.late.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(arrivals ? 'أوقات التأخر' : 'الجلسات المتأخرة', style: theme.textTheme.titleSmall),
+          for (final (trip, m) in t.late.take(12))
+            row(
+              [
+                'مشوار ${trip.no}',
+                formatShortDate(trip.doneAt ?? trip.createdAt),
+                if (arrivals && trip.dueAt != null)
+                  'الموعد ${clockText(trip.dueAt!)} · وصلت ${clockText(trip.doneAt!)}'
+                else
+                  'المحددة ${minutesText(trip.plannedMinutes)}',
+              ].join(' · '),
+              '+${minutesText(m)}',
+              color: theme.colorScheme.error,
+            ),
+        ],
       ],
     );
   }

@@ -10,6 +10,7 @@ import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/main.dart' show appTheme;
 import 'package:my_finance/mishwar/geo.dart';
+import 'package:my_finance/mishwar/english.dart' show specialistMessage;
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart' show districtAt;
 import 'package:my_finance/mishwar/smart.dart' show SmartEngine;
@@ -664,8 +665,17 @@ void main() {
     await show(tester, s, m, const TripReportScreen());
     expect(find.text('مطابق'), findsOneWidget);
     expect(find.text('27.5 كم'), findsOneWidget);
-    expect(find.text('أطول من المحدد'), findsOneWidget);
     await shot(tester, 'trip-report');
+    // 70 minutes of a set hour: within the 10 minutes allowed, not late.
+    await tester.scrollUntilVisible(
+      find.text('التزام المختصين بمدة الجلسة'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('100% (1 من 1)'), findsWidgets);
+    await shot(tester, 'trip-report-timing');
+    await tester.scrollUntilVisible(find.text('أطول من المحدد'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('أطول من المحدد'), findsOneWidget);
     // The freelance record is removed by hand: the report and the trips page say so.
     await tester.runAsync(() => s.deleteFreelance(key));
     await show(tester, s, m, const TripReportScreen());
@@ -847,6 +857,31 @@ void main() {
     await tester.scrollUntilVisible(find.text('الخدمة 1'), 300, scrollable: vscroll);
     await settle(tester);
     await shot(tester, 'trip-jobs');
+
+    // Decorating: 10 more minutes, and the specialists are told.
+    await tester.scrollUntilVisible(find.text('تحتاج ديكور وتزيين'), 300, scrollable: vscroll);
+    await tester.scrollUntilVisible(find.text('مدفوع مسبقاً'), 300, scrollable: vscroll);
+    await settle(tester);
+    await tester.tap(find.text('تحتاج ديكور وتزيين'));
+    await settle(tester);
+    expect(t.decor, isTrue);
+    expect(t.plannedMinutes, 130, reason: '2 hours + 10');
+    expect(specialistMessage(t, t.specs.first, m.services), contains('Decoration & setup (10 min)'));
+    await shot(tester, 'trip-decor');
+
+    // Two specialists: in the best order by themselves; an arrow keeps the hand order.
+    await tester.scrollUntilVisible(find.textContaining('مرتّبون تلقائياً'), -300, scrollable: vscroll);
+    await settle(tester);
+    await shot(tester, 'trip-route-auto');
+    final firstName = t.specs.first.name;
+    await tester.tap(find.byTooltip('أسفل').first);
+    await settle(tester);
+    expect(t.manualOrder, isTrue);
+    expect(t.specs.last.name, firstName);
+    expect(find.text('رتّبتهم يدوياً'), findsOneWidget);
+    await tester.tap(find.text('أفضل مسار'));
+    await settle(tester);
+    expect(t.manualOrder, isFalse);
 
     // A second trip while this one is open.
     m.startNewTrip();

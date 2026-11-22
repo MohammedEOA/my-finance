@@ -250,6 +250,32 @@ class _TripScreenState extends State<TripScreen> {
         ),
         children: [
           _stop(null, t.startName.isEmpty || t.startName == 'موقعي' ? 'موقعك الحالي' : 'من ${t.startName}', null),
+          if (t.specs.length > 1)
+            Row(
+              children: [
+                Icon(
+                  t.manualOrder ? Icons.pan_tool_outlined : Icons.auto_awesome,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    t.manualOrder ? 'رتّبتهم يدوياً' : 'مرتّبون تلقائياً لأقصر طريق، وبالأسهم تغيّر الترتيب',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                if (t.manualOrder)
+                  TextButton(
+                    onPressed: () {
+                      s.orderSpecs(t, force: true);
+                      s.save(now: true);
+                      toast(context, 'رُتّبوا لأقصر طريق');
+                    },
+                    child: const Text('أفضل مسار'),
+                  ),
+              ],
+            ),
           if (t.fromTrip.isNotEmpty && !t.dropsDone)
             for (final x in s.trip(t.fromTrip)?.specs ?? const <TripSpec>[])
               if (!t.specs.any((y) => y.sid == x.sid))
@@ -615,12 +641,7 @@ class _TripScreenState extends State<TripScreen> {
     toast(context, 'رُتّب المختصون من الرابط');
   }
 
-  void _swap(MishwarStore s, Trip t, int a, int b) {
-    final x = t.specs[a];
-    t.specs[a] = t.specs[b];
-    t.specs[b] = x;
-    s.save(now: true);
-  }
+  void _swap(MishwarStore s, Trip t, int a, int b) => s.swapSpecs(t, a, b);
 
   Widget _stop(String? n, String title, Widget? sub, {List<Widget> actions = const [], Color? color}) {
     final c = color ?? Theme.of(context).colorScheme.outline;
@@ -1395,6 +1416,17 @@ class _DestCardState extends State<DestCard> {
               ),
             ),
           ],
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: d.decor,
+          title: const Text('تحتاج ديكور وتزيين'),
+          subtitle: const Text('+$decorMinutes دقائق على مدة الجلسة، وتُذكر في رسالة المختص'),
+          onChanged: (v) {
+            d.decor = v == true;
+            s.save(now: true);
+          },
         ),
         if (d.old)
           const Align(alignment: AlignmentDirectional.centerStart, child: Pill('زبونة قديمة', Color(0xFF9A5F06))),

@@ -140,6 +140,17 @@ DateTime? parseClock(String text, DateTime now) {
   return at;
 }
 
+/// The moment [text] means nearest to [around] (the day before, that day
+/// or the day after): the customer's time of a trip already arrived.
+DateTime? clockNear(String text, DateTime around) {
+  final base = parseClock(text, DateTime(around.year, around.month, around.day));
+  if (base == null) return null;
+  final at = DateTime(around.year, around.month, around.day, base.hour, base.minute);
+  final options = [at.subtract(const Duration(days: 1)), at, at.add(const Duration(days: 1))];
+  options.sort((a, b) => a.difference(around).abs().compareTo(b.difference(around).abs()));
+  return options.first;
+}
+
 /// Minutes taken off the session time for a drive of [minutes]: rounded up
 /// to 5, plus 5 to be safe (22 → 30).
 int pickupLead(int minutes) => (minutes + 4) ~/ 5 * 5 + 5;
@@ -156,6 +167,7 @@ String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
       ] else
         '${destEnglish(d, services)} (${lengthEn(d.hours, perPersonOf(d.serviceIds, services))})',
   ];
+  if (t.decor) lines.add('+ Decoration & setup ($decorMinutes min)');
   if (sp.pickup != null) lines.add("I'll come at ${clockEn(sp.pickup!)}");
   return lines.join('\n');
 }

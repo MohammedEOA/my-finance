@@ -1,0 +1,61 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_finance/mishwar/english.dart';
+import 'package:my_finance/mishwar/models.dart';
+import 'package:my_finance/mishwar/store.dart';
+
+Trip _trip(
+  int no, {
+  required DateTime start,
+  int minutes = 60,
+  double hours = 1,
+  bool decor = false,
+  String time = '9 م',
+}) {
+  return Trip(
+    id: 't$no',
+    no: no,
+    createdAt: start,
+    done: true,
+    doneAt: start,
+    sessionEnd: start.add(Duration(minutes: minutes)),
+    specs: [TripSpec(sid: 'a', name: 'A')],
+    dests: [Dest(id: 'd$no', time: time, hours: hours, decor: decor)],
+  );
+}
+
+void main() {
+  test('a session late only past the 10 minutes allowed; decorating adds 10 minutes', () {
+    final at = DateTime(2026, 11, 22, 21);
+    final ok = _trip(1, start: at, minutes: 70); // 10 over: allowed
+    final late = _trip(2, start: at, minutes: 75); // 15 over: 5 late
+    final decor = _trip(3, start: at, minutes: 80, decor: true); // 70 set: 10 over, allowed
+    expect(ok.sessionLate, 0);
+    expect(late.sessionLate, 5);
+    expect(decor.plannedMinutes, 70);
+    expect(decor.sessionLate, 0);
+    final t = sessionTiming([ok, late, decor], sid: 'a');
+    expect(t.count, 3);
+    expect(t.late.length, 1);
+    expect(t.onTimePct, 67);
+    expect(t.latePct, (5 * 100 / 190).round());
+    expect(sessionTiming([ok], sid: 'b').count, 0);
+    expect(specialistMessage(decor, decor.specs.first, const []), contains('Decoration'));
+    expect(specialistMessage(ok, ok.specs.first, const []), isNot(contains('Decoration')));
+  });
+
+  test('my arrival against the customer\'s time, nearest day', () {
+    final t1 = _trip(1, start: DateTime(2026, 11, 22, 21, 12)); // 9 م: 12 late
+    final t2 = _trip(2, start: DateTime(2026, 11, 22, 21, 3)); // 3 late: allowed
+    final t3 = _trip(3, start: DateTime(2026, 11, 23, 0, 20), time: '11:30 م'); // after midnight: 50 late
+    for (final t in [t1, t2, t3]) {
+      t.dueAt = MishwarStore.dueOf(t, t.doneAt!);
+    }
+    expect(t1.arriveLate, 12);
+    expect(t3.dueAt, DateTime(2026, 11, 22, 23, 30));
+    expect(t3.arriveLate, 50);
+    final a = arriveTiming([t1, t2, t3]);
+    expect(a.late.length, 2);
+    expect(a.onTimePct, 33);
+    expect(a.late.first.$1.no, 3, reason: 'newest first');
+  });
+}
