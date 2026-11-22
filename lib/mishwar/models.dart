@@ -259,8 +259,7 @@ String peopleAr(int n) => n <= 1 ? '' : (n == 2 ? 'لشخصين' : 'لـ$n أش�
 String serviceWithHours(String name, double hours, bool perPerson, {int people = 1}) {
   final n = name.trim();
   if (n.isEmpty) return n;
-  // Counted per person or by the hour, a length other than the usual hour is said.
-  final len = lengthAr(hours);
+  final len = perPerson ? '' : lengthAr(hours);
   return [n, if (people > 1) peopleAr(people), if (len.isNotEmpty) people > 1 ? '($len لكل شخص)' : '($len)'].join(' ');
 }
 
@@ -271,9 +270,11 @@ String destServicesAr(Dest d, List<Service> services) {
   final groups = <String, (Job, int)>{};
   for (final j in d.jobs.where((j) => j.name.trim().isNotEmpty)) {
     final pp = jobPerPerson(j, services);
-    final key = '${j.name.trim()}|$pp|${j.hours <= 0 ? 1.0 : j.hours}';
+    // Per person: the people add up; by the hour: one line is one person.
+    final key = pp ? '${j.name.trim()}|p' : '${j.name.trim()}|${j.hours <= 0 ? 1.0 : j.hours}';
+    final n = pp ? (j.people < 1 ? 1 : j.people) : 1;
     final g = groups[key];
-    groups[key] = g == null ? (j, 1) : (g.$1, g.$2 + 1);
+    groups[key] = g == null ? (j, n) : (g.$1, g.$2 + n);
   }
   return groups.values
       .map((g) => serviceWithHours(g.$1.name, g.$1.hours, jobPerPerson(g.$1, services), people: g.$2))
@@ -362,9 +363,19 @@ class Job {
   /// How it is counted this time: 'hour', 'person', or '' (as its service is set).
   String per;
 
-  Job({this.name = '', this.en = '', List<String>? serviceIds, this.hours = 0, List<String>? sids, this.per = ''})
-    : serviceIds = serviceIds ?? [],
-      sids = sids ?? [];
+  /// How many people it is for, when counted per person.
+  int people;
+
+  Job({
+    this.name = '',
+    this.en = '',
+    List<String>? serviceIds,
+    this.hours = 0,
+    List<String>? sids,
+    this.per = '',
+    this.people = 1,
+  }) : serviceIds = serviceIds ?? [],
+       sids = sids ?? [];
 
   Job copy() => Job.fromJson(toJson());
 
@@ -375,6 +386,7 @@ class Job {
     'hours': hours,
     'sids': sids,
     if (per.isNotEmpty) 'per': per,
+    if (people != 1) 'people': people,
   };
 
   factory Job.fromJson(Map<String, dynamic> j) => Job(
@@ -384,6 +396,7 @@ class Job {
     hours: (j['hours'] as num?)?.toDouble() ?? 0,
     sids: [for (final x in (j['sids'] as List? ?? const [])) '$x'],
     per: (j['per'] ?? '') as String,
+    people: (j['people'] as num?)?.toInt() ?? 1,
   );
 }
 

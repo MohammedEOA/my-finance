@@ -208,16 +208,17 @@ void main() {
       ],
     )..syncJobs();
     expect(customerMessage('{الخدمة}', longer, '', services: m.services), 'مساج لشخصين (ساعة ونصف لكل شخص)');
-    // Counted per person, a length other than the hour is still said.
+    // Counted per person: the box is people; one is not said, two or more are.
     final bath = Dest(
       id: 'bath',
       jobs: [
-        Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 0.75, sids: ['b']),
+        Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 0.75, sids: ['b'], people: 2),
         Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
       ],
     )..syncJobs();
-    expect(customerMessage('{الخدمة}', bath, '', services: m.services), 'حمام مغربي (45 دقيقة) + مساج');
-    expect(lengthEn(0.75, true), '1 person, 45 minutes');
+    expect(customerMessage('{الخدمة}', bath, '', services: m.services), 'حمام مغربي لشخصين + مساج');
+    expect(lengthEn(1, true, people: 2), '2 persons');
+    expect(lengthEn(1, true), '1 person');
     expect(lengthAr(3), '3 ساعات');
     // Counted per person this time, though the service is by the hour.
     final once = Job(name: 'مساج', serviceIds: ['s1'], hours: 2, sids: ['a'], per: 'person');

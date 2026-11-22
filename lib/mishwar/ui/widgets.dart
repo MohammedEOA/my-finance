@@ -342,16 +342,29 @@ class JobsEditor extends StatelessWidget {
                     const SizedBox(width: 8),
                     SizedBox(
                       width: 90,
-                      child: FieldText(
-                        value: _hours(jobs[i].hours),
-                        label: 'ساعات',
-                        hint: '1',
-                        keyboard: const TextInputType.numberWithOptions(decimal: true),
-                        onChanged: (v) {
-                          jobs[i].hours = double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0;
-                          onChanged();
-                        },
-                      ),
+                      child: perPerson != null && perPerson!(jobs[i])
+                          ? FieldText(
+                              key: ValueKey('$keyPrefix-$i-people'),
+                              value: '${jobs[i].people}',
+                              label: 'أشخاص',
+                              hint: '1',
+                              keyboard: TextInputType.number,
+                              onChanged: (v) {
+                                jobs[i].people = int.tryParse(westernDigits(v)) ?? 1;
+                                onChanged();
+                              },
+                            )
+                          : FieldText(
+                              key: ValueKey('$keyPrefix-$i-hours'),
+                              value: _hours(jobs[i].hours),
+                              label: 'ساعات',
+                              hint: '1',
+                              keyboard: const TextInputType.numberWithOptions(decimal: true),
+                              onChanged: (v) {
+                                jobs[i].hours = double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0;
+                                onChanged();
+                              },
+                            ),
                     ),
                   ],
                 ),

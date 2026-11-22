@@ -110,8 +110,8 @@ String hoursEn(double h) {
 }
 
 /// A service's length for the specialist: «1.5 hours», or «1 person» for one counted per person.
-String lengthEn(double h, bool perPerson) =>
-    perPerson ? (h <= 0 || h == 1 ? '1 person' : '1 person, ${hoursEn(h)}') : hoursEn(h);
+String lengthEn(double h, bool perPerson, {int people = 1}) =>
+    perPerson ? (people <= 1 ? '1 person' : '$people persons') : hoursEn(h);
 
 /// «9:40 pm».
 String clockEn(DateTime t) {
@@ -164,7 +164,8 @@ String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
       if (d.jobs.any((j) => j.sids.isNotEmpty)) ...[
         // Only the services this specialist gives.
         for (final j in d.jobs)
-          if (j.sids.contains(sp.sid)) '${jobEnglish(j, services)} (${lengthEn(j.hours, jobPerPerson(j, services))})',
+          if (j.sids.contains(sp.sid))
+            '${jobEnglish(j, services)} (${lengthEn(j.hours, jobPerPerson(j, services), people: j.people)})',
       ] else
         '${destEnglish(d, services)} (${lengthEn(d.hours, perPersonOf(d.serviceIds, services))})',
   ];
