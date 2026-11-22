@@ -274,6 +274,15 @@ class _TripReportScreenState extends State<TripReportScreen> {
 class TimingView extends StatelessWidget {
   final Timing timing;
 
+  void _excuse(BuildContext context, Trip trip, bool on) {
+    if (arrivals) {
+      trip.excuseArrive = on;
+    } else {
+      trip.excuseSession = on;
+    }
+    context.read<MishwarStore>().save(now: true);
+  }
+
   /// What is measured, for the words: true = my arrivals, false = sessions.
   final bool arrivals;
   final String empty;
@@ -323,17 +332,45 @@ class TimingView extends StatelessWidget {
           const SizedBox(height: 6),
           Text(arrivals ? 'أوقات التأخر' : 'الجلسات المتأخرة', style: theme.textTheme.titleSmall),
           for (final (trip, m) in t.late.take(12))
-            row(
-              [
-                'مشوار ${trip.no}',
-                formatShortDate(trip.doneAt ?? trip.createdAt),
-                if (arrivals && trip.dueAt != null)
-                  'الموعد ${clockText(trip.dueAt!)} · وصلت ${clockText(trip.doneAt!)}'
-                else
-                  'المحددة ${minutesText(trip.plannedMinutes)}',
-              ].join(' · '),
-              '+${minutesText(m)}',
-              color: theme.colorScheme.error,
+            Row(
+              children: [
+                Expanded(
+                  child: row(
+                    [
+                      'مشوار ${trip.no}',
+                      formatShortDate(trip.doneAt ?? trip.createdAt),
+                      if (arrivals && trip.dueAt != null)
+                        'الموعد ${clockText(trip.dueAt!)} · وصلت ${clockText(trip.doneAt!)}'
+                      else
+                        'المحددة ${minutesText(trip.plannedMinutes)}',
+                    ].join(' · '),
+                    '+${minutesText(m)}',
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'ليس بسببه: لا يُحسب',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
+                  onPressed: () => _excuse(context, trip, true),
+                ),
+              ],
+            ),
+        ],
+        if (t.excused.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text('مستثناة (ليست بسببه)', style: theme.textTheme.titleSmall),
+          for (final trip in t.excused.take(12))
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'مشوار ${trip.no} · ${formatShortDate(trip.doneAt ?? trip.createdAt)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(onPressed: () => _excuse(context, trip, false), child: const Text('احسبه')),
+              ],
             ),
         ],
       ],

@@ -503,7 +503,7 @@ const decorMinutes = 10;
 const sessionGrace = 10;
 
 /// Minutes after the customer's time my arrival may be before it counts as late.
-const arriveGrace = 5;
+const arriveGrace = 10;
 
 /// Hours counted for the driver: up to one hour is one; more is rounded up.
 int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
@@ -594,6 +594,11 @@ class Trip {
   /// The specialists' order was changed by hand: it is not put in order again by itself.
   bool manualOrder;
 
+  /// A delay not their fault (the customer, something else): not counted
+  /// against me (arrival) or the specialists (session).
+  bool excuseArrive;
+  bool excuseSession;
+
   Trip({
     required this.id,
     required this.no,
@@ -623,6 +628,8 @@ class Trip {
     this.returned = false,
     this.dueAt,
     this.manualOrder = false,
+    this.excuseArrive = false,
+    this.excuseSession = false,
   }) : specs = specs ?? [],
        dests = dests ?? [];
 
@@ -664,10 +671,14 @@ class Trip {
   int? get overMinutes => actualMinutes == null ? null : actualMinutes! - plannedMinutes;
 
   /// Minutes counted late for the specialists: over the set length, less [sessionGrace].
-  int? get sessionLate => overMinutes == null ? null : (overMinutes! > sessionGrace ? overMinutes! - sessionGrace : 0);
+  int? get sessionLate =>
+      overMinutes == null ? null : (overMinutes! > sessionGrace && !excuseSession ? overMinutes! - sessionGrace : 0);
 
   /// Minutes I came after the customer's time (below zero: early).
   int? get arriveLate => doneAt == null || dueAt == null ? null : doneAt!.difference(dueAt!).inMinutes;
+
+  /// [arriveLate] as counted: none when excused.
+  int? get arriveCounted => excuseArrive ? (arriveLate == null ? null : 0) : arriveLate;
 
   /// How long it really took, from «وصلت» to «انتهت الجلسة».
   int? get actualMinutes => doneAt == null || sessionEnd == null ? null : sessionEnd!.difference(doneAt!).inMinutes;
@@ -706,6 +717,8 @@ class Trip {
     'returned': returned,
     'dueAt': dueAt?.toIso8601String(),
     'manualOrder': manualOrder,
+    'excuseArrive': excuseArrive,
+    'excuseSession': excuseSession,
   };
 
   factory Trip.fromJson(Map<String, dynamic> j) => Trip(
@@ -737,6 +750,8 @@ class Trip {
     returned: j['returned'] == true,
     dueAt: DateTime.tryParse('${j['dueAt']}'),
     manualOrder: j['manualOrder'] == true,
+    excuseArrive: j['excuseArrive'] == true,
+    excuseSession: j['excuseSession'] == true,
   );
 }
 
@@ -833,7 +848,10 @@ class Timing {
   /// Minutes late in all, and the minutes set for all (for the share late).
   final int lateMinutes;
   final int planned;
-  const Timing(this.count, this.late, this.lateMinutes, this.planned);
+
+  /// Late ones not counted (not their fault).
+  final List<Trip> excused;
+  const Timing(this.count, this.late, this.lateMinutes, this.planned, {this.excused = const []});
 
   /// On time, out of 100 (null: nothing measured).
   int? get onTimePct => count == 0 ? null : ((count - late.length) * 100 / count).round();
@@ -850,9 +868,11 @@ class Timing {
 Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
   var count = 0, minutes = 0, planned = 0;
   final late = <(Trip, int)>[];
+  final excused = <Trip>[];
   for (final t in trips) {
     if (t.sessionLate == null || (sid != null && !t.specs.any((x) => x.sid == sid))) continue;
     count++;
+    if (t.excuseSession && t.overMinutes! > sessionGrace) excused.add(t);
     planned += t.plannedMinutes;
     if (t.sessionLate! > 0) {
       late.add((t, t.sessionLate!));
@@ -860,17 +880,19 @@ Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
     }
   }
   late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
-  return Timing(count, late, minutes, planned);
+  return Timing(count, late, minutes, planned, excused: excused);
 }
 
 /// My arrivals at «وصلت» against the customers' times: late after [arriveGrace] minutes.
 Timing arriveTiming(Iterable<Trip> trips) {
   var count = 0, minutes = 0, planned = 0;
   final late = <(Trip, int)>[];
+  final excused = <Trip>[];
   for (final t in trips) {
-    final m = t.arriveLate;
+    final m = t.arriveCounted;
     if (m == null) continue;
     count++;
+    if (t.excuseArrive && (t.arriveLate ?? 0) > arriveGrace) excused.add(t);
     planned += t.plannedMinutes;
     if (m > arriveGrace) {
       late.add((t, m));
@@ -878,5 +900,5 @@ Timing arriveTiming(Iterable<Trip> trips) {
     }
   }
   late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
-  return Timing(count, late, minutes, planned);
+  return Timing(count, late, minutes, planned, excused: excused);
 }
