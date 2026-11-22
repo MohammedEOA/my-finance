@@ -386,9 +386,14 @@ class SyncService extends ChangeNotifier {
             break; // keep the rows dirty until the server has the table
           }
           if (e.code == 'PGRST204' && t == 'transactions') {
-            // Server lacks the receipt column: send the rest of the data anyway.
+            // Server lacks a newer column (receipt, for_month): send the rest of the data anyway.
             serverOutdated = true;
-            await _c.from(t).upsert([for (final r in payload) r..remove('receipt')]);
+            await _c.from(t).upsert([
+              for (final r in payload)
+                r
+                  ..remove('receipt')
+                  ..remove('for_month'),
+            ]);
           } else if (e.code == 'PGRST204') {
             serverOutdated = true; // a newer column is missing on the server
             break;

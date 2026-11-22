@@ -418,3 +418,6 @@ grant execute on function public.rename_space(text, text) to authenticated;
 
 -- v0.7.7: a bill paid by the expenses recorded in its category.
 alter table public.recurring add column if not exists from_category int not null default 0;
+
+-- v0.9.12: the month a transaction counts for in reports and the budget, when not its date's.
+alter table public.transactions add column if not exists for_month text;

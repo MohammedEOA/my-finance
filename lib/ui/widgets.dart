@@ -116,7 +116,11 @@ class TxnTile extends StatelessWidget {
             children: [
               Flexible(
                 child: Text(
-                  [formatShortDate(txn.date), ?_timeOf(txn)].join(' · '),
+                  [
+                    formatShortDate(txn.date),
+                    ?_timeOf(txn),
+                    if (txn.otherMonth) 'يُحسب لـ${formatMonth(txn.month)}',
+                  ].join(' · '),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
                 ),
               ),

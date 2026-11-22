@@ -45,7 +45,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 16,
+        version: 17,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -64,6 +64,7 @@ class AppDatabase {
           await _createV14Schema(db);
           await _createV15Schema(db);
           await _createV16Schema(db);
+          await _createV17Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -84,6 +85,7 @@ class AppDatabase {
           if (from < 14) await _createV14Schema(db);
           if (from < 15) await _createV15Schema(db);
           if (from < 16) await _createV16Schema(db);
+          if (from < 17) await _createV17Schema(db);
         },
       ),
     );
@@ -320,6 +322,11 @@ class AppDatabase {
   /// Bills paid by the expenses recorded in their category.
   static Future<void> _createV15Schema(Database db) async {
     await db.execute('ALTER TABLE recurring ADD COLUMN from_category INTEGER NOT NULL DEFAULT 0');
+  }
+
+  /// The month a transaction counts for, when not its date's.
+  static Future<void> _createV17Schema(Database db) async {
+    await db.execute('ALTER TABLE transactions ADD COLUMN for_month TEXT');
   }
 
   /// History of edited and deleted transactions on this phone (not synced).
@@ -571,7 +578,17 @@ class AppDatabase {
     whereArgs: [id],
   );
 
-  static const _txnFields = ['kind', 'amount', 'account_id', 'to_account_id', 'category_id', 'date', 'note', 'debt_id'];
+  static const _txnFields = [
+    'kind',
+    'amount',
+    'account_id',
+    'to_account_id',
+    'category_id',
+    'date',
+    'note',
+    'debt_id',
+    'for_month',
+  ];
 
   Future<Map<String, Object?>?> _liveTxnRow(String id) async {
     final r = await db.query('transactions', where: 'id = ? AND deleted = 0', whereArgs: [id]);

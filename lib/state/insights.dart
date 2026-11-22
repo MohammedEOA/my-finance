@@ -119,7 +119,7 @@ extension Insights on AppState {
   Future<void> alertUnusual(Txn t) async {
     if (t.kind != TxnKind.expense || t.categoryId == null) return;
     final now = DateTime.now();
-    if (t.date.year != now.year || t.date.month != now.month) return;
+    if (t.month.year != now.year || t.month.month != now.month) return;
     final hit = unusualSpending().where((u) => u.category.id == t.categoryId).firstOrNull;
     if (hit == null) return;
     final key = 'unusual_${hit.category.id}';

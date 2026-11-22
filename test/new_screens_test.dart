@@ -252,6 +252,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a salary at a month\'s end counts for the next month, and the month can be changed', (tester) async {
+    final s = await tester.runAsync(seeded);
+    final salary = s!.categoriesOf(TxnKind.income).firstWhere((c) => c.name.contains('راتب')).id;
+    final n = DateTime.now();
+    final day = DateTime(n.year, n.month + 1, 0);
+    final t = Txn(
+      id: 'sal-end',
+      kind: TxnKind.income,
+      amount: 900000,
+      accountId: s.accounts.first.id,
+      categoryId: salary,
+      date: day,
+    );
+    await tester.runAsync(() => s.saveTxn(t));
+    final saved = s.txns.firstWhere((x) => x.id == 'sal-end');
+    final next = DateTime(day.year, day.month + 1);
+    expect(saved.month, next);
+    await show(tester, s, AddTxnScreen(existing: saved));
+    await tester.scrollUntilVisible(
+      find.text('يُحسب في التقارير والميزانية لشهر'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, formatMonth(next))).selected, isTrue);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/add_month.png'));
+    await tester.tap(find.widgetWithText(ChoiceChip, formatMonth(DateTime(day.year, day.month))));
+    await tester.pump();
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, formatMonth(next))).selected, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a caught ATM message becomes a transfer to cash on its date', (tester) async {
     final s = await tester.runAsync(seeded);
     final bank = s!.accounts.first;

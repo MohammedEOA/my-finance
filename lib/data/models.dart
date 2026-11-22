@@ -106,6 +106,11 @@ class Txn {
   /// When it was first recorded (local time); gives the time of day.
   final DateTime? createdAt;
 
+  /// The month it counts for in reports and the budget («2026-12»), when not
+  /// the month of [date]: a salary in the last days of a month is the next
+  /// month's, a rent paid early is the month it is for.
+  final String? forMonth;
+
   const Txn({
     this.spaceId = '',
     required this.id,
@@ -119,7 +124,36 @@ class Txn {
     this.debtId,
     this.receipt,
     this.createdAt,
+    this.forMonth,
   });
+
+  /// The month it counts for (the first day of it).
+  DateTime get month {
+    final m = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(forMonth ?? '');
+    return m == null ? DateTime(date.year, date.month) : DateTime(int.parse(m[1]!), int.parse(m[2]!));
+  }
+
+  /// Counted for another month than its date's.
+  bool get otherMonth => month != DateTime(date.year, date.month);
+
+  /// The same with [m] as the month it counts for (null: its date's).
+  Txn withMonth(DateTime? m) => Txn(
+    spaceId: spaceId,
+    id: id,
+    kind: kind,
+    amount: amount,
+    accountId: accountId,
+    toAccountId: toAccountId,
+    categoryId: categoryId,
+    date: date,
+    note: note,
+    debtId: debtId,
+    receipt: receipt,
+    createdAt: createdAt,
+    forMonth: m == null || (m.year == date.year && m.month == date.month)
+        ? null
+        : '${m.year}-${m.month.toString().padLeft(2, '0')}',
+  );
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
     spaceId: (m['space_id'] as String?) ?? '',
@@ -134,6 +168,7 @@ class Txn {
     debtId: m['debt_id'] as String?,
     receipt: m['receipt'] as String?,
     createdAt: DateTime.tryParse((m['created_at'] as String?) ?? '')?.toLocal(),
+    forMonth: m['for_month'] as String?,
   );
 
   Map<String, Object?> toMap() => {
@@ -146,6 +181,7 @@ class Txn {
     'date': dayString(date),
     'debt_id': debtId,
     'note': note,
+    'for_month': forMonth,
   };
 }
 

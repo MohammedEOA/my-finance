@@ -89,7 +89,7 @@ extension Forecast on AppState {
     var sum = 0;
     for (final t in txns) {
       if (t.kind != kind || t.categoryId != categoryId || t.debtId != null || t.id.startsWith('r-')) continue;
-      if (t.date.isBefore(from) || !t.date.isBefore(to)) continue;
+      if (t.month.isBefore(from) || !t.month.isBefore(to)) continue;
       sum += t.amount;
     }
     // Months with records only (a new app has fewer than 3).

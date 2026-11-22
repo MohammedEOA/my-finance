@@ -80,7 +80,19 @@ mixin FinanceQueries {
   int get totalBalance => accounts.fold(0, (sum, a) => sum + balanceOf(a.id));
 
   List<Txn> txnsInMonth(DateTime month) =>
+      txns.where((t) => t.month.year == month.year && t.month.month == month.month).toList();
+
+  /// Recorded on a day of [month] (by date, whatever month they count for): the transactions list.
+  List<Txn> txnsDatedIn(DateTime month) =>
       txns.where((t) => t.date.year == month.year && t.date.month == month.month).toList();
+
+  /// A salary (an income whose category says «راتب») in the last 7 days of a
+  /// month counts for the next month; null otherwise.
+  DateTime? autoMonth(TxnKind kind, String? categoryId, DateTime date) {
+    if (kind != TxnKind.income || !(category(categoryId)?.name.contains('راتب') ?? false)) return null;
+    final last = DateTime(date.year, date.month + 1, 0).day;
+    return date.day > last - 7 ? DateTime(date.year, date.month + 1) : null;
+  }
 
   int sumOf(Iterable<Txn> list, TxnKind kind) => list.where((t) => t.kind == kind).fold(0, (s, t) => s + t.amount);
 
@@ -715,7 +727,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final b = budgetFor(t.categoryId);
     if (b == null) return;
     final now = DateTime.now();
-    if (t.date.year != now.year || t.date.month != now.month) return;
+    if (t.month.year != now.year || t.month.month != now.month) return;
     final after = spentIn(t.categoryId!, now);
     final name = category(t.categoryId)?.name ?? '';
     if (before < b.amount && after >= b.amount) {
@@ -990,7 +1002,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         categoryId: r.kind == TxnKind.transfer ? null : r.categoryId,
         date: DateTime(when.year, when.month, when.day),
         note: r.note,
-      ),
+      ).withMonth(DateTime(r.nextDate.year, r.nextDate.month)),
     );
   }
 
@@ -1942,7 +1954,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// [fee]: true adds a bank transfer fee to money that leaves a bank
   /// account (an expense or a debt payment), false removes it, null keeps
   /// what there was (transfers between accounts always get it).
-  Future<void> saveTxn(Txn t, {bool? fee}) async {
+  /// [auto]: a new salary in a month's last days counts for the next month
+  /// (false when the month was chosen by hand).
+  Future<void> saveTxn(Txn t, {bool? fee, bool auto = true}) async {
+    if (auto && t.forMonth == null && !txns.any((x) => x.id == t.id)) {
+      final m = autoMonth(t.kind, t.categoryId, t.date);
+      if (m != null) t = t.withMonth(m);
+    }
     final before = t.categoryId == null ? 0 : spentIn(t.categoryId!, DateTime.now());
     final old = txns.where((x) => x.id == t.id).firstOrNull;
     final adjusted = old != null && old.categoryId == t.categoryId && old.kind == TxnKind.expense

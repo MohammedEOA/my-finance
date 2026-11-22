@@ -49,7 +49,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
     final q = _query.trim();
     // A search looks in every month, not only the one shown.
     final amountQuery = parseMoney(q);
-    final list = (q.isEmpty ? s.txnsInMonth(_month) : s.txns).where((t) {
+    final list = (q.isEmpty ? s.txnsDatedIn(_month) : s.txns).where((t) {
       if (_kind != null && t.kind != _kind) return false;
       if (_accountId != null && t.accountId != _accountId && t.toAccountId != _accountId) return false;
       if (_categoryId != null && t.categoryId != _categoryId) return false;
