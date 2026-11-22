@@ -199,6 +199,14 @@ void main() {
     )..syncJobs();
     expect(customerMessage('{الخدمة}', two, '', services: m.services), 'مساج لشخصين + مساج (45 دقيقة)');
     expect(lengthAr(2.5), 'ساعتان ونصف');
+    final longer = Dest(
+      id: 'longer',
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1.5, sids: ['a']),
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1.5, sids: ['b']),
+      ],
+    )..syncJobs();
+    expect(customerMessage('{الخدمة}', longer, '', services: m.services), 'مساج لشخصين (ساعة ونصف لكل شخص)');
     expect(lengthAr(3), '3 ساعات');
     // Counted per person this time, though the service is by the hour.
     final once = Job(name: 'مساج', serviceIds: ['s1'], hours: 2, sids: ['a'], per: 'person');

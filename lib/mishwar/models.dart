@@ -260,7 +260,7 @@ String serviceWithHours(String name, double hours, bool perPerson, {int people =
   final n = name.trim();
   if (n.isEmpty) return n;
   final len = perPerson ? '' : lengthAr(hours);
-  return [n, if (people > 1) peopleAr(people), if (len.isNotEmpty) '($len)'].join(' ');
+  return [n, if (people > 1) peopleAr(people), if (len.isNotEmpty) people > 1 ? '($len لكل شخص)' : '($len)'].join(' ');
 }
 
 /// The services of [d] for the customer's message: the same service with the
