@@ -259,7 +259,8 @@ String peopleAr(int n) => n <= 1 ? '' : (n == 2 ? 'لشخصين' : 'لـ$n أش�
 String serviceWithHours(String name, double hours, bool perPerson, {int people = 1}) {
   final n = name.trim();
   if (n.isEmpty) return n;
-  final len = perPerson ? '' : lengthAr(hours);
+  // Counted per person or by the hour, a length other than the usual hour is said.
+  final len = lengthAr(hours);
   return [n, if (people > 1) peopleAr(people), if (len.isNotEmpty) people > 1 ? '($len لكل شخص)' : '($len)'].join(' ');
 }
 
@@ -270,7 +271,7 @@ String destServicesAr(Dest d, List<Service> services) {
   final groups = <String, (Job, int)>{};
   for (final j in d.jobs.where((j) => j.name.trim().isNotEmpty)) {
     final pp = jobPerPerson(j, services);
-    final key = '${j.name.trim()}|${pp ? 'p' : (j.hours <= 0 ? 1.0 : j.hours)}';
+    final key = '${j.name.trim()}|$pp|${j.hours <= 0 ? 1.0 : j.hours}';
     final g = groups[key];
     groups[key] = g == null ? (j, 1) : (g.$1, g.$2 + 1);
   }

@@ -5,6 +5,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
+import 'package:my_finance/mishwar/english.dart' show lengthEn;
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/smart.dart';
@@ -207,6 +208,16 @@ void main() {
       ],
     )..syncJobs();
     expect(customerMessage('{الخدمة}', longer, '', services: m.services), 'مساج لشخصين (ساعة ونصف لكل شخص)');
+    // Counted per person, a length other than the hour is still said.
+    final bath = Dest(
+      id: 'bath',
+      jobs: [
+        Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 0.75, sids: ['b']),
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
+      ],
+    )..syncJobs();
+    expect(customerMessage('{الخدمة}', bath, '', services: m.services), 'حمام مغربي (45 دقيقة) + مساج');
+    expect(lengthEn(0.75, true), '1 person, 45 minutes');
     expect(lengthAr(3), '3 ساعات');
     // Counted per person this time, though the service is by the hour.
     final once = Job(name: 'مساج', serviceIds: ['s1'], hours: 2, sids: ['a'], per: 'person');

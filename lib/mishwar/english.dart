@@ -104,12 +104,14 @@ String jobEnglish(Job j, List<Service> services) {
 /// «(1 hour)», «(1.5 hours)».
 String hoursEn(double h) {
   final x = h <= 0 ? 1.0 : h;
+  if (x < 1) return '${(x * 60).round()} minutes';
   final t = x == x.roundToDouble() ? '${x.toInt()}' : '$x';
   return x == 1 ? '$t hour' : '$t hours';
 }
 
 /// A service's length for the specialist: «1.5 hours», or «1 person» for one counted per person.
-String lengthEn(double h, bool perPerson) => perPerson ? '1 person' : hoursEn(h);
+String lengthEn(double h, bool perPerson) =>
+    perPerson ? (h <= 0 || h == 1 ? '1 person' : '1 person, ${hoursEn(h)}') : hoursEn(h);
 
 /// «9:40 pm».
 String clockEn(DateTime t) {
