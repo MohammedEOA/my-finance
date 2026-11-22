@@ -753,8 +753,7 @@ class MishwarStore extends ChangeNotifier {
         '${destEnglish(d, services)} (${lengthEn(p.hours, perPersonOf(p.serviceIds, services))})'
       else
         for (final j in jobs)
-          if (j.name.trim().isNotEmpty)
-            '${jobEnglish(j, services)} (${lengthEn(j.hours, perPersonOf(j.serviceIds, services))})',
+          if (j.name.trim().isNotEmpty) '${jobEnglish(j, services)} (${lengthEn(j.hours, jobPerPerson(j, services))})',
     ].join('\n');
   }
 
@@ -1104,8 +1103,7 @@ class MishwarStore extends ChangeNotifier {
     if (mine.isNotEmpty) {
       return mine.fold(
         0,
-        (a, j) =>
-            a + (s.amountFor(j.serviceIds) * (perPersonOf(j.serviceIds, services) ? 1 : specUnits(j.hours))).round(),
+        (a, j) => a + (s.amountFor(j.serviceIds) * (jobPerPerson(j, services) ? 1 : specUnits(j.hours))).round(),
       );
     }
     // Services given one by one, and none of them theirs: nothing for them there.

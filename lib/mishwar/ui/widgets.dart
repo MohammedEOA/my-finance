@@ -270,6 +270,9 @@ class JobsEditor extends StatelessWidget {
   final List<String> options;
   final List<String> Function(String)? idsOf;
 
+  /// Whether a service is counted per person as it is set (null: no choice shown).
+  final bool Function(Job)? perPerson;
+
   const JobsEditor({
     super.key,
     required this.jobs,
@@ -280,6 +283,7 @@ class JobsEditor extends StatelessWidget {
     this.keyPrefix = 'job',
     this.options = const [],
     this.idsOf,
+    this.perPerson,
   });
 
   /// Not said in the message: one hour (as it is counted).
@@ -351,6 +355,20 @@ class JobsEditor extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (perPerson != null)
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('بالساعة')),
+                      ButtonSegment(value: true, label: Text('بالشخص')),
+                    ],
+                    selected: {perPerson!(jobs[i])},
+                    onSelectionChanged: (v) {
+                      jobs[i].per = v.first ? 'person' : 'hour';
+                      onChanged();
+                    },
+                  ),
                 if (english != null)
                   FieldText(
                     value: english!(jobs[i]),

@@ -1360,6 +1360,7 @@ class _DestCardState extends State<DestCard> {
             jobs: d.jobs,
             options: [for (final x in s.services) x.name],
             idsOf: s.serviceIdsIn,
+            perPerson: (j) => jobPerPerson(j, s.services),
             people: [for (final x in t.specs) (x.sid, x.name)],
             english: (j) => jobEnglish(j, s.services),
             onChanged: () => s.jobsChanged(t, d),
@@ -2002,6 +2003,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   jobs: p.jobs,
                   options: [for (final x in s.services) x.name],
                   idsOf: s.serviceIdsIn,
+                  perPerson: (j) => jobPerPerson(j, s.services),
                   people: [
                     for (final id in p.specIds)
                       if (s.specialist(id) != null) (id, s.specialist(id)!.name),

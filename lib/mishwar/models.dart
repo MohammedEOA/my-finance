@@ -240,17 +240,44 @@ String hoursAr(double h) {
   return '${x == x.roundToDouble() ? x.toInt() : x} ساعة';
 }
 
-/// A service as the customer reads it: its name with its length («مساج (1.5 ساعة)»).
-String serviceWithHours(String name, double hours, bool perPerson) =>
-    perPerson || hours <= 0 || name.trim().isEmpty ? name.trim() : '${name.trim()} (${hoursAr(hours)})';
+/// A session's length for the customer: nothing for the usual hour, else
+/// «ساعة ونصف», «ساعتان», «45 دقيقة», «3 ساعات ونصف».
+String lengthAr(double h) {
+  if (h <= 0 || h == 1) return '';
+  if (h < 1) return '${(h * 60).round()} دقيقة';
+  final whole = h.floor(), half = h - whole == 0.5;
+  if (h != whole && !half) return '${(h * 60).round()} دقيقة';
+  final w = whole == 1 ? 'ساعة' : (whole == 2 ? 'ساعتان' : '$whole ساعات');
+  return half ? '$w ونصف' : w;
+}
 
-/// The services of [d] for the customer's message, each with its length.
-String destServicesAr(Dest d, List<Service> services) => d.jobs.length > 1
-    ? d.jobs
-          .where((j) => j.name.trim().isNotEmpty)
-          .map((j) => serviceWithHours(j.name, j.hours, perPersonOf(j.serviceIds, services)))
-          .join(' + ')
-    : serviceWithHours(d.services, d.hours, perPersonOf(d.serviceIds, services));
+/// «لشخصين», «لـ3 أشخاص» (nothing for one).
+String peopleAr(int n) => n <= 1 ? '' : (n == 2 ? 'لشخصين' : 'لـ$n أشخاص');
+
+/// A service as the customer reads it: its name, for how many, and its
+/// length when not the usual hour («مساج لشخصين (ساعة ونصف)»).
+String serviceWithHours(String name, double hours, bool perPerson, {int people = 1}) {
+  final n = name.trim();
+  if (n.isEmpty) return n;
+  final len = perPerson ? '' : lengthAr(hours);
+  return [n, if (people > 1) peopleAr(people), if (len.isNotEmpty) '($len)'].join(' ');
+}
+
+/// The services of [d] for the customer's message: the same service with the
+/// same length said once, with for how many.
+String destServicesAr(Dest d, List<Service> services) {
+  if (d.jobs.length <= 1) return serviceWithHours(d.services, d.hours, perPersonOf(d.serviceIds, services));
+  final groups = <String, (Job, int)>{};
+  for (final j in d.jobs.where((j) => j.name.trim().isNotEmpty)) {
+    final pp = jobPerPerson(j, services);
+    final key = '${j.name.trim()}|${pp ? 'p' : (j.hours <= 0 ? 1.0 : j.hours)}';
+    final g = groups[key];
+    groups[key] = g == null ? (j, 1) : (g.$1, g.$2 + 1);
+  }
+  return groups.values
+      .map((g) => serviceWithHours(g.$1.name, g.$1.hours, jobPerPerson(g.$1, services), people: g.$2))
+      .join(' + ');
+}
 
 /// A specialist on one trip, with what they get for it.
 class TripSpec {
@@ -331,13 +358,23 @@ class Job {
   /// The specialists who give it.
   List<String> sids;
 
-  Job({this.name = '', this.en = '', List<String>? serviceIds, this.hours = 0, List<String>? sids})
+  /// How it is counted this time: 'hour', 'person', or '' (as its service is set).
+  String per;
+
+  Job({this.name = '', this.en = '', List<String>? serviceIds, this.hours = 0, List<String>? sids, this.per = ''})
     : serviceIds = serviceIds ?? [],
       sids = sids ?? [];
 
   Job copy() => Job.fromJson(toJson());
 
-  Map<String, dynamic> toJson() => {'name': name, 'en': en, 'serviceIds': serviceIds, 'hours': hours, 'sids': sids};
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'en': en,
+    'serviceIds': serviceIds,
+    'hours': hours,
+    'sids': sids,
+    if (per.isNotEmpty) 'per': per,
+  };
 
   factory Job.fromJson(Map<String, dynamic> j) => Job(
     name: (j['name'] ?? '') as String,
@@ -345,8 +382,13 @@ class Job {
     serviceIds: [for (final x in (j['serviceIds'] as List? ?? const [])) '$x'],
     hours: (j['hours'] as num?)?.toDouble() ?? 0,
     sids: [for (final x in (j['sids'] as List? ?? const [])) '$x'],
+    per: (j['per'] ?? '') as String,
   );
 }
+
+/// Whether [j] is counted per person: as set for this order, else as its services are.
+bool jobPerPerson(Job j, List<Service> services) =>
+    j.per == 'person' || (j.per != 'hour' && perPersonOf(j.serviceIds, services));
 
 List<Job> jobsFromJson(Object? j) => [
   for (final x in (j as List? ?? const []))

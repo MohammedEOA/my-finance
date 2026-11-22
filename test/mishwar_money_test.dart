@@ -157,7 +157,7 @@ void main() {
     expect(p.hours, 1.5);
     expect(
       customerMessage('{الخدمة}', Dest(id: 'x', services: p.services, hours: p.hours), ''),
-      'مساج تايلندي (1.5 ساعة)',
+      'مساج تايلندي (ساعة ونصف)',
     );
     // «بعد ساعة»: a clock time, and not a length.
     final q = parseOrder('مساج\nبعد ساعة\n300 ريال', '', now: DateTime(2026, 11, 21, 20, 12));
@@ -187,7 +187,23 @@ void main() {
     m.addSpecToTrip(t, 'c', save: false);
     expect(t.specs.map((x) => x.amount), [20000, 8000, 0], reason: 'Ahmad gives none of the services');
     expect(m.specialistMsg(t, t.specs[1]), 'Moroccan bath (1 person)');
-    expect(customerMessage('{الخدمة}', d, '', services: m.services), 'مساج (2 ساعة) + حمام مغربي');
+    expect(customerMessage('{الخدمة}', d, '', services: m.services), 'مساج (ساعتان) + حمام مغربي');
+    // The same service for two, an hour each: said once, «لشخصين», no «1 hour».
+    final two = Dest(
+      id: 'two',
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['b']),
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 0.75, sids: ['b']),
+      ],
+    )..syncJobs();
+    expect(customerMessage('{الخدمة}', two, '', services: m.services), 'مساج لشخصين + مساج (45 دقيقة)');
+    expect(lengthAr(2.5), 'ساعتان ونصف');
+    expect(lengthAr(3), '3 ساعات');
+    // Counted per person this time, though the service is by the hour.
+    final once = Job(name: 'مساج', serviceIds: ['s1'], hours: 2, sids: ['a'], per: 'person');
+    expect(jobPerPerson(once, m.services), isTrue);
+    expect(jobPerPerson(Job.fromJson(once.toJson()), m.services), isTrue);
 
     // Numbered in the day; a deleted trip moves the later ones up.
     final now = DateTime.now();

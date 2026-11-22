@@ -162,8 +162,7 @@ String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
       if (d.jobs.any((j) => j.sids.isNotEmpty)) ...[
         // Only the services this specialist gives.
         for (final j in d.jobs)
-          if (j.sids.contains(sp.sid))
-            '${jobEnglish(j, services)} (${lengthEn(j.hours, perPersonOf(j.serviceIds, services))})',
+          if (j.sids.contains(sp.sid)) '${jobEnglish(j, services)} (${lengthEn(j.hours, jobPerPerson(j, services))})',
       ] else
         '${destEnglish(d, services)} (${lengthEn(d.hours, perPersonOf(d.serviceIds, services))})',
   ];
