@@ -866,7 +866,7 @@ void main() {
     await settle(tester);
     expect(t.decor, isTrue);
     expect(t.plannedMinutes, 130, reason: '2 hours + 10');
-    expect(specialistMessage(t, t.specs.first, m.services), contains('Decoration & setup (10 min)'));
+    expect(specialistMessage(t, t.specs.first, m.services), contains('with decoration'));
     await shot(tester, 'trip-decor');
 
     // Two specialists: in the best order by themselves; an arrow keeps the hand order.

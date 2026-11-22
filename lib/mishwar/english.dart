@@ -167,7 +167,7 @@ String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
       ] else
         '${destEnglish(d, services)} (${lengthEn(d.hours, perPersonOf(d.serviceIds, services))})',
   ];
-  if (t.decor) lines.add('+ Decoration & setup ($decorMinutes min)');
+  if (t.decor) lines.add('with decoration');
   if (sp.pickup != null) lines.add("I'll come at ${clockEn(sp.pickup!)}");
   return lines.join('\n');
 }

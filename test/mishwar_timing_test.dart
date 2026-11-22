@@ -39,8 +39,8 @@ void main() {
     expect(t.onTimePct, 67);
     expect(t.latePct, (5 * 100 / 190).round());
     expect(sessionTiming([ok], sid: 'b').count, 0);
-    expect(specialistMessage(decor, decor.specs.first, const []), contains('Decoration'));
-    expect(specialistMessage(ok, ok.specs.first, const []), isNot(contains('Decoration')));
+    expect(specialistMessage(decor, decor.specs.first, const []), contains('with decoration'));
+    expect(specialistMessage(ok, ok.specs.first, const []), isNot(contains('with decoration')));
   });
 
   test('my arrival against the customer\'s time, nearest day', () {
