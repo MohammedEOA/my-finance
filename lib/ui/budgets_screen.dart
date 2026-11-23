@@ -85,13 +85,13 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 children: [
                   Text('الموازنة المتوقعة لشهر ${formatMonth(p.month)}', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  row('الدخل المتوقع', inc, color: incomeColor),
+                  row('الدخل المتوقع لكامل الشهر', inc, color: incomeColor),
                   if (debtIn > 0) row('ديون تُسدَّد لك', debtIn, color: incomeColor),
-                  row('المصروفات المتوقعة', exp, color: expenseColor),
+                  row('المصروفات المتوقعة لكامل الشهر', exp, color: expenseColor),
                   if (debtOut > 0) row('أقساط وديون عليك', debtOut, color: expenseColor),
                   const Divider(),
                   row(
-                    p.net >= 0 ? 'يتبقى لك' : 'العجز',
+                    p.net >= 0 ? 'يتبقى لك من هذا الشهر' : 'العجز في هذا الشهر',
                     p.net.abs(),
                     bold: true,
                     color: p.net >= 0 ? incomeColor : expenseColor,
@@ -101,23 +101,17 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                   // since what already happened is in the balance now).
                   Text('الرصيد نهاية الشهر', style: theme.textTheme.titleSmall),
                   row(current ? 'رصيدك الآن (كل الحسابات)' : 'الرصيد أول الشهر', p.startBalance),
-                  row(current ? '+ ما بقي من الدخل' : '+ الدخل', p.incomeLeft, color: incomeColor),
-                  row(current ? '− ما بقي من المصروفات' : '− المصروفات', p.expensesLeft, color: expenseColor),
+                  row(current ? '+ الدخل القادم المتوقع' : '+ الدخل', p.incomeLeft, color: incomeColor),
+                  row(current ? '− المصروفات القادمة المتوقعة' : '− المصروفات', p.expensesLeft, color: expenseColor),
                   if (p.debtsOutLeft > 0)
-                    row(current ? '− ما بقي من الأقساط' : '− الأقساط', p.debtsOutLeft, color: expenseColor),
+                    row(current ? '− الأقساط القادمة المتوقعة' : '− الأقساط', p.debtsOutLeft, color: expenseColor),
                   const Divider(),
                   row(
-                    '= الرصيد المتوقع نهاية الشهر',
+                    '= الرصيد المتوقع في نهاية الشهر',
                     p.endBalance,
                     bold: true,
                     color: p.endBalance < 0 ? expenseColor : null,
                   ),
-                  if (current)
-                    Text(
-                      'ما حدث هذا الشهر محسوب في رصيدك الآن، فلا يُطرح مرة ثانية: يُطرح الباقي فقط '
-                      '(المتوقع للشهر − ما تم حتى الآن لكل بند).',
-                      style: theme.textTheme.bodySmall,
-                    ),
                 ],
               ),
             ),
