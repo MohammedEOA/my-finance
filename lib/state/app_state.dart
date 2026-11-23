@@ -833,6 +833,28 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return (extra - done).clamp(0, extra);
   }
 
+  /// The occurrence before the current one (null for the first).
+  DateTime? billPrevDate(Recurring r) {
+    if (!r.startDate.isBefore(r.nextDate)) return null;
+    var d = DateTime(r.startDate.year, r.startDate.month, r.startDate.day);
+    for (var guard = 0; guard < 2000; guard++) {
+      final n = r.after(d);
+      if (!n.isBefore(r.nextDate)) return d;
+      d = n;
+    }
+    return null;
+  }
+
+  /// The extra of the time before (after «تم السداد» moved the bill on), not yet dealt with.
+  int billPrevExtra(Recurring r) {
+    final prev = billPrevDate(r);
+    if (prev == null) return 0;
+    final old = r.copyWith(nextDate: prev, partial: 0);
+    final extra = _billAlloc(old).$2;
+    final done = _billCarry['${r.id}@${dayString(prev)}#done'] ?? 0;
+    return (extra - done).clamp(0, extra);
+  }
+
   /// Decisions on bills' extra spending: «id@date» → carried into that time,
   /// «id@date#done» → how much of that time's extra was dealt with.
   Map<String, int> _billCarry = {};
@@ -851,17 +873,25 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// What to do with [r]'s extra this time: [next] counts toward its next
   /// time; [debt] goes to [debtId] as a payment (taken off the latest expenses
   /// in its category, so the money is not counted twice); the rest is left.
-  Future<void> settleBillExtra(Recurring r, {int next = 0, int toDebt = 0, String? debtId, int ignore = 0}) async {
-    final key = '${r.id}@${dayString(r.nextDate)}';
+  Future<void> settleBillExtra(
+    Recurring r, {
+    int next = 0,
+    int toDebt = 0,
+    String? debtId,
+    int ignore = 0,
+    bool previous = false,
+  }) async {
+    final at = previous ? (billPrevDate(r) ?? r.nextDate) : r.nextDate;
+    final key = '${r.id}@${dayString(at)}';
     if (next > 0) {
-      final k = '${r.id}@${dayString(r.after(r.nextDate))}';
+      final k = '${r.id}@${dayString(r.after(at))}';
       _billCarry[k] = (_billCarry[k] ?? 0) + next;
     }
     _billCarry['$key#done'] = (_billCarry['$key#done'] ?? 0) + next + toDebt + ignore;
     await _db.setMeta('bill_carry', jsonEncode(_billCarry));
     final d = debtId == null ? null : debt(debtId);
     if (toDebt > 0 && d != null) {
-      final from = DateTime(r.nextDate.year, r.nextDate.month, r.nextDate.day);
+      final from = DateTime(at.year, at.month, at.day);
       final to = r.after(from);
       final list = [
         for (final t in _allTxns)

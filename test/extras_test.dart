@@ -458,6 +458,14 @@ void main() {
     expect(s.txns, hasLength(count));
     expect(s.recurring.single.nextDate, r.after(due));
     expect(s.billLeft(s.recurring.single), 90000, reason: '100 of the extra was kept for this time');
+    // Spent more in the time before after moving on: its extra can still be decided.
+    expect(s.billPrevExtra(s.recurring.single), 0);
+    await s.saveTxn(Txn(id: 'e4', kind: TxnKind.expense, amount: 95000, accountId: acc, categoryId: cat, date: due));
+    expect(s.billExtra(s.recurring.single), 0);
+    expect(s.billPrevExtra(s.recurring.single), 10000, reason: '300 + 950 against 1000, 150 decided before');
+    await s.settleBillExtra(s.recurring.single, next: 10000, previous: true);
+    expect(s.billPrevExtra(s.recurring.single), 0);
+    expect(s.billLeft(s.recurring.single), 80000, reason: 'taken off this time');
   });
 
   test('bank transfer fees follow the bank fee table', () async {
