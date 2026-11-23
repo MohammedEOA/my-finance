@@ -80,12 +80,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Text('الدخل والمصروف وسداد الديون لآخر 6 أشهر', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           _SixMonths(end: _month),
-          if (s.freelanceVisible) ...[
-            const SizedBox(height: 24),
-            Text('دخل العمل الحر لآخر 6 أشهر', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            _FreelanceIncome(end: _month),
-          ],
+          if (s.freelanceVisible) ...[const SizedBox(height: 24), const _FreelanceIncome()],
           const SizedBox(height: 24),
           const _DebtTrend(),
           const SizedBox(height: 24),
@@ -207,84 +202,54 @@ class _BreakdownState extends State<_Breakdown> {
   }
 }
 
-/// My income from the freelance work each month (its category), the last 6 months.
-class _FreelanceIncome extends StatelessWidget {
-  final DateTime end;
-  const _FreelanceIncome({required this.end});
+/// My income from the freelance work (its category): each day of this month,
+/// or each month of the year or of the whole period.
+class _FreelanceIncome extends StatefulWidget {
+  const _FreelanceIncome();
+
+  @override
+  State<_FreelanceIncome> createState() => _FreelanceIncomeState();
+}
+
+class _FreelanceIncomeState extends State<_FreelanceIncome> {
+  TrendPeriod _p = TrendPeriod.year;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final cat = s.freelanceIncomeCategory;
-    final months = [for (var i = 5; i >= 0; i--) DateTime(end.year, end.month - i)];
-    final data = [
-      for (final m in months)
-        s.txnsInMonth(m).where((t) => t.kind == TxnKind.income && t.categoryId == cat).fold(0, (a, t) => a + t.amount) /
-            100,
-    ];
-    final maxY = data.fold<double>(0, (a, b) => a > b ? a : b);
-    if (cat == null || maxY == 0) {
-      return const EmptyHint(icon: Icons.bar_chart, text: 'لا يوجد دخل من العمل الحر في هذه الأشهر');
-    }
-    final short = DateFormat('MMM', 'ar');
-    final step = niceStep(maxY, 4);
-    final total = data.fold<double>(0, (a, b) => a + b);
-    final withData = data.where((v) => v > 0).length;
     final theme = Theme.of(context);
+    final cat = s.freelanceIncomeCategory;
+    final dates = s.trendDates(_p);
+    bool mine(Txn t) => t.kind == TxnKind.income && t.categoryId == cat;
+    int sum(Iterable<Txn> l) => l.where(mine).fold(0, (a, t) => a + t.amount);
+    final values = [
+      for (final d in dates)
+        _p == TrendPeriod.month
+            ? sum(s.txns.where((t) => DateUtils.isSameDay(t.date, d)))
+            : sum(s.txnsInMonth(DateTime(d.year, d.month))),
+    ];
+    final total = values.fold(0, (a, b) => a + b);
+    final withData = values.where((v) => v > 0).length;
+    final avg = total ~/ (withData == 0 ? 1 : withData);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 200,
-          child: BarChart(
-            BarChartData(
-              maxY: (maxY / step).ceil() * step,
-              gridData: FlGridData(
-                drawVerticalLine: false,
-                horizontalInterval: step,
-                getDrawingHorizontalLine: (_) => FlLine(color: theme.colorScheme.outlineVariant, strokeWidth: 0.5),
-              ),
-              borderData: FlBorderData(show: false),
-              titlesData: FlTitlesData(
-                leftTitles: _amountAxis(context, step),
-                rightTitles: const AxisTitles(),
-                topTitles: const AxisTitles(),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 26,
-                    getTitlesWidget: (v, meta) => SideTitleWidget(
-                      meta: meta,
-                      child: Text(
-                        short.format(months[v.toInt()]),
-                        style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              barTouchData: BarTouchData(
-                touchTooltipData: BarTouchTooltipData(
-                  fitInsideHorizontally: true,
-                  fitInsideVertically: true,
-                  getTooltipItem: (g, i, rod, j) =>
-                      BarTooltipItem(formatMoney((rod.toY * 100).round()), const TextStyle(color: Colors.white)),
-                ),
-              ),
-              barGroups: [
-                for (var i = 0; i < data.length; i++)
-                  BarChartGroupData(
-                    x: i,
-                    barRods: [BarChartRodData(toY: data[i], color: incomeColor, width: 16)],
-                  ),
-              ],
-            ),
+        Text('دخل العمل الحر', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        _PeriodSwitch(value: _p, onChanged: (v) => setState(() => _p = v)),
+        const SizedBox(height: 8),
+        if (cat == null || total == 0)
+          const EmptyHint(icon: Icons.show_chart, text: 'لا يوجد دخل من العمل الحر في هذه الفترة')
+        else ...[
+          Text(
+            _p == TrendPeriod.month
+                ? 'هذا الشهر ${formatMoney(total)} · المتوسط ${formatMoney(avg)} في يوم العمل'
+                : 'المجموع ${formatMoney(total)} · المتوسط ${formatMoney(avg)} شهرياً',
+            style: TextStyle(color: incomeColor),
           ),
-        ),
-        Text(
-          'هذا الشهر ${formatMoney((data.last * 100).round())} · '
-          'المتوسط ${formatMoney((total * 100 / (withData == 0 ? 1 : withData)).round())} شهرياً',
-          style: theme.textTheme.bodySmall,
-        ),
+          const SizedBox(height: 8),
+          _Trend(dates: dates, period: _p, series: [(name: 'دخل العمل الحر', color: incomeColor, values: values)]),
+        ],
       ],
     );
   }

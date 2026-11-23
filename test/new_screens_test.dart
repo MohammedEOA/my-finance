@@ -388,13 +388,15 @@ void main() {
     await tester.pump();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reports_income.png'));
     if (s.freelanceVisible) {
-      await tester.scrollUntilVisible(
-        find.text('دخل العمل الحر لآخر 6 أشهر'),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('دخل العمل الحر'), 300, scrollable: find.byType(Scrollable).first);
       await tester.pump(const Duration(milliseconds: 600));
       if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reports_freelance.png'));
+      await tester.tap(find.text('الشهر').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.textContaining('في يوم العمل'), findsOneWidget);
+      if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reports_freelance_month.png'));
     }
     await tester.runAsync(() => s.deleteTxn('g1'));
     await tester.runAsync(() => s.db.txnChanges());
