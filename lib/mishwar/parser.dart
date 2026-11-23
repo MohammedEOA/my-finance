@@ -135,6 +135,13 @@ String normPhone(String p) {
   return d;
 }
 
+/// A number to dial: Saudi mobiles as 05…, others as written (digits and +).
+String telNumber(String p) {
+  final d = normPhone(p);
+  if (d.startsWith('9665') && d.length == 12) return '0${d.substring(3)}';
+  return westernDigits(p).replaceAll(RegExp(r'[^\d+]'), '');
+}
+
 const _serviceWords = [
   'مساج',
   'بدكير',

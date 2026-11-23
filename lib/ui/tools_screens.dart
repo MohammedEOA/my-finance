@@ -362,6 +362,73 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   final _checked = <String>{};
 
   @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  // What was ticked and typed is kept per account, so leaving and coming back loses nothing.
+  String get _key => 'recon_${_accountId ?? ''}';
+
+  void _load() {
+    final p = context.read<AppState>().prefs;
+    _checked
+      ..clear()
+      ..addAll((p['${_key}_checked'] ?? '').split(',').where((e) => e.isNotEmpty));
+    _actual.text = p['${_key}_bank'] ?? '';
+    _date = DateTime.tryParse(p['${_key}_date'] ?? '') ?? DateTime.now();
+  }
+
+  Future<void> _keep() async {
+    final s = context.read<AppState>();
+    if (_accountId == null) return;
+    await s.setPref('${_key}_checked', _checked.isEmpty ? null : _checked.join(','));
+    await s.setPref('${_key}_bank', _actual.text.trim().isEmpty ? null : _actual.text.trim());
+    await s.setPref('${_key}_date', dayString(_date));
+  }
+
+  void _toggle(String id) {
+    setState(() => _checked.contains(id) ? _checked.remove(id) : _checked.add(id));
+    _keep();
+  }
+
+  Future<void> _clearAll() async {
+    final s = context.read<AppState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('مسح كل التصحيحات؟'),
+        content: const Text('تُزال كل العلامات والرصيد المكتوب لهذا الحساب، لتبدأ المطابقة من جديد.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('امسح')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() {
+      _checked.clear();
+      _actual.clear();
+      _date = DateTime.now();
+    });
+    for (final k in ['checked', 'bank', 'date']) {
+      await s.setPref('${_key}_$k', null);
+    }
+  }
+
+  /// This account's balance after each of its operations.
+  static Map<String, int> _balances(AppState s, String id) {
+    var bal = s.account(id)?.openingBalance ?? 0;
+    final out = <String, int>{};
+    for (final t in s.txns.reversed) {
+      if (t.accountId != id && t.toAccountId != id) continue;
+      bal += _effect(t, id) == TxnKind.income ? t.amount : -t.amount;
+      out[t.id] = bal;
+    }
+    return out;
+  }
+
+  @override
   void dispose() {
     _actual.dispose();
     super.dispose();
@@ -394,9 +461,16 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                 (t) => (t.accountId == id || t.toAccountId == id) && !t.date.isBefore(from) && t.date.isBefore(end),
               )
               .toList();
+    final balances = id == null ? const <String, int>{} : _balances(s, id);
     final suspects = diff == null || diff == 0 ? <Txn>[] : list.where((t) => t.amount == diff.abs()).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('مطابقة كشف البنك')),
+      appBar: AppBar(
+        title: const Text('مطابقة كشف البنك'),
+        actions: [
+          if (_checked.isNotEmpty || _actual.text.isNotEmpty)
+            IconButton(tooltip: 'مسح كل التصحيحات', icon: const Icon(Icons.restart_alt), onPressed: _clearAll),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
@@ -406,7 +480,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
             onChanged: (v) => setState(() {
               _accountId = v;
-              _checked.clear();
+              _load();
             }),
           ),
           const SizedBox(height: 12),
@@ -417,7 +491,10 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                   controller: _actual,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
                   decoration: const InputDecoration(labelText: 'الرصيد في البنك', suffixText: 'ر.س'),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _keep();
+                  },
                 ),
               ),
               const SizedBox(width: 8),
@@ -429,7 +506,10 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                     firstDate: DateTime(2020),
                     lastDate: DateTime.now(),
                   );
-                  if (d != null) setState(() => _date = d);
+                  if (d != null) {
+                    setState(() => _date = d);
+                    _keep();
+                  }
                 },
                 icon: const Icon(Icons.event_outlined),
                 label: Text(formatShortDate(_date)),
@@ -497,17 +577,79 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               'عمليات آخر شهر (${_checked.length} من ${list.length} رُوجعت): علّم ما تجده في كشف البنك',
               style: theme.textTheme.titleSmall,
             ),
-            for (final t in list)
-              CheckboxListTile(
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _checked.contains(t.id),
-                onChanged: (v) => setState(() => v == true ? _checked.add(t.id) : _checked.remove(t.id)),
-                title: Text(_name(s, t)),
-                subtitle: Text([formatShortDate(t.date), if (t.note.isNotEmpty) t.note].join(' · ')),
-                secondary: AmountText(t.amount, kind: _effect(t, id!)),
-              ),
+            Text(
+              'اضغط المربع (أو ما حوله) لتعليم العملية، واضغط العملية نفسها لتعديلها. يُحفظ ما تعلّمه تلقائياً.',
+              style: theme.textTheme.bodySmall,
+            ),
+            for (final t in list) _row(context, s, t, id!, balances[t.id]),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// One operation: the box on the side ticks it, the rest opens it to edit.
+  Widget _row(BuildContext context, AppState s, Txn t, String id, int? after) {
+    final theme = Theme.of(context);
+    final on = _checked.contains(t.id);
+    final debt = s.debt(t.debtId);
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      color: on ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35) : null,
+      child: Row(
+        children: [
+          InkWell(
+            onTap: () => _toggle(t.id),
+            child: SizedBox(
+              width: 56,
+              height: 64,
+              child: Center(
+                child: Checkbox(value: on, onChanged: (_) => _toggle(t.id)),
+              ),
+            ),
+          ),
+          Expanded(
+            child: InkWell(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => debt != null ? DebtDetailScreen(debtId: debt.id) : AddTxnScreen(existing: t),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_name(s, t), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text(
+                            [formatShortDate(t.date), ?txnTime(t), if (t.note.isNotEmpty) t.note].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        AmountText(t.amount, kind: _effect(t, id)),
+                        if (after != null)
+                          Text(
+                            'الرصيد ${formatMoney(after)}',
+                            textDirection: TextDirection.rtl,
+                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -15,7 +15,10 @@ const defaultArrivedTemplate = '''السلام عليكم
 وصلت عند موقعكم، أرجو التكرم بإبلاغي عند الجاهزية.''';
 
 /// «اقتربت»: to a specialist a couple of minutes before I reach them (English, like their other messages).
-const defaultApproachTemplate = "Hi {الاسم}, I'm {الدقائق} minutes away, please be ready 🚗";
+const defaultApproachTemplate = "I'm {الدقائق} minutes away, please be ready 🚗";
+
+/// The first default (with the name): taken as the new one when never changed.
+const oldApproachTemplate = "Hi {الاسم}, I'm {الدقائق} minutes away, please be ready 🚗";
 
 /// The appointment message for one customer, from the template.
 String customerMessage(String template, Dest d, String districtName, {List<Service> services = const []}) {

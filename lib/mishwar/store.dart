@@ -129,6 +129,7 @@ class MishwarStore extends ChangeNotifier {
     approachOn = j['approach_on'] != false;
     approachMinutes = (j['approach_min'] as num?)?.toInt() ?? 2;
     approachTemplate = (j['tpl_approach'] as String?) ?? defaultApproachTemplate;
+    if (approachTemplate == oldApproachTemplate) approachTemplate = defaultApproachTemplate;
     if (j['nat_order'] is List) natOrder = [for (final x in j['nat_order'] as List) '$x'];
     if (j['sort_keys'] is List) {
       final k = [for (final x in j['sort_keys'] as List) '$x'];

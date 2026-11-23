@@ -378,7 +378,7 @@ void main() {
     expect(m.closeTo(const LatLng(24.691, 46.70), speedKmh: 40)?.$2.sid, 'a');
     t.specs.first.nearSent = true;
     expect(m.approachDue.single.$2.sid, 'b');
-    expect(m.approachMsg(t.specs[1]), "Hi نورة, I'm 2 minutes away, please be ready 🚗");
+    expect(m.approachMsg(t.specs[1]), "I'm 2 minutes away, please be ready 🚗", reason: 'no name needed');
     m.setApproach(on: false);
     expect(m.approachDue, isEmpty);
   });

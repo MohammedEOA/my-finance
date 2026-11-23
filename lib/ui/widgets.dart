@@ -118,7 +118,7 @@ class TxnTile extends StatelessWidget {
                 child: Text(
                   [
                     formatShortDate(txn.date),
-                    ?_timeOf(txn),
+                    ?txnTime(txn),
                     if (txn.otherMonth) 'يُحسب لـ${formatMonth(txn.month)}',
                   ].join(' · '),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
@@ -336,7 +336,8 @@ class FeeChip extends StatelessWidget {
 
 /// The time of a transaction: the one it happened at (from a bank message, or
 /// when the form was opened); when only a day was picked, the time it was saved.
-String? _timeOf(Txn t) {
+/// The hour of an operation: its own, else when it was recorded.
+String? txnTime(Txn t) {
   final d = t.date;
   if (d.hour != 0 || d.minute != 0) return formatTime(d);
   return t.createdAt == null ? null : formatTime(t.createdAt!);

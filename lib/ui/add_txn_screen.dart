@@ -252,7 +252,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${dayString(_date)}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|${_date.toIso8601String()}|$_receipt|$_parties|${_othersPart.text}|${_secondPart.text}|${_secondName.text}|$_secondAccount';
   // A new entry counts as changed only once something was typed (switching
   // between expense/income/transfer alone is not an edit).
   bool get _dirty =>
@@ -410,6 +410,12 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   /// The day a freelance receipt counts on: until 4 am it is still yesterday,
   /// unless a date was picked by hand (or a bank message gave one).
+  /// The hour shown: the operation's own, else when it was recorded.
+  DateTime? get _timeShown {
+    if (_date.hour != 0 || _date.minute != 0) return _date;
+    return widget.existing?.createdAt;
+  }
+
   DateTime get _freelanceDate =>
       _dateTouched || widget.existing != null || widget.bankMessage != null ? _date : freelanceWorkDay(_date);
 
@@ -734,7 +740,26 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                 );
                 if (d != null) {
                   setState(() {
-                    _date = d;
+                    // The day changes; the hour stays.
+                    _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute);
+                    _dateTouched = true;
+                  });
+                }
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule),
+              title: Text(_timeShown == null ? 'بدون ساعة' : formatTime(_timeShown!)),
+              subtitle: const Text('الساعة'),
+              onTap: () async {
+                final t = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay.fromDateTime(_timeShown ?? DateTime.now()),
+                );
+                if (t != null) {
+                  setState(() {
+                    _date = DateTime(_date.year, _date.month, _date.day, t.hour, t.minute);
                     _dateTouched = true;
                   });
                 }

@@ -312,6 +312,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('تعديل سارة'));
     await settle(tester);
+    await tester.ensureVisible(find.byTooltip('انسخ أسعاره أو خدماته وأسعاره لمختصين آخرين').first);
+    await settle(tester);
     await tester.tap(find.byTooltip('انسخ أسعاره أو خدماته وأسعاره لمختصين آخرين').first);
     await settle(tester);
     await tester.tap(find.text('كل النساء'));

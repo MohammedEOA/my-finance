@@ -19,6 +19,12 @@ class Specialist {
   /// Their WhatsApp number, for the message with the service and pickup time.
   String phone;
 
+  /// The number to call them on (empty: the WhatsApp one).
+  String callPhone;
+
+  /// What to dial: their calling number, else their WhatsApp one.
+  String get dialNumber => callPhone.trim().isNotEmpty ? callPhone.trim() : phone.trim();
+
   /// What they get for each service they give: service id → halalas.
   Map<String, int> prices;
 
@@ -42,6 +48,7 @@ class Specialist {
     this.later = false,
     this.nationality = '',
     this.phone = '',
+    this.callPhone = '',
     Map<String, int>? prices,
     List<OtherPlace>? otherLocs,
     this.available = true,
@@ -81,6 +88,7 @@ class Specialist {
     'later': later,
     'nationality': nationality,
     'phone': phone,
+    'callPhone': callPhone,
     'prices': prices,
     'otherLocs': [for (final x in otherLocs) x.toJson()],
     'available': available,
@@ -98,6 +106,7 @@ class Specialist {
     later: j['later'] == true,
     nationality: (j['nationality'] ?? '') as String,
     phone: (j['phone'] ?? '') as String,
+    callPhone: (j['callPhone'] ?? '') as String,
     prices: {
       for (final e in ((j['prices'] as Map?) ?? const {}).entries)
         if (e.value is num) '${e.key}': (e.value as num).toInt(),

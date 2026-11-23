@@ -17,7 +17,8 @@ import '../geo.dart';
 import '../messages.dart';
 import '../english.dart';
 import '../models.dart';
-import '../parser.dart' show ParsedOrder, afterNow, districtOfPlace, norm, normPhone;
+import '../../ui/caret_after_letter.dart';
+import '../parser.dart' show ParsedOrder, afterNow, districtOfPlace, norm, normPhone, telNumber;
 import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
@@ -941,11 +942,13 @@ class NewOrderCard extends StatelessWidget {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: OrderDraft.message,
-          minLines: 4,
-          maxLines: 10,
-          decoration: const InputDecoration(labelText: 'رسالة الطلب', hintText: 'الصق رسالة الطلب هنا كما وصلتك'),
+        CaretAfterLetter(
+          child: TextField(
+            controller: OrderDraft.message,
+            minLines: 4,
+            maxLines: 10,
+            decoration: const InputDecoration(labelText: 'رسالة الطلب', hintText: 'الصق رسالة الطلب هنا كما وصلتك'),
+          ),
         ),
         const SizedBox(height: 10),
         TextField(
@@ -2011,6 +2014,12 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                     ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.chat_outlined, size: 18),
                 label: const Text('متاح؟'),
+              ),
+              IconButton(
+                tooltip: 'اتصال بـ${x.name}',
+                visualDensity: VisualDensity.compact,
+                onPressed: x.dialNumber.isEmpty ? null : () => openLink('tel:${telNumber(x.dialNumber)}'),
+                icon: const Icon(Icons.call_outlined, size: 20),
               ),
             ],
           ),

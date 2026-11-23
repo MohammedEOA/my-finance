@@ -66,13 +66,13 @@ class TripListsScreen extends StatelessWidget {
                 value: s.approachOn,
                 onChanged: (v) => s.setApproach(on: v),
               ),
-              if (s.approachOn) ...[
-                FieldText(
-                  value: '${s.approachMinutes}',
-                  label: 'قبل الوصول إليه بـ (دقيقة)',
-                  keyboard: TextInputType.number,
-                  onChanged: (v) => s.setApproach(minutes: int.tryParse(westernDigits(v)) ?? 2),
-                ),
+              FieldText(
+                value: '${s.approachMinutes}',
+                label: 'قبل الوصول إليه بـ (دقيقة)',
+                keyboard: TextInputType.number,
+                onChanged: (v) => s.setApproach(minutes: int.tryParse(westernDigits(v)) ?? 2),
+              ),
+              ...[
                 FieldText(
                   key: ValueKey('ap${s.approachTemplate == defaultApproachTemplate}'),
                   value: s.approachTemplate,
@@ -82,7 +82,7 @@ class TripListsScreen extends StatelessWidget {
                   onChanged: (v) => s.setApproach(template: v),
                 ),
                 Text(
-                  'المتغيرات: {الاسم} {الدقائق}. أثناء المشوار يتابع التطبيق موقعك (يظهر إشعار «مشوار جارٍ»)، '
+                  'المتغيرات (اختيارية): {الدقائق} {الاسم}. أثناء المشوار يتابع التطبيق موقعك (يظهر إشعار «مشوار جارٍ»)، '
                   'وقبل وصولك لكل مختص يفتح واتساب والرسالة جاهزة. إن كان التطبيق في الخلفية يصلك إشعار تضغطه فيفتح.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -613,6 +613,16 @@ class _SpecialistCardState extends State<_SpecialistCard> {
           keyboard: TextInputType.phone,
           onChanged: (v) {
             x.phone = v.trim();
+            save();
+          },
+        ),
+        FieldText(
+          value: x.callPhone,
+          label: 'رقم الاتصال (إن كان غير الواتساب)',
+          ltr: true,
+          keyboard: TextInputType.phone,
+          onChanged: (v) {
+            x.callPhone = v.trim();
             save();
           },
         ),

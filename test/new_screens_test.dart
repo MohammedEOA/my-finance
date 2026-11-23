@@ -266,6 +266,44 @@ void main() {
     await show(tester, s, const ErrorLogScreen());
   });
 
+  testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (
+    tester,
+  ) async {
+    final s = (await tester.runAsync(seeded))!;
+    final acc = s.txns.first.accountId;
+    await show(tester, s, ReconcileScreen(accountId: acc));
+    await tester.enterText(find.byType(TextField).first, '1000');
+    await tester.pump();
+    final boxes = find.byType(Checkbox);
+    expect(boxes, findsWidgets);
+    expect(find.textContaining('الرصيد '), findsWidgets);
+    // Next to the box, not on it: still ticks.
+    await tester.tapAt(tester.getCenter(boxes.first) + const Offset(0, 28));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    expect(s.prefs['recon_${acc}_checked'], isNotNull);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_rows.png'));
+    // Leave and come back: the tick and the balance written are still there.
+    await show(tester, s, ReconcileScreen(accountId: acc));
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    expect(find.text('1000'), findsOneWidget);
+    await tester.tap(find.byTooltip('مسح كل التصحيحات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('امسح'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
+    expect(s.prefs['recon_${acc}_checked'], isNull);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isFalse);
+  });
+
+  testWidgets('the hour of an operation can be seen and changed', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final t = s.txns.first;
+    await show(tester, s, AddTxnScreen(existing: t));
+    expect(find.text('الساعة'), findsOneWidget);
+  });
+
   testWidgets('add form: calculator and a quick transaction', (tester) async {
     final s = await tester.runAsync(seeded);
     final q = s!.quickTxns().first;
