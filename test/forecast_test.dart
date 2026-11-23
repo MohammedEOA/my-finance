@@ -101,22 +101,60 @@ void main() {
     final key = 'c:${cat.id}';
     // Nothing spent before: the category is not in the plan until set by hand.
     expect(s.planFor(n).expenses.where((l) => l.key == key), isEmpty);
-    await s.setPlanFixed(key, 150000, month: DateTime(n.year, n.month));
+    await s.setPlanFixed(key, 150000, month: n, onlyThis: true);
     final line = s.planFor(n).expenses.firstWhere((l) => l.key == key);
     expect(line.expected, 150000);
     expect(line.basis, 'يدوي');
     expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.where((l) => l.key == key), isEmpty);
-    await s.setPlanFixed(key, 90000);
+    await s.setPlanFixed(key, 90000, month: n);
     expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.firstWhere((l) => l.key == key).expected, 90000);
     expect(
       s.planFor(n).expenses.firstWhere((l) => l.key == key).expected,
       90000,
-      reason: 'every month replaces the one month',
+      reason: 'from this month on replaces the one month',
     );
-    await s.setPlanFixed(key, null);
+    // From a later month on: the months before keep theirs.
+    await s.setPlanFixed(key, 50000, month: DateTime(n.year, n.month + 2));
+    expect(s.planFixed(key, DateTime(n.year, n.month + 1)), 90000);
+    expect(s.planFixed(key, DateTime(n.year, n.month + 3)), 50000);
+    await s.setPlanFixed(key, null, month: DateTime(n.year, n.month + 2));
+    expect(s.planFixed(key, DateTime(n.year, n.month + 1)), 90000);
+    expect(s.planFixed(key, DateTime(n.year, n.month + 4)), isNull);
+    await s.setPlanFixed(key, null, month: n);
     expect(s.planFor(n).expenses.where((l) => l.key == key), isEmpty);
+    expect(s.prefs.keys.where((k) => k.startsWith('plan_')), isEmpty);
     // The end of this month: the balance now plus what is still to come.
     final p = s.planFor(n);
     expect(p.endBalance, p.startBalance + p.incomeLeft - p.expensesLeft - p.debtsOutLeft);
+  });
+
+  test('debts: what was paid this month is in the month\'s total, not in what is still to come', () async {
+    final n = DateTime.now();
+    final acc = s.accounts.first.id;
+    await s.saveDebt(
+      Debt(id: 'd1', direction: DebtDirection.iOwe, person: 'سعد', amount: 90000, mode: DebtMode.free, startDate: n),
+      const [],
+      accountId: acc,
+    );
+    final before = s.planFor(n);
+    await s.addPayment(s.debt('d1')!, 10000, acc, n, '');
+    final p = s.planFor(n);
+    final line = p.debtsOut.firstWhere((l) => l.debtId == 'd1');
+    expect(line.done, 10000);
+    expect(line.expected, greaterThanOrEqualTo(10000));
+    expect(p.outTotal - before.outTotal, 10000, reason: 'the month\'s total counts what was paid');
+    expect(p.debtsOutLeft, before.debtsOutLeft, reason: 'paid money already left the balance');
+  });
+
+  test('a suggestion: the monthly average since the first record, and last month', () async {
+    final n = DateTime(2026, 11, 23);
+    final acc = s.accounts.first.id;
+    final food = s.categoriesOf(TxnKind.expense).first.id;
+    for (final (id, d, a) in [('a', DateTime(2026, 8, 23), 30000), ('b', DateTime(2026, 10, 5), 60000)]) {
+      await s.saveTxn(Txn(id: id, kind: TxnKind.expense, amount: a, accountId: acc, categoryId: food, date: d));
+    }
+    final (avg, last) = s.suggestFor(food, TxnKind.expense, now: n);
+    expect(last, 60000);
+    expect(avg, closeTo(30000, 500), reason: '900 over 3 months');
   });
 }

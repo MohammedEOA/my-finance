@@ -203,7 +203,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           Text(
             'كيف يُحسب المتوقع: الفواتير والعمليات المتكررة بمواعيدها، وأقساط الديون حسب خطط السداد، '
             'وكل تصنيف بحدّه إن حدّدت له حداً، وإلا بمتوسط آخر 3 أشهر. '
-            'اضغط أي بند لتكتب مبلغه المتوقع بنفسك (لهذا الشهر أو لكل الأشهر).',
+            'اضغط أي بند لتكتب مبلغه المتوقع بنفسك (لهذا الشهر فقط أو معه كل الأشهر القادمة).',
             style: theme.textTheme.bodySmall,
           ),
         ],
@@ -310,32 +310,63 @@ class _Lines extends StatelessWidget {
   }
 }
 
-/// A category not in the plan yet (nothing in the last months): its amount written by hand.
+/// Any category of [kind]: one already in the plan opens its line, another starts at its usual amount.
 Future<void> _addCategory(BuildContext context, AppState s, TxnKind kind, DateTime month, List<PlanLine> lines) async {
-  final shown = {for (final l in lines) l.categoryId};
-  final cats = s.categoriesOf(kind).where((c) => !shown.contains(c.id)).toList();
-  if (cats.isEmpty) return showMessage('كل التصنيفات موجودة في القائمة: اضغط أحدها لتعديله');
+  final byCat = {for (final l in lines.where((l) => l.key.startsWith('c:'))) l.categoryId: l};
+  final cats = s.categoriesOf(kind).toList()
+    ..sort((a, b) => (byCat.containsKey(a.id) ? 1 : 0).compareTo(byCat.containsKey(b.id) ? 1 : 0));
   final c = await showModalBottomSheet<Category>(
     context: context,
-    builder: (_) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          const ListTile(title: Text('اختر التصنيف')),
-          for (final c in cats) ListTile(title: Text(c.name), onTap: () => Navigator.pop(context, c)),
-        ],
+    isScrollControlled: true,
+    builder: (_) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      maxChildSize: 0.95,
+      builder: (_, scroll) => SafeArea(
+        child: ListView(
+          controller: scroll,
+          children: [
+            const ListTile(title: Text('اختر التصنيف')),
+            for (final c in cats)
+              ListTile(
+                leading: CategoryAvatar(icon: c.icon, color: c.color),
+                title: Text(c.name),
+                subtitle: byCat[c.id] == null ? null : Text('في الميزانية: ${formatMoney(byCat[c.id]!.expected)}'),
+                onTap: () => Navigator.pop(context, c),
+              ),
+          ],
+        ),
       ),
     ),
   );
   if (c == null || !context.mounted) return;
-  await _editLine(context, PlanLine(c.name, 0, basis: 'متوسط', categoryId: c.id, key: 'c:${c.id}'), month);
+  await _editLine(
+    context,
+    byCat[c.id] ?? PlanLine(c.name, 0, basis: 'متوسط', categoryId: c.id, key: 'c:${c.id}'),
+    month,
+    adding: byCat[c.id] == null,
+  );
 }
 
 /// A line's expected amount written by hand, for this month or every month; or back to the worked-out one.
-Future<void> _editLine(BuildContext context, PlanLine l, DateTime month, {bool limit = false}) async {
+Future<void> _editLine(
+  BuildContext context,
+  PlanLine l,
+  DateTime month, {
+  bool limit = false,
+  bool adding = false,
+}) async {
   final s = context.read<AppState>();
   final fixed = l.basis == 'يدوي';
-  final amount = TextEditingController(text: formatMoney(l.expected, withCurrency: false, mask: false));
+  // A category: its monthly average since the first record, and last month (two amounts to weigh).
+  final kind = l.key.startsWith('c:') ? s.category(l.categoryId)?.kind : null;
+  final (avg, last) = kind == null ? (0, 0) : s.suggestFor(l.categoryId!, kind);
+  final amount = TextEditingController(text: formatMoney(adding ? avg : l.expected, withCurrency: false, mask: false));
+  void use(int v) {
+    amount.text = formatMoney(v, withCurrency: false, mask: false);
+    cursorToEnd(amount);
+  }
+
   var onlyThis = fixed && s.planFixedMonthOnly(l.key, month);
   await showModalBottomSheet<void>(
     context: context,
@@ -349,11 +380,22 @@ Future<void> _editLine(BuildContext context, PlanLine l, DateTime month, {bool l
           spacing: 10,
           children: [
             Text('المتوقع: ${l.name}', style: Theme.of(c).textTheme.titleMedium),
-            Text(
-              'التلقائي ${formatMoney(fixed ? l.auto : l.expected)}'
-              '${l.average > 0 ? ' · متوسط آخر 3 أشهر ${formatMoney(l.average)}' : ''}',
-              style: Theme.of(c).textTheme.bodySmall,
-            ),
+            if (!adding)
+              Text('التلقائي ${formatMoney(fixed ? l.auto : l.expected)}', style: Theme.of(c).textTheme.bodySmall),
+            if (kind != null)
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    label: Text('المتوسط الشهري منذ البداية ${formatMoney(avg)}', style: const TextStyle(fontSize: 12)),
+                    onPressed: () => use(avg),
+                  ),
+                  ActionChip(
+                    label: Text('الشهر السابق ${formatMoney(last)}', style: const TextStyle(fontSize: 12)),
+                    onPressed: () => use(last),
+                  ),
+                ],
+              ),
             TextField(
               controller: amount,
               autofocus: true,
@@ -365,7 +407,7 @@ Future<void> _editLine(BuildContext context, PlanLine l, DateTime month, {bool l
               showSelectedIcon: false,
               segments: [
                 ButtonSegment(value: true, label: Text('${formatMonth(month)} فقط')),
-                const ButtonSegment(value: false, label: Text('كل الأشهر')),
+                const ButtonSegment(value: false, label: Text('وكل الأشهر القادمة')),
               ],
               selected: {onlyThis},
               onSelectionChanged: (v) => set(() => onlyThis = v.first),
@@ -374,7 +416,7 @@ Future<void> _editLine(BuildContext context, PlanLine l, DateTime month, {bool l
               onPressed: () async {
                 final v = parseMoney(amount.text);
                 if (v == null || v < 0) return;
-                await s.setPlanFixed(l.key, v, month: onlyThis ? month : null);
+                await s.setPlanFixed(l.key, v, month: month, onlyThis: onlyThis);
                 if (c.mounted) Navigator.pop(c);
               },
               child: const Text('حفظ'),
@@ -382,8 +424,8 @@ Future<void> _editLine(BuildContext context, PlanLine l, DateTime month, {bool l
             if (fixed)
               OutlinedButton(
                 onPressed: () async {
-                  await s.setPlanFixed(l.key, null, month: onlyThis ? month : null);
-                  await s.setPlanFixed(l.key, null);
+                  await s.setPlanFixed(l.key, null, month: month, onlyThis: true);
+                  if (!onlyThis) await s.setPlanFixed(l.key, null, month: month);
                   if (c.mounted) Navigator.pop(c);
                 },
                 child: const Text('رجوع للتلقائي'),

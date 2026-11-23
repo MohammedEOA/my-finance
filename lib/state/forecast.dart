@@ -110,25 +110,61 @@ extension Forecast on AppState {
 
   static String _monthKey(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
 
-  /// A line's amount set by hand: for [month] only, else for every month (null: worked out).
-  int? planFixed(String key, DateTime month) =>
-      int.tryParse(prefs['plan_${key}_${_monthKey(month)}'] ?? '') ?? int.tryParse(prefs['plan_$key'] ?? '');
-
-  /// Sets (or with null clears) a line's amount by hand, for [month] only or every month.
-  Future<void> setPlanFixed(String key, int? amount, {DateTime? month}) async {
-    if (month == null) {
-      // For every month: what was set for single months goes.
-      for (final k in prefs.keys.where((k) => k.startsWith('plan_${key}_')).toList()) {
-        await setPref(k, null);
-      }
-      await setPref('plan_$key', amount?.toString());
-    } else {
-      await setPref('plan_${key}_${_monthKey(month)}', amount?.toString());
+  /// A line's amount set by hand for [month]: set for that month only, else
+  /// the latest «from this month on» at or before it (null: worked out).
+  int? planFixed(String key, DateTime month) {
+    final only = prefs['plan_${key}_${_monthKey(month)}'];
+    if (only != null) return int.tryParse(only);
+    final at = _monthKey(month);
+    String? best, value = prefs['plan_$key']; // from before «from this month on» existed: every month
+    final prefix = 'plan_${key}_from_';
+    for (final e in prefs.entries) {
+      if (!e.key.startsWith(prefix)) continue;
+      final from = e.key.substring(prefix.length);
+      if (from.compareTo(at) > 0 || (best != null && from.compareTo(best) < 0)) continue;
+      best = from;
+      value = e.value;
     }
+    return int.tryParse(value ?? '');
+  }
+
+  /// Sets (or with null clears) a line's amount by hand: for [month] only, or
+  /// for [month] and every month after it (the months before keep theirs).
+  Future<void> setPlanFixed(String key, int? amount, {required DateTime month, bool onlyThis = false}) async {
+    final at = _monthKey(month);
+    if (onlyThis) return setPref('plan_${key}_$at', amount?.toString());
+    for (final k in prefs.keys.toList()) {
+      if (!k.startsWith('plan_${key}_')) continue;
+      final rest = k.substring('plan_${key}_'.length);
+      final m = rest.startsWith('from_') ? rest.substring(5) : rest;
+      if (m.compareTo(at) >= 0) await setPref(k, null);
+    }
+    // Back to the worked-out amount: nothing before to cover → just none.
+    final before = planFixed(key, DateTime(month.year, month.month - 1)) != null;
+    if (amount != null || before) await setPref('plan_${key}_from_$at', amount?.toString() ?? 'auto');
+    if (amount == null && !before) await setPref('plan_$key', null);
   }
 
   /// Whether a line's amount is set for [month] only.
   bool planFixedMonthOnly(String key, DateTime month) => prefs.containsKey('plan_${key}_${_monthKey(month)}');
+
+  /// A category's monthly average from the first record in the app until now
+  /// (debt movements left out), and what it had last month.
+  (int average, int lastMonth) suggestFor(String categoryId, TxnKind kind, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    if (txns.isEmpty) return (0, 0);
+    final first = txns.map((t) => t.date).reduce((a, b) => a.isBefore(b) ? a : b);
+    var sum = 0;
+    for (final t in txns) {
+      if (t.kind == kind && t.categoryId == categoryId && t.debtId == null && !t.date.isAfter(n)) sum += t.amount;
+    }
+    final months = n.difference(first).inHours / 24 / (365.25 / 12);
+    final avg = (sum / (months < 1 ? 1 : months) / 100).round() * 100; // whole riyals
+    final last = txnsInMonth(DateTime(n.year, n.month - 1))
+        .where((t) => t.kind == kind && t.categoryId == categoryId && t.debtId == null)
+        .fold(0, (a, t) => a + t.amount);
+    return (avg, last);
+  }
 
   /// A category's monthly average over the last 3 full months, by hand only
   /// (not bills made by the app, not debt movements).
@@ -219,14 +255,26 @@ extension Forecast on AppState {
     // Debts: what their plans and installments ask in the month.
     final out = <PlanLine>[], inn = <PlanLine>[];
     final notFreelance = nonFreelanceLeft();
+    // This month: what was already paid (or received) on each debt.
+    final paid = <String, int>{};
+    if (current) {
+      for (final t in txnsInMonth(m)) {
+        final d = debt(t.debtId);
+        if (d == null || t.id.contains('-fl2-') || t.id.contains('-flr') || t.id.contains('-in2-')) continue;
+        if (t.kind != (d.direction == DebtDirection.iOwe ? TxnKind.debtOut : TxnKind.debtIn)) continue;
+        paid[d.id] = (paid[d.id] ?? 0) + t.amount;
+      }
+    }
     for (final d in debts) {
       var due = dueOnDebtBy(d, monthEnd) - (current ? 0 : dueOnDebtBy(d, prevEnd));
       final rest = d.direction == DebtDirection.iOwe ? notFreelance[d.id] : null;
       // The freelance money held for them is apart (weekly).
       if (rest != null && due > rest) due = rest;
-      if (due <= 0) continue;
+      if (due < 0) due = 0;
+      final done = paid[d.id] ?? 0;
+      if (due + done <= 0) continue;
       (d.direction == DebtDirection.iOwe ? out : inn).add(
-        PlanLine(d.person, due, basis: 'دين', debtId: d.id, key: 'd:${d.id}'),
+        PlanLine(d.person, due + done, done: done, basis: 'دين', debtId: d.id, key: 'd:${d.id}'),
       );
     }
     if (current && freelanceOwed > 0) {
