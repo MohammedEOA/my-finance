@@ -24,6 +24,12 @@ class PlanLine {
 
   /// The last 3 months' monthly average (categories only).
   final int average;
+
+  /// What the line is, for a value set by hand: `c:category`, `r:recurring`, `d:debt`, `f`.
+  final String key;
+
+  /// What it would be without a value set by hand (shown beside it).
+  final int auto;
   const PlanLine(
     this.name,
     this.expected, {
@@ -33,7 +39,22 @@ class PlanLine {
     this.debtId,
     this.limit,
     this.average = 0,
+    this.key = '',
+    this.auto = 0,
   });
+
+  PlanLine withExpected(int v) => PlanLine(
+    name,
+    v < done ? done : v,
+    done: done,
+    basis: 'يدوي',
+    categoryId: categoryId,
+    debtId: debtId,
+    limit: limit,
+    average: average,
+    key: key,
+    auto: expected,
+  );
 
   /// Still to come in the month.
   int get left => expected - done < 0 ? 0 : expected - done;
@@ -61,6 +82,12 @@ class MonthPlan {
   int get net => incomeTotal - outTotal;
 
   int get endBalance => startBalance + _left(income) + _left(debtsIn) - _left(expenses) - _left(debtsOut);
+
+  /// What is still to come in the month (this month: less what already happened).
+  int get incomeLeft => _left(income) + _left(debtsIn);
+  int get outLeft => _left(expenses) + _left(debtsOut);
+  int get expensesLeft => _left(expenses);
+  int get debtsOutLeft => _left(debtsOut);
 }
 
 /// A hint to make the budget better.
@@ -80,6 +107,28 @@ class BudgetHint {
 /// spending and income (its limit when one is set).
 extension Forecast on AppState {
   static bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month;
+
+  static String _monthKey(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
+
+  /// A line's amount set by hand: for [month] only, else for every month (null: worked out).
+  int? planFixed(String key, DateTime month) =>
+      int.tryParse(prefs['plan_${key}_${_monthKey(month)}'] ?? '') ?? int.tryParse(prefs['plan_$key'] ?? '');
+
+  /// Sets (or with null clears) a line's amount by hand, for [month] only or every month.
+  Future<void> setPlanFixed(String key, int? amount, {DateTime? month}) async {
+    if (month == null) {
+      // For every month: what was set for single months goes.
+      for (final k in prefs.keys.where((k) => k.startsWith('plan_${key}_')).toList()) {
+        await setPref(k, null);
+      }
+      await setPref('plan_$key', amount?.toString());
+    } else {
+      await setPref('plan_${key}_${_monthKey(month)}', amount?.toString());
+    }
+  }
+
+  /// Whether a line's amount is set for [month] only.
+  bool planFixedMonthOnly(String key, DateTime month) => prefs.containsKey('plan_${key}_${_monthKey(month)}');
 
   /// A category's monthly average over the last 3 full months, by hand only
   /// (not bills made by the app, not debt movements).
@@ -136,7 +185,9 @@ extension Forecast on AppState {
       }
       if (amount <= 0) continue;
       final name = r.note.isNotEmpty ? r.note : (category(r.categoryId)?.name ?? 'عملية متكررة');
-      (r.kind == TxnKind.income ? recIn : recOut).add(PlanLine(name, amount, basis: 'متكرر', categoryId: r.categoryId));
+      (r.kind == TxnKind.income ? recIn : recOut).add(
+        PlanLine(name, amount, basis: 'متكرر', categoryId: r.categoryId, key: 'r:${r.id}'),
+      );
     }
 
     // Categories: the limit when set, else the usual (and never below a bill paid through it).
@@ -147,7 +198,7 @@ extension Forecast on AppState {
       var expected = limit ?? avg;
       if (expected < bill) expected = bill;
       final done = current ? _doneIn(c.id, kind, m) : 0;
-      if (expected == 0 && done == 0) return null;
+      if (expected == 0 && done == 0 && planFixed('c:${c.id}', m) == null) return null;
       return PlanLine(
         c.name,
         expected < done ? done : expected,
@@ -156,6 +207,7 @@ extension Forecast on AppState {
         categoryId: c.id,
         limit: limit,
         average: avg,
+        key: 'c:${c.id}',
       );
     }
 
@@ -173,14 +225,26 @@ extension Forecast on AppState {
       // The freelance money held for them is apart (weekly).
       if (rest != null && due > rest) due = rest;
       if (due <= 0) continue;
-      (d.direction == DebtDirection.iOwe ? out : inn).add(PlanLine(d.person, due, basis: 'دين', debtId: d.id));
+      (d.direction == DebtDirection.iOwe ? out : inn).add(
+        PlanLine(d.person, due, basis: 'دين', debtId: d.id, key: 'd:${d.id}'),
+      );
     }
     if (current && freelanceOwed > 0) {
       out.add(
-        PlanLine('${freelanceWeekly.isEmpty ? 'العمل الحر' : freelanceWeekly} (الأسبوعي)', freelanceOwed, basis: 'دين'),
+        PlanLine(
+          '${freelanceWeekly.isEmpty ? 'العمل الحر' : freelanceWeekly} (الأسبوعي)',
+          freelanceOwed,
+          basis: 'دين',
+          key: 'f',
+        ),
       );
     }
-    return MonthPlan(m, income, expenses, out, inn, startBalance ?? totalBalance);
+    // Amounts set by hand win over what was worked out.
+    List<PlanLine> fixed(List<PlanLine> l) => [
+      for (final x in l)
+        if (planFixed(x.key, m) case final v?) x.withExpected(v) else x,
+    ];
+    return MonthPlan(m, fixed(income), fixed(expenses), fixed(out), fixed(inn), startBalance ?? totalBalance);
   }
 
   /// This month and the [count] − 1 after it, each starting from the last one's end.

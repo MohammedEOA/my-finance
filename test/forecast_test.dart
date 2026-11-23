@@ -94,4 +94,29 @@ void main() {
     final withLimit = s.planFor(n).expenses.firstWhere((l) => l.categoryId == food.id);
     expect((withLimit.expected, withLimit.basis, withLimit.limit, withLimit.average), (70000, 'حد', 70000, 100000));
   });
+
+  test('an amount set by hand: this month only or every month, and back to the worked-out one', () async {
+    final n = DateTime.now();
+    final cat = s.categoriesOf(TxnKind.expense).first;
+    final key = 'c:${cat.id}';
+    // Nothing spent before: the category is not in the plan until set by hand.
+    expect(s.planFor(n).expenses.where((l) => l.key == key), isEmpty);
+    await s.setPlanFixed(key, 150000, month: DateTime(n.year, n.month));
+    final line = s.planFor(n).expenses.firstWhere((l) => l.key == key);
+    expect(line.expected, 150000);
+    expect(line.basis, 'يدوي');
+    expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.where((l) => l.key == key), isEmpty);
+    await s.setPlanFixed(key, 90000);
+    expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.firstWhere((l) => l.key == key).expected, 90000);
+    expect(
+      s.planFor(n).expenses.firstWhere((l) => l.key == key).expected,
+      90000,
+      reason: 'every month replaces the one month',
+    );
+    await s.setPlanFixed(key, null);
+    expect(s.planFor(n).expenses.where((l) => l.key == key), isEmpty);
+    // The end of this month: the balance now plus what is still to come.
+    final p = s.planFor(n);
+    expect(p.endBalance, p.startBalance + p.incomeLeft - p.expensesLeft - p.debtsOutLeft);
+  });
 }

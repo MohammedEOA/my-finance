@@ -96,16 +96,26 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                     bold: true,
                     color: p.net >= 0 ? incomeColor : expenseColor,
                   ),
-                  row(current ? 'رصيدك الآن' : 'الرصيد أول الشهر', p.startBalance),
+                  const SizedBox(height: 10),
+                  // The end of the month, step by step (this month: only what is still to come,
+                  // since what already happened is in the balance now).
+                  Text('الرصيد نهاية الشهر', style: theme.textTheme.titleSmall),
+                  row(current ? 'رصيدك الآن (كل الحسابات)' : 'الرصيد أول الشهر', p.startBalance),
+                  row(current ? '+ ما بقي من الدخل' : '+ الدخل', p.incomeLeft, color: incomeColor),
+                  row(current ? '− ما بقي من المصروفات' : '− المصروفات', p.expensesLeft, color: expenseColor),
+                  if (p.debtsOutLeft > 0)
+                    row(current ? '− ما بقي من الأقساط' : '− الأقساط', p.debtsOutLeft, color: expenseColor),
+                  const Divider(),
                   row(
-                    'الرصيد المتوقع نهاية الشهر',
+                    '= الرصيد المتوقع نهاية الشهر',
                     p.endBalance,
                     bold: true,
                     color: p.endBalance < 0 ? expenseColor : null,
                   ),
                   if (current)
                     Text(
-                      'لهذا الشهر: نهايته = رصيدك الآن + ما بقي من الدخل − ما بقي من المصروفات والأقساط.',
+                      'ما حدث هذا الشهر محسوب في رصيدك الآن، فلا يُطرح مرة ثانية: يُطرح الباقي فقط '
+                      '(المتوقع للشهر − ما تم حتى الآن لكل بند).',
                       style: theme.textTheme.bodySmall,
                     ),
                 ],
@@ -174,22 +184,32 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 ),
               ),
             ),
-          _Lines(title: 'الدخل', lines: p.income, current: current, color: incomeColor),
+          _Lines(
+            title: 'الدخل',
+            lines: p.income,
+            current: current,
+            color: incomeColor,
+            month: p.month,
+            kind: TxnKind.income,
+          ),
           _Lines(
             title: 'المصروفات حسب التصنيف',
             lines: p.expenses,
             current: current,
             color: expenseColor,
             limits: true,
+            month: p.month,
+            kind: TxnKind.expense,
           ),
           if (p.debtsOut.isNotEmpty)
-            _Lines(title: 'أقساط وديون عليك', lines: p.debtsOut, current: current, color: expenseColor),
+            _Lines(title: 'أقساط وديون عليك', lines: p.debtsOut, current: current, color: expenseColor, month: p.month),
           if (p.debtsIn.isNotEmpty)
-            _Lines(title: 'ديون تُسدَّد لك', lines: p.debtsIn, current: current, color: incomeColor),
+            _Lines(title: 'ديون تُسدَّد لك', lines: p.debtsIn, current: current, color: incomeColor, month: p.month),
           const SizedBox(height: 8),
           Text(
             'كيف يُحسب المتوقع: الفواتير والعمليات المتكررة بمواعيدها، وأقساط الديون حسب خطط السداد، '
-            'وكل تصنيف بحدّه إن حدّدت له حداً، وإلا بمتوسط آخر 3 أشهر.',
+            'وكل تصنيف بحدّه إن حدّدت له حداً، وإلا بمتوسط آخر 3 أشهر. '
+            'اضغط أي بند لتكتب مبلغه المتوقع بنفسك (لهذا الشهر أو لكل الأشهر).',
             style: theme.textTheme.bodySmall,
           ),
         ],
@@ -206,12 +226,18 @@ class _Lines extends StatelessWidget {
   final bool current;
   final Color color;
   final bool limits;
+  final DateTime month;
+
+  /// Categories of this kind can be added by hand (null: none).
+  final TxnKind? kind;
   const _Lines({
     required this.title,
     required this.lines,
     required this.current,
     required this.color,
+    required this.month,
     this.limits = false,
+    this.kind,
   });
 
   @override
@@ -231,9 +257,7 @@ class _Lines extends StatelessWidget {
           if (lines.isEmpty) const Text('لا شيء متوقع.'),
           for (final l in lines)
             InkWell(
-              onTap: limits && l.categoryId != null
-                  ? () => editBudget(context, s.budgetFor(l.categoryId), categoryId: l.categoryId, amount: l.average)
-                  : null,
+              onTap: l.key.isEmpty ? null : () => _editLine(context, l, month, limit: limits && l.key.startsWith('c:')),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(
@@ -251,15 +275,16 @@ class _Lines extends StatelessWidget {
                           'حد' => 'حدّك',
                           'متوسط' => 'متوسط آخر 3 أشهر',
                           'متكرر' => 'عملية متكررة',
+                          'يدوي' => 'كتبته بنفسك (التلقائي ${formatMoney(l.auto)})',
                           _ => 'حسب خطة السداد',
                         },
                         if (l.limit != null && l.average > 0) 'المتوسط ${formatMoney(l.average)}',
                         if (current && l.done > 0) 'حتى الآن ${formatMoney(l.done)}',
-                        if (limits && l.categoryId != null && l.limit == null) 'اضغط لوضع حد',
+                        if (current && l.done > 0) 'الباقي ${formatMoney(l.left)}',
                       ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (current && l.limit != null && l.limit! > 0)
+                    if (current && l.limit != null && l.limit! > 0 && l.key.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: LinearProgressIndicator(
@@ -276,10 +301,112 @@ class _Lines extends StatelessWidget {
                 ),
               ),
             ),
+          if (kind != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => _addCategory(context, s, kind!, month, lines),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(kind == TxnKind.income ? 'أضف دخلاً متوقعاً' : 'أضف مصروفاً متوقعاً'),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+/// A category not in the plan yet (nothing in the last months): its amount written by hand.
+Future<void> _addCategory(BuildContext context, AppState s, TxnKind kind, DateTime month, List<PlanLine> lines) async {
+  final shown = {for (final l in lines) l.categoryId};
+  final cats = s.categoriesOf(kind).where((c) => !shown.contains(c.id)).toList();
+  if (cats.isEmpty) return showMessage('كل التصنيفات موجودة في القائمة: اضغط أحدها لتعديله');
+  final c = await showModalBottomSheet<Category>(
+    context: context,
+    builder: (_) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(title: Text('اختر التصنيف')),
+          for (final c in cats) ListTile(title: Text(c.name), onTap: () => Navigator.pop(context, c)),
+        ],
+      ),
+    ),
+  );
+  if (c == null || !context.mounted) return;
+  await _editLine(context, PlanLine(c.name, 0, basis: 'متوسط', categoryId: c.id, key: 'c:${c.id}'), month);
+}
+
+/// A line's expected amount written by hand, for this month or every month; or back to the worked-out one.
+Future<void> _editLine(BuildContext context, PlanLine l, DateTime month, {bool limit = false}) async {
+  final s = context.read<AppState>();
+  final fixed = l.basis == 'يدوي';
+  final amount = TextEditingController(text: formatMoney(l.expected, withCurrency: false, mask: false));
+  var onlyThis = fixed && s.planFixedMonthOnly(l.key, month);
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(c).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Text('المتوقع: ${l.name}', style: Theme.of(c).textTheme.titleMedium),
+            Text(
+              'التلقائي ${formatMoney(fixed ? l.auto : l.expected)}'
+              '${l.average > 0 ? ' · متوسط آخر 3 أشهر ${formatMoney(l.average)}' : ''}',
+              style: Theme.of(c).textTheme.bodySmall,
+            ),
+            TextField(
+              controller: amount,
+              autofocus: true,
+              onTap: () => cursorToEnd(amount),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'المبلغ المتوقع في الشهر', suffixText: 'ر.س'),
+            ),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: true, label: Text('${formatMonth(month)} فقط')),
+                const ButtonSegment(value: false, label: Text('كل الأشهر')),
+              ],
+              selected: {onlyThis},
+              onSelectionChanged: (v) => set(() => onlyThis = v.first),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final v = parseMoney(amount.text);
+                if (v == null || v < 0) return;
+                await s.setPlanFixed(l.key, v, month: onlyThis ? month : null);
+                if (c.mounted) Navigator.pop(c);
+              },
+              child: const Text('حفظ'),
+            ),
+            if (fixed)
+              OutlinedButton(
+                onPressed: () async {
+                  await s.setPlanFixed(l.key, null, month: onlyThis ? month : null);
+                  await s.setPlanFixed(l.key, null);
+                  if (c.mounted) Navigator.pop(c);
+                },
+                child: const Text('رجوع للتلقائي'),
+              ),
+            if (limit && l.categoryId != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(c);
+                  editBudget(context, s.budgetFor(l.categoryId), categoryId: l.categoryId, amount: l.average);
+                },
+                child: Text(s.budgetFor(l.categoryId) == null ? 'ضع حداً لهذا التصنيف' : 'عدّل حد هذا التصنيف'),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// The limit of a category: new ([categoryId]/[amount] filled in) or to change.
