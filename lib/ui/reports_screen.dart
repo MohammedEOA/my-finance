@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/freelance.dart';
 import '../state/reports.dart';
 import '../util/format.dart';
 import 'space_switcher.dart';
@@ -20,7 +21,6 @@ class ReportsScreen extends StatefulWidget {
 
 class _ReportsScreenState extends State<ReportsScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  bool _details = false;
 
   @override
   Widget build(BuildContext context) {
@@ -31,18 +31,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final expense = s.sumOf(list, TxnKind.expense);
     final repaid = s.debtRepayments(list).fold(0, (a, t) => a + t.amount);
     final byCat = s.byCategory(list, TxnKind.expense);
-    final byPerson = s.repaymentsByPerson(list);
-    final outTotal = expense + repaid;
-    // Slices: expense categories, then debt repayments by person.
-    final slices = <({String name, String icon, int color, int value})>[
+    // Slices: expense categories, then all debt repayments as one.
+    final slices = <_Slice>[
       for (final e in byCat) (name: e.key.name, icon: e.key.icon, color: e.key.color, value: e.value),
-      for (var i = 0; i < byPerson.length; i++)
-        (
-          name: 'سداد: ${byPerson[i].key}',
-          icon: 'bank',
-          color: _debtColors[i % _debtColors.length],
-          value: byPerson[i].value,
-        ),
+      if (repaid > 0) (name: 'سداد الديون', icon: 'bank', color: _debtColors.first, value: repaid),
     ];
     final days = _month.year == DateTime.now().year && _month.month == DateTime.now().month
         ? DateTime.now().day
@@ -68,86 +60,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
           _MonthSummary(income: income, expense: expense, repaid: repaid, days: days),
           const SizedBox(height: 8),
           _Insights(month: _month),
-          Text('المصروفات وسداد الديون', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          if (slices.isEmpty)
-            const EmptyHint(icon: Icons.pie_chart_outline, text: 'لا توجد مصروفات في هذا الشهر')
-          else ...[
-            GestureDetector(
-              onTap: () => setState(() => _details = !_details),
-              child: SizedBox(
-                height: 200,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    PieChart(
-                      PieChartData(
-                        centerSpaceRadius: 50,
-                        sectionsSpace: 2,
-                        pieTouchData: PieTouchData(
-                          touchCallback: (e, r) {
-                            if (e is FlTapUpEvent) setState(() => _details = !_details);
-                          },
-                        ),
-                        sections: [
-                          for (final e in slices)
-                            PieChartSectionData(
-                              value: e.value.toDouble(),
-                              color: Color(e.color),
-                              radius: 40,
-                              showTitle: false,
-                            ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('المجموع', style: theme.textTheme.bodySmall),
-                        AmountText(outTotal),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Center(
-              child: TextButton.icon(
-                onPressed: () => setState(() => _details = !_details),
-                icon: Icon(_details ? Icons.expand_less : Icons.expand_more),
-                label: Text(_details ? 'إخفاء التفاصيل' : 'عرض التفاصيل (${slices.length})'),
-              ),
-            ),
-            AnimatedCrossFade(
-              duration: const Duration(milliseconds: 200),
-              crossFadeState: _details ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-              firstChild: const SizedBox(width: double.infinity),
-              secondChild: Card(
-                child: Column(
-                  children: [
-                    for (final e in slices)
-                      ListTile(
-                        leading: CategoryAvatar(icon: e.icon, color: e.color),
-                        title: Text(e.name),
-                        subtitle: LinearProgressIndicator(
-                          value: e.value / outTotal,
-                          color: Color(e.color),
-                          backgroundColor: Color(e.color).withValues(alpha: 0.1),
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            AmountText(e.value),
-                            Text('${(e.value * 100 / outTotal).toStringAsFixed(0)}٪', style: theme.textTheme.bodySmall),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+          _Breakdown(title: 'المصروفات وسداد الديون', empty: 'لا توجد مصروفات في هذا الشهر', slices: slices),
+          const SizedBox(height: 16),
+          _Breakdown(
+            title: 'الدخل حسب التصنيف',
+            empty: 'لا يوجد دخل في هذا الشهر',
+            slices: [
+              for (final e in s.byCategory(list, TxnKind.income))
+                (name: e.key.name, icon: e.key.icon, color: e.key.color, value: e.value),
+            ],
+          ),
           if (biggest.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text('أكبر المصروفات هذا الشهر', style: theme.textTheme.titleMedium),
@@ -158,6 +80,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Text('الدخل والمصروف وسداد الديون لآخر 6 أشهر', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           _SixMonths(end: _month),
+          if (s.freelanceVisible) ...[
+            const SizedBox(height: 24),
+            Text('دخل العمل الحر لآخر 6 أشهر', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            _FreelanceIncome(end: _month),
+          ],
           const SizedBox(height: 24),
           const _DebtTrend(),
           const SizedBox(height: 24),
@@ -168,6 +96,198 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   static const _debtColors = [0xFF795548, 0xFF8D6E63, 0xFFA1887F, 0xFF6D4C41, 0xFFBCAAA4];
+}
+
+typedef _Slice = ({String name, String icon, int color, int value});
+
+/// A ring of shares (expenses or income) with its total, and the list under it on a tap.
+class _Breakdown extends StatefulWidget {
+  final String title;
+  final String empty;
+  final List<_Slice> slices;
+  const _Breakdown({required this.title, required this.empty, required this.slices});
+
+  @override
+  State<_Breakdown> createState() => _BreakdownState();
+}
+
+class _BreakdownState extends State<_Breakdown> {
+  bool _details = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final slices = widget.slices;
+    final total = slices.fold(0, (a, e) => a + e.value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(widget.title, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        if (slices.isEmpty)
+          EmptyHint(icon: Icons.pie_chart_outline, text: widget.empty)
+        else ...[
+          GestureDetector(
+            onTap: () => setState(() => _details = !_details),
+            child: SizedBox(
+              height: 200,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  PieChart(
+                    PieChartData(
+                      centerSpaceRadius: 50,
+                      sectionsSpace: 2,
+                      pieTouchData: PieTouchData(
+                        touchCallback: (e, r) {
+                          if (e is FlTapUpEvent) setState(() => _details = !_details);
+                        },
+                      ),
+                      sections: [
+                        for (final e in slices)
+                          PieChartSectionData(
+                            value: e.value.toDouble(),
+                            color: Color(e.color),
+                            radius: 40,
+                            showTitle: false,
+                          ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('المجموع', style: theme.textTheme.bodySmall),
+                      AmountText(total),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _details = !_details),
+              icon: Icon(_details ? Icons.expand_less : Icons.expand_more),
+              label: Text(_details ? 'إخفاء التفاصيل' : 'عرض التفاصيل (${slices.length})'),
+            ),
+          ),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 200),
+            crossFadeState: _details ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Card(
+              child: Column(
+                children: [
+                  for (final e in slices)
+                    ListTile(
+                      leading: CategoryAvatar(icon: e.icon, color: e.color),
+                      title: Text(e.name),
+                      subtitle: LinearProgressIndicator(
+                        value: e.value / total,
+                        color: Color(e.color),
+                        backgroundColor: Color(e.color).withValues(alpha: 0.1),
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          AmountText(e.value),
+                          Text('${(e.value * 100 / total).toStringAsFixed(0)}٪', style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// My income from the freelance work each month (its category), the last 6 months.
+class _FreelanceIncome extends StatelessWidget {
+  final DateTime end;
+  const _FreelanceIncome({required this.end});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final cat = s.freelanceIncomeCategory;
+    final months = [for (var i = 5; i >= 0; i--) DateTime(end.year, end.month - i)];
+    final data = [
+      for (final m in months)
+        s.txnsInMonth(m).where((t) => t.kind == TxnKind.income && t.categoryId == cat).fold(0, (a, t) => a + t.amount) /
+            100,
+    ];
+    final maxY = data.fold<double>(0, (a, b) => a > b ? a : b);
+    if (cat == null || maxY == 0) {
+      return const EmptyHint(icon: Icons.bar_chart, text: 'لا يوجد دخل من العمل الحر في هذه الأشهر');
+    }
+    final short = DateFormat('MMM', 'ar');
+    final step = niceStep(maxY, 4);
+    final total = data.fold<double>(0, (a, b) => a + b);
+    final withData = data.where((v) => v > 0).length;
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        SizedBox(
+          height: 200,
+          child: BarChart(
+            BarChartData(
+              maxY: (maxY / step).ceil() * step,
+              gridData: FlGridData(
+                drawVerticalLine: false,
+                horizontalInterval: step,
+                getDrawingHorizontalLine: (_) => FlLine(color: theme.colorScheme.outlineVariant, strokeWidth: 0.5),
+              ),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                leftTitles: _amountAxis(context, step),
+                rightTitles: const AxisTitles(),
+                topTitles: const AxisTitles(),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 26,
+                    getTitlesWidget: (v, meta) => SideTitleWidget(
+                      meta: meta,
+                      child: Text(
+                        short.format(months[v.toInt()]),
+                        style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              barTouchData: BarTouchData(
+                touchTooltipData: BarTouchTooltipData(
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  getTooltipItem: (g, i, rod, j) =>
+                      BarTooltipItem(formatMoney((rod.toY * 100).round()), const TextStyle(color: Colors.white)),
+                ),
+              ),
+              barGroups: [
+                for (var i = 0; i < data.length; i++)
+                  BarChartGroupData(
+                    x: i,
+                    barRods: [BarChartRodData(toY: data[i], color: incomeColor, width: 16)],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Text(
+          'هذا الشهر ${formatMoney((data.last * 100).round())} · '
+          'المتوسط ${formatMoney((total * 100 / (withData == 0 ? 1 : withData)).round())} شهرياً',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
 }
 
 class _SixMonths extends StatelessWidget {

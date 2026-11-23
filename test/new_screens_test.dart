@@ -383,6 +383,19 @@ void main() {
     await show(tester, s, const FreelanceScreen(), name: 'freelance');
     expect(find.textContaining('العملاء هذا الأسبوع'), findsOneWidget);
     await show(tester, s, const ReportsScreen(), name: 'reports');
+    // Income by category like the expenses, and the freelance income chart.
+    await tester.scrollUntilVisible(find.text('الدخل حسب التصنيف'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pump();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reports_income.png'));
+    if (s.freelanceVisible) {
+      await tester.scrollUntilVisible(
+        find.text('دخل العمل الحر لآخر 6 أشهر'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reports_freelance.png'));
+    }
     await tester.runAsync(() => s.deleteTxn('g1'));
     await tester.runAsync(() => s.db.txnChanges());
     await show(tester, s, const ChangeLogScreen(), name: 'change_log');

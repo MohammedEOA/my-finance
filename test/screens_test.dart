@@ -70,9 +70,13 @@ void main() {
   testWidgets('reports', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const ReportsScreen());
-    await tester.tap(find.textContaining('عرض التفاصيل'));
+    await tester.tap(find.textContaining('عرض التفاصيل').first);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('سداد: سعد'), findsOneWidget);
+    // All debt repayments are one line.
+    expect(find.text('سداد الديون'), findsWidgets);
+    expect(find.textContaining('سداد: '), findsNothing);
+    await tester.scrollUntilVisible(find.text('الدخل حسب التصنيف'), 300, scrollable: find.byType(Scrollable).first);
+    expect(tester.takeException(), isNull);
     await tester.scrollUntilVisible(find.text('إجمالي الديون'), 300, scrollable: find.byType(Scrollable).first);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
     await tester.pump();
