@@ -24,6 +24,47 @@ class LatLng {
   int get hashCode => Object.hash(lat, lng);
 }
 
+/// Where a Google Maps place is, from its feature id («0x15c2…:0xb5b3…», in
+/// `!1s…` or `ftid=`): the first half is the place's S2 cell, so it gives the
+/// exact spot without opening any page.
+LatLng? latLngOfFeature(String? s) {
+  final m = RegExp(r'0x([0-9a-fA-F]{16}):0x[0-9a-fA-F]+').firstMatch(s ?? '');
+  if (m == null) return null;
+  final hex = m[1]!;
+  final id = (int.parse(hex.substring(0, 8), radix: 16) << 32) | int.parse(hex.substring(8), radix: 16);
+  if (id == 0) return null;
+  final face = id >>> 61;
+  if (face > 5) return null;
+  const posToIJ = [
+    [0, 1, 3, 2],
+    [0, 2, 3, 1],
+    [3, 2, 0, 1],
+    [3, 1, 0, 2],
+  ];
+  const posToOrient = [1, 0, 0, 3];
+  var orient = face & 1, i = 0, j = 0;
+  for (var level = 0; level < 30; level++) {
+    final pos = (id >>> (59 - 2 * level)) & 3;
+    final ij = posToIJ[orient][pos];
+    i = (i << 1) | (ij >> 1);
+    j = (j << 1) | (ij & 1);
+    orient ^= posToOrient[pos];
+  }
+  double uv(double st) => st >= 0.5 ? (4 * st * st - 1) / 3 : (1 - 4 * (1 - st) * (1 - st)) / 3;
+  final u = uv((i + 0.5) / (1 << 30)), v = uv((j + 0.5) / (1 << 30));
+  final (x, y, z) = switch (face) {
+    0 => (1.0, u, v),
+    1 => (-u, 1.0, v),
+    2 => (-u, -v, 1.0),
+    3 => (-1.0, -v, -u),
+    4 => (v, -1.0, -u),
+    _ => (v, u, -1.0),
+  };
+  final lat = atan2(z, sqrt(x * x + y * y)) * 180 / pi, lng = atan2(y, x) * 180 / pi;
+  if (lat == 0 && lng == 0) return null;
+  return LatLng(double.parse(lat.toStringAsFixed(7)), double.parse(lng.toStringAsFixed(7)));
+}
+
 final _patterns = [
   RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)'),
   RegExp(r'[?&](?:q|query|ll|destination|daddr|center|sll)=(?:loc:)?\s*(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)'),
@@ -39,6 +80,12 @@ LatLng? parseLoc(String? input) {
     s = Uri.decodeFull(s);
   } catch (_) {}
   s = s.replaceAll('+', ' ');
+  // The place's own pin first; its feature id when the pin is not written.
+  final pin = RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)').firstMatch(s);
+  if (pin == null) {
+    final f = latLngOfFeature(s);
+    if (f != null) return f;
+  }
   for (final re in _patterns) {
     final m = re.firstMatch(s);
     if (m == null) continue;
@@ -51,6 +98,12 @@ LatLng? parseLoc(String? input) {
 /// Coordinates written inside a Google Maps page (the map's centre, the pin).
 LatLng? coordsInHtml(String html) {
   final t = html.replaceAll(RegExp('%2C', caseSensitive: false), ',').replaceAll(r'\u0026', '&');
+  // The place's own pin, or its feature id, before any map view (which may be
+  // centred on where the phone is, not on the place).
+  final pin = RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)').firstMatch(t);
+  if (pin != null) return LatLng(double.parse(pin[1]!), double.parse(pin[2]!));
+  final f = latLngOfFeature(t);
+  if (f != null) return f;
   // A page that only sends on to the full Maps address: read it from there.
   for (final m in RegExp(r'''https?:(?://|\\/\\/)(?:www\.)?google\.[a-z.]+(?:/|\\/)maps[^"'\s<>]*''').allMatches(t)) {
     final ll = parseLoc(m[0]!.replaceAll(r'\/', '/'));

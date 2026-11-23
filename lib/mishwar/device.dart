@@ -65,6 +65,9 @@ Future<String?> expandShortLink(String url) async {
       await res.drain<void>();
       if (res.isRedirect && loc != null) {
         cur = cur.resolve(loc);
+        // The first address that holds the place is enough (later hops may lose it:
+        // a consent page, a «open in the app» page).
+        if (RegExp(r'!3d-?\d|0x[0-9a-fA-F]{16}:0x').hasMatch(Uri.decodeFull(cur.toString()))) break;
       } else {
         break;
       }

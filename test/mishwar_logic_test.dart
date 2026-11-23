@@ -241,4 +241,15 @@ void main() {
     expect(r.address, isNot(contains('مسافة')));
     expect(r.notes, isNot(contains('مسافة')));
   });
+
+  test('a shared place: its own pin or feature id, never the map view around the phone', () {
+    const id = '0x15c232c76a373b89:0xb5b328d3b8832d87';
+    final f = latLngOfFeature('!1s$id')!;
+    expect(f.lat, closeTo(21.47588, 0.00001));
+    expect(f.lng, closeTo(39.33476, 0.00001));
+    expect(parseLoc('https://www.google.com/maps?q=JAZA5050&ftid=$id')!.lat, closeTo(21.47588, 0.00001));
+    // A page with a map view on the phone's district (الفيصلية) and the place's id (الحرازات).
+    final page = '<a href="https://www.google.com/maps/@21.57,39.18,15z">x</a> "$id"';
+    expect(coordsInHtml(page)!.lng, closeTo(39.33476, 0.00001));
+  });
 }
