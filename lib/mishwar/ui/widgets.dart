@@ -622,14 +622,23 @@ class PickField extends StatelessWidget {
   final String label;
   final String value;
   final VoidCallback onTap;
-  const PickField({super.key, required this.label, required this.value, required this.onTap});
+
+  /// Shows × to empty the choice (null: no ×).
+  final VoidCallback? onClear;
+  const PickField({super.key, required this.label, required this.value, required this.onTap, this.onClear});
 
   @override
   Widget build(BuildContext context) => InkWell(
     borderRadius: BorderRadius.circular(8),
     onTap: onTap,
     child: InputDecorator(
-      decoration: InputDecoration(labelText: label, isDense: true, suffixIcon: const Icon(Icons.arrow_drop_down)),
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        suffixIcon: onClear == null
+            ? const Icon(Icons.arrow_drop_down)
+            : IconButton(tooltip: 'امسح', icon: const Icon(Icons.close, size: 18), onPressed: onClear),
+      ),
       child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
   );

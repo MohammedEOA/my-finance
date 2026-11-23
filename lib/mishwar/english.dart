@@ -157,16 +157,38 @@ DateTime? clockNear(String text, DateTime around) {
 /// to 5, plus 5 to be safe (22 → 30).
 int pickupLead(int minutes) => (minutes + 4) ~/ 5 * 5 + 5;
 
+/// A specialist's services, the same service of the same length said once:
+/// «Massage for 2 persons (1 hour each)»; counted per person, the people add up.
+List<String> _jobLines(List<Job> jobs, List<Service> services) {
+  final groups = <String, (Job, int)>{};
+  for (final j in jobs) {
+    final pp = jobPerPerson(j, services);
+    final key = '${jobEnglish(j, services)}|${pp ? 'p' : (j.hours <= 0 ? 1.0 : j.hours)}';
+    final n = pp ? (j.people < 1 ? 1 : j.people) : 1;
+    final g = groups[key];
+    groups[key] = g == null ? (j, n) : (g.$1, g.$2 + n);
+  }
+  return [
+    for (final (j, n) in groups.values)
+      jobPerPerson(j, services)
+          ? '${jobEnglish(j, services)} (${lengthEn(j.hours, true, people: n)})'
+          : n > 1
+          ? '${jobEnglish(j, services)} for $n persons (${hoursEn(j.hours)} each)'
+          : '${jobEnglish(j, services)} (${hoursEn(j.hours)})',
+  ];
+}
+
 /// The WhatsApp message for one specialist: each customer's service and length, and the pickup time.
 String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
   final lines = [
     for (final d in t.dests)
-      if (d.jobs.any((j) => j.sids.isNotEmpty)) ...[
-        // Only the services this specialist gives.
-        for (final j in d.jobs)
-          if (j.sids.contains(sp.sid))
-            '${jobEnglish(j, services)} (${lengthEn(j.hours, jobPerPerson(j, services), people: j.people)})',
-      ] else
+      if (d.jobs.any((j) => j.sids.isNotEmpty))
+        // Only the services this specialist gives; the same one, as long, said once.
+        ..._jobLines([
+          for (final j in d.jobs)
+            if (j.sids.contains(sp.sid)) j,
+        ], services)
+      else
         '${destEnglish(d, services)} (${lengthEn(d.hours, perPersonOf(d.serviceIds, services))})',
   ];
   if (t.decor) lines.add('with decoration');

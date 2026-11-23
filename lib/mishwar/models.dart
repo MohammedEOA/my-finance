@@ -266,7 +266,7 @@ String serviceWithHours(String name, double hours, bool perPerson, {int people =
 /// The services of [d] for the customer's message: the same service with the
 /// same length said once, with for how many.
 String destServicesAr(Dest d, List<Service> services) {
-  if (d.jobs.length <= 1) return serviceWithHours(d.services, d.hours, perPersonOf(d.serviceIds, services));
+  if (d.jobs.isEmpty) return serviceWithHours(d.services, d.hours, perPersonOf(d.serviceIds, services));
   final groups = <String, (Job, int)>{};
   for (final j in d.jobs.where((j) => j.name.trim().isNotEmpty)) {
     final pp = jobPerPerson(j, services);
@@ -399,6 +399,10 @@ class Job {
     people: (j['people'] as num?)?.toInt() ?? 1,
   );
 }
+
+/// Whether an order's services are kept one by one: several, or one counted
+/// another way or for more people than one (otherwise the simple fields).
+bool keepJobs(List<Job> jobs) => jobs.length > 1 || jobs.any((j) => j.per.isNotEmpty || j.people != 1);
 
 /// Whether [j] is counted per person: as set for this order, else as its services are.
 bool jobPerPerson(Job j, List<Service> services) =>

@@ -582,14 +582,17 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Keeps [p] as a draft ([id] updates that one).
-  Future<void> saveDraft(ParsedOrder p, {String? id}) {
+  /// Keeps [p] as a draft (the one with [id] when there is one); returns its id.
+  Future<String> saveDraft(ParsedOrder p, {String? id}) async {
     final old = id == null ? null : drafts.where((d) => d.id == id).firstOrNull;
+    final key = old?.id ?? newId();
     if (old != null) {
       old.order = p;
     } else {
-      drafts.insert(0, SavedDraft(id: newId(), at: DateTime.now(), order: p));
+      drafts.insert(0, SavedDraft(id: key, at: DateTime.now(), order: p));
     }
-    return save(now: true);
+    await save(now: true);
+    return key;
   }
 
   Future<void> removeDraft(String id) {
@@ -849,7 +852,7 @@ class MishwarStore extends ChangeNotifier {
       hours: p.hours,
       byRoute: p.byRoute,
       // One service is kept the simple way (its fields); several, one by one.
-      jobs: p.jobs.length > 1 ? [for (final j in p.jobs) j.copy()] : null,
+      jobs: keepJobs(p.jobs) ? [for (final j in p.jobs) j.copy()] : null,
     );
     d.syncJobs();
     t.dests.add(d);
@@ -1005,7 +1008,7 @@ class MishwarStore extends ChangeNotifier {
       ..serviceIds = [...d.serviceIds]
       ..hours = d.hours
       ..byRoute = d.byRoute
-      ..jobs = d.jobs.length > 1 ? [for (final j in d.jobs) j.copy()] : []
+      ..jobs = d.jobs.isNotEmpty ? [for (final j in d.jobs) j.copy()] : []
       ..specIds = [
         for (final x in t.specs)
           if (t.dests.length == 1 || mine.contains(x.sid)) x.sid,
@@ -1029,7 +1032,7 @@ class MishwarStore extends ChangeNotifier {
       ..serviceIds = [...p.serviceIds]
       ..hours = p.hours
       ..byRoute = p.byRoute
-      ..jobs = p.jobs.length > 1 ? [for (final j in p.jobs) j.copy()] : [];
+      ..jobs = keepJobs(p.jobs) ? [for (final j in p.jobs) j.copy()] : [];
     if (d.time != p.time) {
       d.time = p.time;
       d.eta = null;

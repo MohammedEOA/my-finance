@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -267,6 +268,21 @@ class _TripScreenState extends State<TripScreen> {
     final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
+      // Back to what was read, at the top (one button per customer).
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Wrap(
+          spacing: 6,
+          children: [
+            for (var i = 0; i < t.dests.length; i++)
+              TextButton.icon(
+                onPressed: () => reviewOrder(context, s.orderOf(t, t.dests[i]), dest: (t, t.dests[i])),
+                icon: const Icon(Icons.fact_check_outlined, size: 18),
+                label: Text('رجوع إلى «هذا ما فهمته»${t.dests.length > 1 ? ' ${i + 1}' : ''}'),
+              ),
+          ],
+        ),
+      ),
       Section(
         title: 'المسار',
         trailing: TextButton.icon(
@@ -925,34 +941,11 @@ class NewOrderCard extends StatelessWidget {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Stack(
-          children: [
-            TextField(
-              controller: OrderDraft.message,
-              minLines: 4,
-              maxLines: 10,
-              decoration: const InputDecoration(
-                labelText: 'رسالة الطلب',
-                hintText: 'الصق رسالة الطلب هنا كما وصلتك',
-                contentPadding: EdgeInsetsDirectional.fromSTEB(12, 16, 40, 16),
-              ),
-            ),
-            PositionedDirectional(
-              top: 2,
-              end: 2,
-              child: ListenableBuilder(
-                listenable: OrderDraft.message,
-                builder: (_, _) => OrderDraft.message.text.isEmpty
-                    ? const SizedBox.shrink()
-                    : IconButton(
-                        tooltip: 'امسح الرسالة',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: OrderDraft.message.clear,
-                        icon: const Icon(Icons.close, size: 20),
-                      ),
-              ),
-            ),
-          ],
+        TextField(
+          controller: OrderDraft.message,
+          minLines: 4,
+          maxLines: 10,
+          decoration: const InputDecoration(labelText: 'رسالة الطلب', hintText: 'الصق رسالة الطلب هنا كما وصلتك'),
         ),
         const SizedBox(height: 10),
         TextField(
@@ -979,6 +972,20 @@ class NewOrderCard extends StatelessWidget {
               },
               icon: const Icon(Icons.content_paste, size: 18),
               label: const Text('لصق'),
+            ),
+            // One press empties the message and the location together.
+            ListenableBuilder(
+              listenable: Listenable.merge([OrderDraft.message, OrderDraft.location]),
+              builder: (_, _) => OrderDraft.message.text.isEmpty && OrderDraft.location.text.isEmpty
+                  ? const SizedBox.shrink()
+                  : IconButton(
+                      tooltip: 'امسح الرسالة والموقع',
+                      onPressed: () {
+                        OrderDraft.message.clear();
+                        OrderDraft.location.clear();
+                      },
+                      icon: const Icon(Icons.close),
+                    ),
             ),
           ],
         ),
@@ -1043,6 +1050,22 @@ Future<List<String>?> _understand(BuildContext context, MishwarStore s, ParsedOr
 
 /// Shows what was read from an order. «صحيح» adds it to the trip, «مسودة»
 /// keeps it for later. Returns 'go', 'draft' or null (back).
+/// One service shown in the boxes of several goes back to the simple fields
+/// (kept as a service line only when counted another way or for more people).
+void flattenJobs(ParsedOrder p) {
+  if (p.jobs.length != 1) return;
+  final j = p.jobs.single;
+  p
+    ..services = j.name.trim()
+    ..serviceIds = [...j.serviceIds]
+    ..hours = j.hours;
+  if (j.per.isEmpty && j.people == 1) {
+    p.jobs = [];
+  } else {
+    j.sids = [...p.specIds];
+  }
+}
+
 Future<String?> reviewOrder(
   BuildContext context,
   ParsedOrder p, {
@@ -1061,6 +1084,13 @@ Future<String?> reviewOrder(
       child: OrderReviewSheet(order: p, first: s.active == null, again: dest != null),
     ),
   );
+  flattenJobs(p);
+  // Back to the message, kept first as a draft: reading it again updates that draft.
+  if (what == 'draft-back') {
+    OrderDraft.draftId = await s.saveDraft(p, id: draftId);
+    if (context.mounted) toast(context, 'حُفظ كمسودة، والرسالة في خانة الطلب');
+    return null;
+  }
   if (what == null && draftId != null && !quiet && (p.raw.isNotEmpty || p.rawLoc.isNotEmpty)) {
     // Back from a draft: its message as it was pasted, to read again or fix
     // (still the same draft: reading it again updates it).
@@ -1265,14 +1295,6 @@ class _DestCardState extends State<DestCard> {
             )
           : null,
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            onPressed: () => reviewOrder(context, s.orderOf(t, d), dest: (t, d)),
-            icon: const Icon(Icons.fact_check_outlined, size: 18),
-            label: const Text('رجوع إلى «هذا ما فهمته»'),
-          ),
-        ),
         FieldText(
           key: ValueKey('$k-phone'),
           value: d.phone,
@@ -1807,6 +1829,28 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   /// The district the link falls in, when it differs from the one chosen and was not waved off.
   String _distIgnored = '';
 
+  /// The order as it was opened: going back to the message asks first if it changed.
+  late final String _initial;
+
+  /// Back to the message: if something was put right here, cancel, keep it as a draft, or let it go.
+  Future<void> _toMessage() async {
+    if (jsonEncode(widget.order.toJson()) == _initial) return Navigator.pop(context);
+    final pick = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('الرجوع إلى رسالة الطلب؟'),
+        content: const Text('ستفقد ما عدّلته يدوياً هنا، إلا إذا حفظته كمسودة.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(c, 'drop'), child: const Text('رجوع بدون حفظ')),
+          FilledButton(onPressed: () => Navigator.pop(c, 'draft-back'), child: const Text('احفظ كمسودة')),
+        ],
+      ),
+    );
+    if (pick == null || !mounted) return;
+    Navigator.pop(context, pick == 'draft-back' ? 'draft-back' : null);
+  }
+
   /// Bumped when the place is set from outside the box (shared, a past place): the box shows it.
   int _locGen = 0;
 
@@ -1815,6 +1859,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
     super.initState();
     final p = widget.order;
     p.locRaw = linkOnly(p.locRaw);
+    // One service in the same boxes as several.
+    if (p.jobs.isEmpty) {
+      p.jobs = [
+        Job(name: p.services, serviceIds: [...p.serviceIds], hours: p.hours, sids: [...p.specIds]),
+      ];
+    }
+    _initial = jsonEncode(p.toJson());
     if (p.loc == null && isShortLink(p.locRaw)) _findLoc(p.locRaw);
     OrderReviewSheet.takePlace = _shared;
   }
@@ -1988,7 +2039,17 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 10,
             children: [
-              Text('هذا ما فهمته من الرسالة', style: theme.textTheme.titleLarge),
+              Row(
+                children: [
+                  Expanded(child: Text('هذا ما فهمته من الرسالة', style: theme.textTheme.titleLarge)),
+                  if (!widget.again)
+                    TextButton.icon(
+                      onPressed: _toMessage,
+                      icon: const Icon(Icons.arrow_back, size: 18),
+                      label: const Text('رسالة الطلب'),
+                    ),
+                ],
+              ),
               Text('صحّح أي خطأ ثم اضغط الزر بالأسفل.', style: theme.textTheme.bodySmall),
               FieldText(
                 value: p.phone,
@@ -1997,7 +2058,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 keyboard: TextInputType.phone,
                 onChanged: (v) => setState(() => p.phone = v.trim()),
               ),
-              if (p.jobs.length > 1)
+              if (p.jobs.isNotEmpty)
                 JobsEditor(
                   keyPrefix: 'review-job',
                   jobs: p.jobs,
@@ -2011,12 +2072,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   onChanged: () => setState(() {
                     p.services = p.jobs.map((j) => j.name.trim()).where((n) => n.isNotEmpty).join(' + ');
                     p.hours = sessionHours(p.jobs);
+                    if (p.jobs.length == 1) p.serviceIds = [...p.jobs.single.serviceIds];
                   }),
+                  // Down to one: it stays in the same boxes.
                   onSingle: (j) => setState(() {
-                    p.jobs.clear();
                     p
                       ..services = j.name
-                      ..serviceIds = j.serviceIds
+                      ..serviceIds = [...j.serviceIds]
                       ..hours = j.hours;
                   }),
                 )
@@ -2086,7 +2148,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  if (p.jobs.length <= 1)
+                  if (p.jobs.isEmpty)
                     Expanded(
                       child: FieldText(
                         value: p.hours == 0 ? '' : _hoursText(p.hours),
@@ -2112,6 +2174,15 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   );
                   if (v != null) setState(() => p.districtId = v);
                 },
+                // Wrong: emptied, it is found again from the link.
+                onClear: p.districtId.isEmpty && p.districtGuess.isEmpty
+                    ? null
+                    : () => setState(() {
+                        p.districtId = '';
+                        p.districtGuess = '';
+                        _distIgnored = '';
+                        if (p.loc != null) _setLoc(p.loc);
+                      }),
               ),
               if (s.district(p.districtId) != null)
                 DistrictPriceBox(
@@ -2147,7 +2218,13 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 ),
               ?_mismatch(s, p),
               if (s.placesOf(p.phone).isNotEmpty) ...[
-                Text('عميل سابق: اختر أحد مواقعه أو أبقِ الموقع الجديد', style: TextStyle(color: gold)),
+                Text(
+                  p.loc != null && s.placesOf(p.phone).any((x) => x.loc != null && distanceKm(p.loc!, x.loc!) < 0.15)
+                      // Within 150 m of a place used before: the same place; the route goes to the new link.
+                      ? 'عميل سابق: الموقع الجديد هو نفس موقعه السابق المعلَّم بالأسفل (أقل من 150 م)، والمسار على الرابط الجديد.'
+                      : 'عميل سابق: اختر أحد مواقعه أو أبقِ الموقع الجديد (المسار على ما تختاره)',
+                  style: TextStyle(color: gold),
+                ),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -2246,7 +2323,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 label: const Text('احفظ كمسودة وأكمل لاحقاً'),
               ),
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: widget.again ? () => Navigator.pop(context) : _toMessage,
                 child: Text(widget.again ? 'رجوع بدون تغيير' : 'رجوع للرسالة'),
               ),
             ],

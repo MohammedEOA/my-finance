@@ -110,21 +110,34 @@ Future<LatLng?> _coordsInPage(String url) async {
 final expandedLinks = <String, String>{};
 
 /// Short links being looked up, so each is followed once.
-final _resolving = <String>{};
+final _resolving = <String, Future<LatLng?>>{};
 
 /// Follows a short Maps link and hands back its coordinates.
-Future<LatLng?> resolveShort(String raw) async {
+Future<LatLng?> resolveShort(String raw) {
   final url = findUrl(raw).isEmpty ? raw.trim() : findUrl(raw);
-  if (!isShortLink(url) || _resolving.contains(url)) return null;
-  _resolving.add(url);
-  try {
-    final full = await expandShortLink(url);
-    if (full != null) expandedLinks[url] = full;
-    return parseLoc(full) ?? (full == null ? null : await _coordsInPage(full));
-  } finally {
-    _resolving.remove(url);
-  }
+  if (!isShortLink(url)) return Future.value();
+  final known = _resolved[url];
+  if (known != null) return Future.value(known);
+  // Asked again while it is being looked up: the same answer (it used to say «none»).
+  return _resolving[url] ??= () async {
+    try {
+      // Once more after a moment when the first try fails (the phone just woke, a slow network).
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 2));
+        final full = await expandShortLink(url);
+        if (full != null) expandedLinks[url] = full;
+        final ll = parseLoc(full) ?? (full == null ? null : await _coordsInPage(full));
+        if (ll != null) return _resolved[url] = ll;
+      }
+      return null;
+    } finally {
+      _resolving.remove(url);
+    }
+  }();
 }
+
+/// Short links already found.
+final _resolved = <String, LatLng>{};
 
 /// Text shared to the app from WhatsApp, Google Maps … (Android «مشاركة»).
 class SharedIn {

@@ -605,6 +605,44 @@ void main() {
     expect(find.text('غير مصنّفة (0)'), findsOneWidget);
   });
 
+  testWidgets('back from «هذا ما فهمته» to the message: asks first, keeps a draft', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    await show(tester, s, m, const TripScreen(add: true));
+    await tester.enterText(find.widgetWithText(TextField, 'رسالة الطلب'), '0551234567\nمساج\n300 ريال\nسارة\nالساعة 9');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)'),
+      '24.77,46.60',
+    );
+    await tester.pump();
+    expect(find.byTooltip('امسح الرسالة والموقع'), findsOneWidget);
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    // One service in the same boxes as several.
+    expect(find.text('الخدمة 1'), findsOneWidget);
+    await shot(tester, 'trip-review-top');
+    // Unchanged: straight back.
+    await tester.tap(find.widgetWithText(TextButton, 'رسالة الطلب'));
+    await settle(tester);
+    expect(find.text('هذا ما فهمته من الرسالة'), findsNothing);
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'جوال العميل'), '0559990000');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, 'رسالة الطلب'));
+    await settle(tester);
+    expect(find.text('الرجوع إلى رسالة الطلب؟'), findsOneWidget);
+    await tester.tap(find.text('احفظ كمسودة'));
+    await settle(tester);
+    expect(m.drafts.single.order.phone, '0559990000');
+    expect(OrderDraft.message.text, contains('مساج'), reason: 'the message is back in its box');
+    expect(OrderDraft.draftId, m.drafts.single.id);
+    // One press empties both boxes.
+    await tester.tap(find.byTooltip('امسح الرسالة والموقع'));
+    await tester.pump();
+    expect(OrderDraft.message.text, isEmpty);
+    expect(OrderDraft.location.text, isEmpty);
+  });
+
   testWidgets('a known customer\'s places, the end of the session, kilometres and the report', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;
     // A trip last week to this customer, in Al-Malqa.

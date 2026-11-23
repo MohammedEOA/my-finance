@@ -5,7 +5,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
-import 'package:my_finance/mishwar/english.dart' show lengthEn;
+import 'package:my_finance/mishwar/english.dart' show lengthEn, specialistMessage;
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/smart.dart';
@@ -417,5 +417,28 @@ void main() {
     expect(b.prices, {'s1': 10000});
     m.copyPrices(a, [c]);
     expect(c.prices, {'s1': 10000, 's2': 8000});
+  });
+
+  test('specialist message: the same service as long said once', () {
+    m.services = [Service(id: 's1', name: 'مساج', en: 'Massage')];
+    final d = Dest(
+      id: 'm2',
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1.5, sids: ['a']),
+      ],
+    )..syncJobs();
+    final t = Trip(
+      id: 'm2t',
+      no: 1,
+      createdAt: DateTime.now(),
+      dests: [d],
+      specs: [TripSpec(sid: 'a', name: 'A')],
+    );
+    expect(
+      specialistMessage(t, t.specs.single, m.services),
+      'Massage for 2 persons (1 hour each)\nMassage (1.5 hours)',
+    );
   });
 }
