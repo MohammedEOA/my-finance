@@ -18,14 +18,15 @@ class PlanEditScreen extends StatefulWidget {
   State<PlanEditScreen> createState() => _PlanEditScreenState();
 }
 
-/// One row: a category, or a bill or income that repeats.
-typedef _Row = ({String key, String name, String icon, int color, String? categoryId});
+/// One row: a category, or a bill or income that repeats ([parent]: its category).
+typedef _Row = ({String key, String name, String icon, int color, String? categoryId, String? parent});
 
 class _PlanEditScreenState extends State<PlanEditScreen> {
   final _fields = <String, TextEditingController>{};
   final _start = <String, int>{};
   final _manual = <String>{};
   final _hints = <String, (int, int)>{};
+  final _within = <String, List<String>>{};
   late final List<_Row> _income, _expense;
   bool _onlyThis = false;
 
@@ -45,6 +46,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
           icon: c?.icon ?? 'other_out',
           color: c?.color ?? 0xFF9E9E9E,
           categoryId: null,
+          parent: c?.id,
         ));
         _start[l.key] = l.expected;
         if (l.basis == 'يدوي') _manual.add(l.key);
@@ -52,7 +54,12 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
       final byKey = {for (final l in lines) l.key: l};
       for (final c in s.categoriesOf(kind)) {
         final key = 'c:${c.id}';
-        out.add((key: key, name: c.name, icon: c.icon, color: c.color, categoryId: c.id));
+        out.add((key: key, name: c.name, icon: c.icon, color: c.color, categoryId: c.id, parent: null));
+        // Bills paid through this category: already inside its amount.
+        _within[key] = [
+          for (final r in s.recurring)
+            if (r.active && r.fromCategory && r.categoryId == c.id) r.note.isNotEmpty ? r.note : c.name,
+        ];
         _start[key] = byKey[key]?.expected ?? 0;
         if (byKey[key]?.basis == 'يدوي') _manual.add(key);
         _hints[key] = s.suggestFor(c.id, kind);
@@ -95,7 +102,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
     _fields[id]!.text = v == 0 ? '' : formatMoney(v, withCurrency: false, mask: false);
   });
 
-  Widget _row(_Row r) {
+  Widget _row(_Row r, {String? label, bool sub = false}) {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
     final hint = _hints[r.key];
@@ -113,13 +120,18 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          CategoryAvatar(icon: r.icon, color: r.color),
+          if (sub)
+            Icon(r.parent != null ? Icons.repeat : Icons.more_horiz, size: 18, color: theme.colorScheme.outline)
+          else
+            CategoryAvatar(icon: r.icon, color: r.color),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(r.name),
+                Text(label ?? r.name),
+                if (_within[r.key]?.isNotEmpty ?? false)
+                  Text('يشمل فاتورة ${_within[r.key]!.join('، ')} (تُسدَّد منه)', style: small),
                 Wrap(
                   children: [
                     if (hint != null) ...[pick('المتوسط', hint.$1), pick('الشهر السابق', hint.$2)],
@@ -146,6 +158,40 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
     );
   }
 
+  /// A category with its bills that repeat under it, and the rest of it apart.
+  Widget _group(_Row c, List<_Row> bills, {required bool kindIncome}) {
+    final theme = Theme.of(context);
+    final sum = _value(c.key) + bills.fold<int>(0, (a, b) => a + _value(b.key));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              CategoryAvatar(icon: c.icon, color: c.color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              Text(formatMoney(sum), style: const TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 30),
+            child: Column(
+              children: [
+                for (final b in bills) _row(b, sub: true),
+                _row(c, sub: true, label: kindIncome ? 'دخل آخر غير المتكرر' : 'باقي المصروف غير المتكرر'),
+              ],
+            ),
+          ),
+          Divider(height: 8, color: theme.colorScheme.outlineVariant),
+        ],
+      ),
+    );
+  }
+
   Widget _section(String title, List<_Row> cats, Color color) => Card(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
@@ -161,7 +207,13 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
               ),
             ],
           ),
-          for (final c in cats) _row(c),
+          for (final r in cats.where((r) => r.parent == null || !cats.any((c) => c.categoryId == r.parent)))
+            if (r.categoryId == null)
+              _row(r)
+            else if (cats.where((b) => b.parent == r.categoryId).toList() case final bills when bills.isNotEmpty)
+              _group(r, bills, kindIncome: color == incomeColor)
+            else
+              _row(r),
         ],
       ),
     ),
