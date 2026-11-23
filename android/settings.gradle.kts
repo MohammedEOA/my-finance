@@ -24,3 +24,10 @@ plugins {
 }
 
 include(":app")
+
+// Its own folder, so CI can keep it between builds apart from the downloads.
+buildCache {
+    local {
+        directory = File(System.getProperty("user.home"), ".gradle/build-cache")
+    }
+}

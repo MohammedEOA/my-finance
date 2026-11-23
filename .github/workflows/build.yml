@@ -34,6 +34,19 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # What Gradle already built (the plugins' Android code, which rarely
+      # changes) is reused; saved anew after every build so it stays fresh.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/build-cache
+            android/.gradle
+            build/app/intermediates
+            build/app/kotlin
+            build/app/tmp
+          key: gradle-built-${{ runner.os }}-${{ github.run_number }}
+          restore-keys: gradle-built-${{ runner.os }}-
+
       # Downloads from GitHub/pub.dev occasionally fail for a moment; each step retries up to 3 times.
       - run: for i in 1 2 3; do flutter pub get && exit 0; sleep 30; done; exit 1
       - run: flutter analyze
