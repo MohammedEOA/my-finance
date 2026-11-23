@@ -17,6 +17,7 @@ import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
 import 'package:my_finance/ui/add_txn_screen.dart';
 import 'package:my_finance/ui/change_log_screen.dart';
+import 'package:my_finance/ui/debt_plan_screen.dart';
 import 'package:my_finance/ui/feedback.dart';
 import 'package:my_finance/ui/freelance_screen.dart';
 import 'package:my_finance/ui/home_layout_screen.dart';
@@ -191,6 +192,34 @@ void main() {
     await tester.pump();
     expect(find.text('توقع نهاية الشهر'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a debt due in full on a date sits with the installments of its month in the plan', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final n = DateTime.now();
+    await tester.runAsync(
+      () => s.saveDebt(
+        Debt(
+          id: 'lump1',
+          direction: DebtDirection.iOwe,
+          person: 'ماجد',
+          amount: 70000,
+          mode: DebtMode.lump,
+          startDate: n,
+          dueDate: DateTime(n.year, n.month + 1, 15),
+        ),
+        const [],
+        accountId: s.accounts.first.id,
+      ),
+    );
+    await show(tester, s, const DebtPlanScreen());
+    expect(find.text('ماجد'), findsNothing, reason: 'not this month');
+    await tester.tap(find.byType(ChoiceChip).at(1));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('أقساط مجدولة في هذا الشهر'), findsOneWidget);
+    expect(find.text('ماجد'), findsOneWidget);
+    expect(find.textContaining('سداد كامل · موعده'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/debt_plan_lump.png'));
   });
 
   testWidgets('home in the dark theme', (tester) async {

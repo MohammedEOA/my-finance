@@ -52,9 +52,16 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
     return [for (var m = DateTime(now.year, now.month); !m.isAfter(last); m = DateTime(m.year, m.month + 1)) m];
   }
 
-  /// Installments of scheduled debts falling in [m] (still unpaid).
+  /// A debt paid in full on a set date (no plan of its own): fixed in its month, like an installment.
+  static bool _onDate(Debt d) => d.mode == DebtMode.lump && d.dueDate != null && d.plan.isEmpty;
+
+  /// Installments of scheduled debts falling in [m] (still unpaid), and debts due in full then.
   List<(Debt, int)> _scheduledIn(AppState s, DateTime m) {
     final out = <(Debt, int)>[];
+    for (final d in s.openDebts(_dir).where(_onDate)) {
+      final left = s.plannedLeft(d, m);
+      if (left > 0) out.add((d, left));
+    }
     for (final d in s.openDebts(_dir).where((d) => d.mode == DebtMode.scheduled)) {
       final cov = s.installmentCoverage(d);
       final sum = s
@@ -76,7 +83,7 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
     final months = _monthsFor(s);
     if (_month >= months.length) _month = 0;
     final month = months[_month];
-    final free = s.openDebts(_dir).where((d) => d.mode != DebtMode.scheduled).toList();
+    final free = s.openDebts(_dir).where((d) => d.mode != DebtMode.scheduled && !_onDate(d)).toList();
     final scheduled = _scheduledIn(s, month);
     final isNow = _month == 0;
     return Scaffold(
@@ -159,9 +166,9 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                       child: Text(
                         _dir == DebtDirection.iOwe
                             ? 'اكتب كم ستسدد لكل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
-                                  'الديون التي لها تاريخ تظهر تلقائياً في شهرها.'
+                                  'الديون التي لها موعد سداد تظهر في شهرها بالأسفل مع الأقساط المجدولة.'
                             : 'اكتب كم سيسدد لك كل شخص في هذا الشهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل السداد. '
-                                  'الديون التي لها تاريخ تظهر تلقائياً في شهرها.',
+                                  'الديون التي لها موعد سداد تظهر في شهرها بالأسفل مع الأقساط المجدولة.',
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -176,6 +183,7 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                       ListTile(
                         dense: true,
                         title: Text(x.$1.person),
+                        subtitle: _onDate(x.$1) ? Text('سداد كامل · موعده ${formatShortDate(x.$1.dueDate!)}') : null,
                         trailing: AmountText(x.$2),
                         onTap: () =>
                             Navigator.of(context)
