@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../state/forecast.dart';
 import '../util/format.dart';
 import 'feedback.dart';
+import 'plan_edit_screen.dart';
 import 'widgets.dart';
 
 /// «الميزانية»: the expected budget of this month and the months after
@@ -48,7 +49,16 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final inc = p.income.fold(0, (a, x) => a + x.expected);
     final exp = p.expenses.fold(0, (a, x) => a + x.expected);
     return Scaffold(
-      appBar: AppBar(title: const Text('الميزانية')),
+      appBar: AppBar(
+        title: const Text('الميزانية'),
+        actions: [
+          IconButton(
+            tooltip: 'عدّل المتوقع لكل التصنيفات',
+            icon: const Icon(Icons.edit_note),
+            onPressed: () => openPlanEdit(context, p.month),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'add-budget',
         onPressed: () => editBudget(context, null),
@@ -236,7 +246,6 @@ class _Lines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.read<AppState>();
     final theme = Theme.of(context);
     final total = lines.fold(0, (a, x) => a + x.expected);
     return Card(
@@ -299,9 +308,9 @@ class _Lines extends StatelessWidget {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
-                onPressed: () => _addCategory(context, s, kind!, month, lines),
-                icon: const Icon(Icons.add, size: 18),
-                label: Text(kind == TxnKind.income ? 'أضف دخلاً متوقعاً' : 'أضف مصروفاً متوقعاً'),
+                onPressed: () => openPlanEdit(context, month),
+                icon: const Icon(Icons.edit_note, size: 18),
+                label: const Text('عدّل المتوقع لكل التصنيفات'),
               ),
             ),
         ],
@@ -310,43 +319,9 @@ class _Lines extends StatelessWidget {
   }
 }
 
-/// Any category of [kind]: one already in the plan opens its line, another starts at its usual amount.
-Future<void> _addCategory(BuildContext context, AppState s, TxnKind kind, DateTime month, List<PlanLine> lines) async {
-  final byCat = {for (final l in lines.where((l) => l.key.startsWith('c:'))) l.categoryId: l};
-  final cats = s.categoriesOf(kind).toList()
-    ..sort((a, b) => (byCat.containsKey(a.id) ? 1 : 0).compareTo(byCat.containsKey(b.id) ? 1 : 0));
-  final c = await showModalBottomSheet<Category>(
-    context: context,
-    isScrollControlled: true,
-    builder: (_) => DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.7,
-      maxChildSize: 0.95,
-      builder: (_, scroll) => SafeArea(
-        child: ListView(
-          controller: scroll,
-          children: [
-            const ListTile(title: Text('اختر التصنيف')),
-            for (final c in cats)
-              ListTile(
-                leading: CategoryAvatar(icon: c.icon, color: c.color),
-                title: Text(c.name),
-                subtitle: byCat[c.id] == null ? null : Text('في الميزانية: ${formatMoney(byCat[c.id]!.expected)}'),
-                onTap: () => Navigator.pop(context, c),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
-  if (c == null || !context.mounted) return;
-  await _editLine(
-    context,
-    byCat[c.id] ?? PlanLine(c.name, 0, basis: 'متوسط', categoryId: c.id, key: 'c:${c.id}'),
-    month,
-    adding: byCat[c.id] == null,
-  );
-}
+/// Every category's expected amount of [month] on one page.
+void openPlanEdit(BuildContext context, DateTime month) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlanEditScreen(month: month)));
 
 /// A line's expected amount written by hand, for this month or every month; or back to the worked-out one.
 Future<void> _editLine(

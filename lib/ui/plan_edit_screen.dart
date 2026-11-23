@@ -1,0 +1,223 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../data/models.dart';
+import '../state/app_state.dart';
+import '../state/forecast.dart';
+import '../util/format.dart';
+import 'widgets.dart';
+
+/// Every income and expense category of a month on one page: the expected
+/// amount of each, written and saved all at once, with two amounts to weigh
+/// (the monthly average since the first record, and last month).
+class PlanEditScreen extends StatefulWidget {
+  final DateTime month;
+  const PlanEditScreen({super.key, required this.month});
+
+  @override
+  State<PlanEditScreen> createState() => _PlanEditScreenState();
+}
+
+/// One row: a category, or a bill or income that repeats.
+typedef _Row = ({String key, String name, String icon, int color, String? categoryId});
+
+class _PlanEditScreenState extends State<PlanEditScreen> {
+  final _fields = <String, TextEditingController>{};
+  final _start = <String, int>{};
+  final _manual = <String>{};
+  final _hints = <String, (int, int)>{};
+  late final List<_Row> _income, _expense;
+  bool _onlyThis = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = context.read<AppState>();
+    final p = s.planFor(widget.month);
+    List<_Row> rows(List<PlanLine> lines, TxnKind kind) {
+      final out = <_Row>[];
+      // Bills and income that repeat first, then every category.
+      for (final l in lines.where((l) => l.key.startsWith('r:'))) {
+        final c = s.category(l.categoryId);
+        out.add((
+          key: l.key,
+          name: l.name,
+          icon: c?.icon ?? 'other_out',
+          color: c?.color ?? 0xFF9E9E9E,
+          categoryId: null,
+        ));
+        _start[l.key] = l.expected;
+        if (l.basis == 'يدوي') _manual.add(l.key);
+      }
+      final byKey = {for (final l in lines) l.key: l};
+      for (final c in s.categoriesOf(kind)) {
+        final key = 'c:${c.id}';
+        out.add((key: key, name: c.name, icon: c.icon, color: c.color, categoryId: c.id));
+        _start[key] = byKey[key]?.expected ?? 0;
+        if (byKey[key]?.basis == 'يدوي') _manual.add(key);
+        _hints[key] = s.suggestFor(c.id, kind);
+      }
+      return out;
+    }
+
+    _income = rows(p.income, TxnKind.income);
+    _expense = rows(p.expenses, TxnKind.expense);
+    for (final e in _start.entries) {
+      _fields[e.key] = TextEditingController(
+        text: e.value == 0 ? '' : formatMoney(e.value, withCurrency: false, mask: false),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final f in _fields.values) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  int _value(String id) => parseMoney(_fields[id]!.text) ?? 0;
+
+  Iterable<String> get _changed => _fields.keys.where((k) => _value(k) != _start[k]);
+
+  int _total(List<_Row> l) => l.fold(0, (a, r) => a + _value(r.key));
+
+  Future<void> _save() async {
+    final s = context.read<AppState>();
+    for (final k in _changed.toList()) {
+      await s.setPlanFixed(k, _value(k), month: widget.month, onlyThis: _onlyThis);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _use(String id, int v) => setState(() {
+    _fields[id]!.text = v == 0 ? '' : formatMoney(v, withCurrency: false, mask: false);
+  });
+
+  Widget _row(_Row r) {
+    final theme = Theme.of(context);
+    final small = theme.textTheme.bodySmall;
+    final hint = _hints[r.key];
+    Widget pick(String label, int v) => InkWell(
+      onTap: () => _use(r.key, v),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 2, bottom: 2, left: 10),
+        child: Text(
+          '$label ${formatMoney(v, withCurrency: false)}',
+          style: small?.copyWith(color: theme.colorScheme.primary, decoration: TextDecoration.underline),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          CategoryAvatar(icon: r.icon, color: r.color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(r.name),
+                Wrap(
+                  children: [
+                    if (hint != null) ...[pick('المتوسط', hint.$1), pick('الشهر السابق', hint.$2)],
+                    if (hint == null) Text('متكرر', style: small),
+                    if (_manual.contains(r.key)) Text('· كتبته بنفسك', style: small),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 100,
+            child: TextField(
+              controller: _fields[r.key],
+              onTap: () => cursorToEnd(_fields[r.key]!),
+              onChanged: (_) => setState(() {}),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(isDense: true, hintText: '0'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(String title, List<_Row> cats, Color color) => Card(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+              Text(
+                formatMoney(_total(cats)),
+                style: TextStyle(color: color, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          for (final c in cats) _row(c),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final dirty = _changed.isNotEmpty;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_changed.isEmpty) {
+          Navigator.of(context).pop();
+          return;
+        }
+        final choice = await askUnsaved(context);
+        if (!context.mounted) return;
+        if (choice == UnsavedChoice.save) await _save();
+        if (choice == UnsavedChoice.discard && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text('المتوقع لشهر ${formatMonth(widget.month)}')),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+          children: [
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: true, label: Text('${formatMonth(widget.month)} فقط')),
+                const ButtonSegment(value: false, label: Text('وكل الأشهر القادمة')),
+              ],
+              selected: {_onlyThis},
+              onSelectionChanged: (v) => setState(() => _onlyThis = v.first),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'اكتب المتوقع لكل بند بالريال، أو اضغط أحد المبلغين تحته ليُكتب: «المتوسط» منذ أول إدخال إلى اليوم، و«الشهر السابق». يُحفظ ما غيّرته فقط.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            _section('الدخل المتوقع', _income, incomeColor),
+            const SizedBox(height: 8),
+            _section('المصروفات المتوقعة', _expense, expenseColor),
+          ],
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: FilledButton(
+              onPressed: dirty ? _save : null,
+              child: Text(dirty ? 'حفظ (${_changed.length})' : 'حفظ'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

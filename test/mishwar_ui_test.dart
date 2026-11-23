@@ -22,6 +22,7 @@ import 'package:my_finance/mishwar/ui/report_screen.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
+import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/ui/budgets_screen.dart';
 import 'package:my_finance/ui/feedback.dart';
@@ -1028,6 +1029,25 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await settle(tester);
     expect(s.budgets, hasLength(1));
+
+    // Every category on one page, written and saved at once.
+    messengerKey.currentState?.clearSnackBars();
+    await tester.tap(find.byTooltip('عدّل المتوقع لكل التصنيفات'));
+    await settle(tester);
+    expect(find.text('الدخل المتوقع'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await shot(tester, 'budget-edit-all');
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), '9500');
+    await tester.enterText(fields.at(2), '300');
+    await tester.pump();
+    expect(find.text('حفظ (2)'), findsOneWidget);
+    await tester.tap(find.text('حفظ (2)'));
+    await settle(tester);
+    final n = DateTime.now();
+    expect(s.planFixed('r:sal', DateTime(n.year, n.month + 3)), 950000, reason: 'and every month after');
+    expect(s.planFixed('r:sal', DateTime(n.year, n.month - 1)), isNull, reason: 'not the months before');
+    expect(find.text('الميزانية'), findsOneWidget);
   });
 }
 
