@@ -157,4 +157,65 @@ void main() {
     expect(last, 60000);
     expect(avg, closeTo(30000, 500), reason: '900 over 3 months');
   });
+
+  test('a bill paid through its category: nothing left once its expenses cover it', () async {
+    final n = DateTime.now();
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense)[3].id;
+    // Paid the same way in the months before: the usual is the bill itself.
+    for (var k = 1; k <= 3; k++) {
+      await s.saveTxn(
+        Txn(
+          id: 'p$k',
+          kind: TxnKind.expense,
+          amount: 100000,
+          accountId: acc,
+          categoryId: cat,
+          date: DateTime(n.year, n.month - k, 2),
+        ),
+      );
+    }
+    final due = DateTime(n.year, n.month, 1);
+    await s.saveRecurring(
+      Recurring(
+        id: 'b',
+        kind: TxnKind.expense,
+        amount: 100000,
+        accountId: acc,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+        fromCategory: true,
+        note: 'كهرباء',
+      ),
+    );
+    PlanLine line() => s.planFor(n).expenses.firstWhere((l) => l.categoryId == cat);
+    expect(line().left, 100000);
+    await s.saveTxn(
+      Txn(
+        id: 'x1',
+        kind: TxnKind.expense,
+        amount: 60000,
+        accountId: acc,
+        categoryId: cat,
+        date: DateTime(n.year, n.month, 1),
+      ),
+    );
+    expect((line().done, line().left), (60000, 40000));
+    await s.saveTxn(
+      Txn(
+        id: 'x2',
+        kind: TxnKind.expense,
+        amount: 40000,
+        accountId: acc,
+        categoryId: cat,
+        date: DateTime(n.year, n.month, 1),
+      ),
+    );
+    expect(line().left, 0, reason: 'the bill is paid in full by its category');
+    // Its next time next month: the whole bill.
+    expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.firstWhere((l) => l.categoryId == cat).expected, 100000);
+  });
 }

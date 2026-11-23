@@ -216,7 +216,8 @@ extension Forecast on AppState {
       }
       if (r.fromCategory && r.categoryId != null) {
         // Paid through its category's expenses: counted in the category.
-        billCategories[r.categoryId!] = (billCategories[r.categoryId!] ?? 0) + (current ? r.amount : amount);
+        // This month: only what the bill still needs (its category's expenses already covered the rest).
+        billCategories[r.categoryId!] = (billCategories[r.categoryId!] ?? 0) + amount;
         continue;
       }
       if (amount <= 0) continue;
@@ -231,15 +232,20 @@ extension Forecast on AppState {
       final avg = averageOf(c.id, kind, now: n);
       final limit = kind == TxnKind.expense ? budgetFor(c.id)?.amount : null;
       final bill = billCategories[c.id] ?? 0;
-      var expected = limit ?? avg;
-      if (expected < bill) expected = bill;
       final done = current ? _doneIn(c.id, kind, m) : 0;
+      var expected = limit ?? avg;
+      if (billCategories.containsKey(c.id)) {
+        // A category that pays a bill: the bill, not its usual (which is the bill paid before).
+        expected = done + bill;
+      } else if (expected < bill) {
+        expected = bill;
+      }
       if (expected == 0 && done == 0 && planFixed('c:${c.id}', m) == null) return null;
       return PlanLine(
         c.name,
         expected < done ? done : expected,
         done: done,
-        basis: limit != null ? 'حد' : (bill > 0 && bill >= avg ? 'متكرر' : 'متوسط'),
+        basis: billCategories.containsKey(c.id) ? 'متكرر' : (limit != null ? 'حد' : 'متوسط'),
         categoryId: c.id,
         limit: limit,
         average: avg,
