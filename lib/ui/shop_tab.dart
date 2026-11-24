@@ -317,10 +317,7 @@ class ShopItemTile extends StatelessWidget {
                               if (brand.isNotEmpty)
                                 TextSpan(
                                   text: ' - $brand',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: !inventory && item.inCart ? null : theme.colorScheme.primary,
-                                  ),
+                                  style: TextStyle(color: !inventory && item.inCart ? null : theme.colorScheme.primary),
                                 ),
                             ],
                           ),
