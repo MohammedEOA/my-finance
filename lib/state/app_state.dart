@@ -625,7 +625,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   Future<void> _notifyRequests() async {
     // Every family list, not only the one on screen.
-    final all = _allShop.where((i) => i.needed && i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
+    final all = _allShop
+        .where((i) => i.needed && !i.inCart && i.requestedBy.isNotEmpty && i.requestedBy != me)
+        .toList();
     final ids = {for (final i in all) i.id};
     final raw = await _db.getMeta('seen_requests');
     if (raw == null) {

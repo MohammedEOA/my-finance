@@ -12,12 +12,15 @@ final _since = <String, DateTime>{};
 extension FamilyRequests on AppState {
   /// Everything someone else in the family asked for, in every family space.
   List<ShopItem> get allRequests =>
-      allShopItems.where((i) => i.needed && i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
+      allShopItems.where((i) => i.needed && !i.inCart && i.requestedBy.isNotEmpty && i.requestedBy != me).toList();
 
-  /// Everything needed in the family lists, the owner's own items included.
+  /// Everything needed in the family lists, the owner's own items included
+  /// (not what someone already ticked as bought).
   List<ShopItem> get familyNeeds {
     final family = {for (final sp in listSpaces) sp.id};
-    return allShopItems.where((i) => i.needed && !isBrandLine(i.id) && family.contains(i.spaceId)).toList();
+    return allShopItems
+        .where((i) => i.needed && !i.inCart && !isBrandLine(i.id) && family.contains(i.spaceId))
+        .toList();
   }
 
   DateTime? requestedSince(String id) => _since[id];
