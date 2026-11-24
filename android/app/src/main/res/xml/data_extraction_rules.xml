@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Everything is backed up except the bank messages waiting to be recorded. -->
+<!-- Everything is backed up except the bank messages waiting to be recorded and the bank statement rows. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="mali_bank_sms.xml" />
+        <exclude domain="file" path="bank_statements.json" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="mali_bank_sms.xml" />
+        <exclude domain="file" path="bank_statements.json" />
     </device-transfer>
 </data-extraction-rules>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Everything is backed up except the bank messages waiting to be recorded. -->
+<!-- Everything is backed up except the bank messages waiting to be recorded and the bank statement rows. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="mali_bank_sms.xml" />
+    <exclude domain="file" path="bank_statements.json" />
 </full-backup-content>

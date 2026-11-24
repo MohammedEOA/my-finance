@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
 
 import '../data/models.dart';
 import '../util/bank_statement.dart';
@@ -18,8 +21,9 @@ class StatementCheck {
   /// In the app (within the statement's days), not in the statement.
   final List<List<Txn>> missingInStatement;
 
-  /// A purchase and its refund on the same day (a card check): nothing to record.
-  final List<StmtRow> cancelled;
+  /// Matches that are likely but not certain (two amounts adding up to one, a
+  /// purchase and its refund the same day): shown to be looked at, not ticked.
+  final List<({List<StmtRow> rows, List<List<Txn>> ops, String why})> possible;
 
   /// Rows before the account's first operation in the app: not compared.
   final int beforeStart;
@@ -32,7 +36,7 @@ class StatementCheck {
     required this.autoTicked,
     required this.missingInApp,
     required this.missingInStatement,
-    required this.cancelled,
+    required this.possible,
     required this.beforeStart,
     required this.start,
   });
@@ -79,26 +83,95 @@ int signedFor(Txn t, String id) => switch (t.kind) {
   TxnKind.transfer => t.toAccountId == id ? t.amount : -t.amount,
 };
 
-extension Statements on AppState {
-  String _key(String accountId) => 'stmt_$accountId';
+/// The statement rows of every account, in a file of their own that Android
+/// leaves out of its backups and phone transfers (res/xml/backup_rules.xml),
+/// like the bank messages: they never leave this phone, not even in a backup.
+class StatementStore {
+  static const fileName = 'bank_statements.json';
 
-  /// The statement rows kept for an account (on this phone only).
-  List<StmtRow> statementOf(String accountId) {
-    final raw = prefs[_key(accountId)];
-    if (raw == null) return const [];
+  /// Where the file is (the app's own files); set by tests.
+  static Directory? dir;
+  static Map<String, List<StmtRow>> _rows = {};
+
+  /// The days each attached statement covers (first, last), per account: days
+  /// between two statements are not "missing from the statement".
+  static Map<String, List<(DateTime, DateTime)>> _periods = {};
+  static bool _loaded = false;
+
+  static Future<File?> _file() async {
     try {
-      return [for (final m in jsonDecode(raw) as List) StmtRow.fromJson(m as Map<String, dynamic>)];
+      final d = dir ?? await getApplicationSupportDirectory();
+      return File('${d.path}/$fileName');
     } catch (_) {
-      return const [];
+      return null; // no files (a test without a folder): kept in memory only
     }
   }
+
+  static Future<void> load() async {
+    final f = await _file();
+    _rows = {};
+    _periods = {};
+    try {
+      if (f != null && f.existsSync()) {
+        (jsonDecode(await f.readAsString()) as Map<String, dynamic>).forEach((k, v) {
+          final m = v as Map<String, dynamic>;
+          _rows[k] = [for (final r in m['rows'] as List) StmtRow.fromJson(r as Map<String, dynamic>)];
+          _periods[k] = [
+            for (final p in (m['periods'] as List?) ?? const []) (DateTime.parse('${p[0]}'), DateTime.parse('${p[1]}')),
+          ];
+        });
+      }
+    } catch (_) {}
+    _loaded = true;
+  }
+
+  static Future<void> _save() async {
+    final f = await _file();
+    if (f == null) return;
+    await f.writeAsString(
+      jsonEncode({
+        for (final e in _rows.entries)
+          e.key: {
+            'rows': [for (final r in e.value) r.toJson()],
+            'periods': [
+              for (final p in _periods[e.key] ?? const <(DateTime, DateTime)>[])
+                [StmtRow(p.$1, 0).day, StmtRow(p.$2, 0).day],
+            ],
+          },
+      }),
+    );
+  }
+}
+
+extension Statements on AppState {
+  /// Reads the statements file, and moves rows an earlier version kept in the
+  /// settings (which go into backups) to it.
+  Future<void> loadStatements() async {
+    await StatementStore.load();
+    final old = [
+      for (final k in prefs.keys)
+        if (k.startsWith('stmt_')) k,
+    ];
+    for (final k in old) {
+      try {
+        final rows = [for (final m in jsonDecode(prefs[k]!) as List) StmtRow.fromJson(m as Map<String, dynamic>)];
+        StatementStore._rows.putIfAbsent(k.substring(5), () => rows);
+        if (rows.isNotEmpty) StatementStore._periods[k.substring(5)] = [(rows.first.date, rows.last.date)];
+      } catch (_) {}
+      await setPref(k, null);
+    }
+    if (old.isNotEmpty) await StatementStore._save();
+  }
+
+  /// The statement rows kept for an account (on this phone only).
+  List<StmtRow> statementOf(String accountId) => StatementStore._rows[accountId] ?? const [];
 
   /// Adds the rows of one more statement file. Rows already there (a statement
   /// covering days attached before) are not added twice: (added, already there).
   Future<(int, int)> addStatement(String accountId, List<StmtRow> rows) async {
+    if (!StatementStore._loaded) await StatementStore.load();
     final have = statementOf(accountId);
-    String id(StmtRow r, int n) => '${r.day}|${r.amount}|${r.balance ?? ''}|$n';
-    // The n-th time the same day, amount and balance come in one file.
+    // The n-th time the same day, amount and balance come (in what is kept / in this file).
     List<String> ids(List<StmtRow> l) {
       final count = <String, int>{};
       return [
@@ -106,24 +179,37 @@ extension Statements on AppState {
           () {
             final k = '${r.day}|${r.amount}|${r.balance ?? ''}';
             final n = count[k] = (count[k] ?? 0) + 1;
-            return id(r, n);
+            return '$k|$n';
           }(),
       ];
     }
 
     final known = ids(have).toSet();
     final fresh = ids(rows);
-    final add = <StmtRow>[];
-    for (var i = 0; i < rows.length; i++) {
-      if (known.contains(fresh[i])) continue;
-      add.add(rows[i]);
+    final add = [
+      for (var i = 0; i < rows.length; i++)
+        if (!known.contains(fresh[i])) rows[i],
+    ];
+    StatementStore._rows[accountId] = [...have, ...add]..sort((a, b) => a.date.compareTo(b.date));
+    if (rows.isNotEmpty) {
+      var from = rows.first.date, to = rows.first.date;
+      for (final r in rows) {
+        if (r.date.isBefore(from)) from = r.date;
+        if (r.date.isAfter(to)) to = r.date;
+      }
+      (StatementStore._periods[accountId] ??= []).add((from, to));
     }
-    final all = [...have, ...add]..sort((a, b) => a.date.compareTo(b.date));
-    await setPref(_key(accountId), jsonEncode([for (final r in all) r.toJson()]));
+    await StatementStore._save();
+    changed();
     return (add.length, rows.length - add.length);
   }
 
-  Future<void> clearStatements(String accountId) => setPref(_key(accountId), null);
+  Future<void> clearStatements(String accountId) async {
+    StatementStore._rows.remove(accountId);
+    StatementStore._periods.remove(accountId);
+    await StatementStore._save();
+    changed();
+  }
 
   /// Matches the statement against the app: the same day and the same amount
   /// (the hour doesn't matter). A freelance receipt split in the app counts as
@@ -164,7 +250,14 @@ extension Statements on AppState {
         break;
       }
     }
-    // 2. Two rows of a day are one operation (a fee and its VAT).
+    // A bank fee and its VAT (15%): two rows in the bank, one fee in the app. Sure enough to tick.
+    bool feeAndVat(int x, int y) {
+      final big = x.abs() > y.abs() ? x.abs() : y.abs(), small = x.abs() > y.abs() ? y.abs() : x.abs();
+      return x.sign == y.sign && (small - (big * 0.15).round()).abs() <= 1;
+    }
+
+    final possible = <({List<StmtRow> rows, List<List<Txn>> ops, String why})>[];
+    // 2. Two rows of a day are one operation.
     for (var u = 0; u < units.length; u++) {
       if (used.contains(u)) continue;
       final want = amountOf(units[u]);
@@ -172,11 +265,16 @@ extension Statements on AppState {
       pair:
       for (var a = 0; a < sameDay.length; a++) {
         for (var b = a + 1; b < sameDay.length; b++) {
-          if (rows[sameDay[a]].amount + rows[sameDay[b]].amount != want) continue;
+          final x = rows[sameDay[a]], y = rows[sameDay[b]];
+          if (x.amount + y.amount != want) continue;
           used.add(u);
-          final ids = [for (final t in units[u]) t.id];
-          matched[sameDay[a]] = ids;
-          matched[sameDay[b]] = ids;
+          if (feeAndVat(x.amount, y.amount)) {
+            final ids = [for (final t in units[u]) t.id];
+            matched[sameDay[a]] = ids;
+            matched[sameDay[b]] = ids;
+          } else {
+            possible.add((rows: [x, y], ops: [units[u]], why: 'مجموع عمليتين في الكشف يساوي هذه العملية'));
+          }
           open
             ..remove(sameDay[a])
             ..remove(sameDay[b]);
@@ -194,23 +292,35 @@ extension Statements on AppState {
       pair:
       for (var a = 0; a < cands.length; a++) {
         for (var b = a + 1; b < cands.length; b++) {
-          if (amountOf(units[cands[a]]) + amountOf(units[cands[b]]) != r.amount) continue;
+          final x = amountOf(units[cands[a]]), y = amountOf(units[cands[b]]);
+          if (x + y != r.amount) continue;
           used.addAll([cands[a], cands[b]]);
-          matched[i] = [
-            for (final t in [...units[cands[a]], ...units[cands[b]]]) t.id,
-          ];
+          if (feeAndVat(x, y)) {
+            matched[i] = [
+              for (final t in [...units[cands[a]], ...units[cands[b]]]) t.id,
+            ];
+          } else {
+            possible.add((
+              rows: [r],
+              ops: [units[cands[a]], units[cands[b]]],
+              why: 'هذه العملية في الكشف تساوي مجموع عمليتين في التطبيق',
+            ));
+          }
           open.remove(i);
           break pair;
         }
       }
     }
-    // A purchase and its refund the same day, both only in the bank.
-    final cancelled = <StmtRow>[];
+    // A purchase and its refund the same day, both only in the bank (a card check?).
     for (var a = 0; a < open.length; a++) {
       for (var b = a + 1; b < open.length; b++) {
         final x = rows[open[a]], y = rows[open[b]];
         if (x.day == y.day && x.amount == -y.amount) {
-          cancelled.addAll([x, y]);
+          possible.add((
+            rows: [x, y],
+            ops: const [],
+            why: 'خصم واسترجاع بنفس المبلغ في نفس اليوم: غالباً لا يحتاج تسجيلاً',
+          ));
           open
             ..removeAt(b)
             ..removeAt(a);
@@ -220,25 +330,17 @@ extension Statements on AppState {
       }
     }
 
-    // What the app has on the statement's days that the statement doesn't.
-    final compared = [
-      for (var i = 0; i < rows.length; i++)
-        if (start != null && !rows[i].date.isBefore(start)) rows[i],
-    ];
-    DateTime? first, last;
-    for (final r in compared) {
-      if (first == null || r.date.isBefore(first)) first = r.date;
-      if (last == null || r.date.isAfter(last)) last = r.date;
-    }
+    // What the app has on the days the statements cover that they don't.
+    final periods = [...?StatementStore._periods[accountId]];
+    if (periods.isEmpty && rows.isNotEmpty) periods.add((rows.first.date, rows.last.date));
+    bool covered(DateTime d) => periods.any((p) => !d.isBefore(p.$1) && !d.isAfter(p.$2));
     final notInStatement = <List<Txn>>[];
-    if (first != null) {
-      for (var u = 0; u < units.length; u++) {
-        if (used.contains(u)) continue;
-        final d = DateTime(units[u].first.date.year, units[u].first.date.month, units[u].first.date.day);
-        if (d.isBefore(first) || d.isAfter(last!)) continue;
-        if (amountOf(units[u]) == 0) continue; // passed through the account (in and out at once)
-        notInStatement.add(units[u]);
-      }
+    for (var u = 0; u < units.length; u++) {
+      if (used.contains(u)) continue;
+      final d = DateTime(units[u].first.date.year, units[u].first.date.month, units[u].first.date.day);
+      if (!covered(d)) continue;
+      if (amountOf(units[u]) == 0) continue; // passed through the account (in and out at once)
+      notInStatement.add(units[u]);
     }
     return StatementCheck(
       rows: rows,
@@ -246,7 +348,7 @@ extension Statements on AppState {
       autoTicked: {for (final l in matched.values) ...l},
       missingInApp: [for (final i in open) rows[i]],
       missingInStatement: notInStatement,
-      cancelled: cancelled,
+      possible: possible,
       beforeStart: before,
       start: start,
     );

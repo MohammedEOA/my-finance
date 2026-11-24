@@ -374,11 +374,22 @@ void main() {
     final freelanceNet = s.txns
         .where((t) => t.accountId == acc && freelanceKeyRe.hasMatch(t.id))
         .fold(0, (a, t) => a + signedFor(t, acc));
+    final exp = s.categoriesOf(TxnKind.expense).first.id;
+    await tester.runAsync(() async {
+      // A transfer fee in the app (0.58) is the fee and its VAT in the bank (0.50 + 0.08);
+      // a 100 riyal purchase may be the 40 and 60 in the bank, or not.
+      await s.saveTxn(Txn(id: 'fee1', kind: TxnKind.expense, amount: 58, accountId: acc, categoryId: exp, date: now));
+      await s.saveTxn(
+        Txn(id: 'p100', kind: TxnKind.expense, amount: 10000, accountId: acc, categoryId: exp, date: now),
+      );
+    });
     final rows = [
-      StmtRow(DateTime(2020, 1, 5), -5000, balance: 100), // before the app: not compared
       StmtRow(today, 850000, balance: 1000000),
-      StmtRow(today, -43000, balance: 957000), // groceries 432.75 = 430.00 + 2.75 (two rows)
-      StmtRow(today, -275, balance: 956725),
+      StmtRow(today, -43275, balance: 956725),
+      StmtRow(today, -50, balance: 956675),
+      StmtRow(today, -8, balance: 956667),
+      StmtRow(today, -4000, balance: 952667),
+      StmtRow(today, -6000, balance: 946667),
       StmtRow(today, freelanceNet, balance: 1000000),
       StmtRow(today, -999, balance: 999001), // not in the app
       StmtRow(today, -100, balance: 998901),
@@ -386,20 +397,36 @@ void main() {
     ];
     await tester.runAsync(() async {
       final (added, had) = await s.addStatement(acc, rows);
-      expect((added, had), (8, 0));
+      expect((added, had), (10, 0));
       // The same statement again (a later one covering the same days): nothing twice.
       expect(await s.addStatement(acc, rows.sublist(1, 4)), (0, 3));
     });
-    final c = s.checkStatement(acc);
-    expect(c.beforeStart, 1);
+    var c = s.checkStatement(acc);
     expect(c.missingInApp.map((r) => r.amount), [-999]);
-    expect(c.cancelled.length, 2);
-    expect(c.autoTicked, containsAll(['i1', 'g1']));
+    expect(c.autoTicked, containsAll(['i1', 'g1', 'fee1']));
+    expect(c.autoTicked, isNot(contains('p100')), reason: '40 + 60 is only possibly the 100');
+    expect(c.possible.map((p) => p.why), [contains('مجموع عمليتين'), contains('استرجاع')]);
+    // Days between two statements are not "missing from the statement".
+    final old = s.txns.firstWhere((t) => t.id == 'old3');
+    if (old.accountId == acc) {
+      // An older statement, from before the app (not compared) to three months ago.
+      await tester.runAsync(
+        () => s.addStatement(acc, [StmtRow(DateTime(2020, 1, 5), -5000), StmtRow(old.date, -old.amount)]),
+      );
+      c = s.checkStatement(acc);
+      expect(c.beforeStart, 1);
+      final notIn = {for (final g in c.missingInStatement) ...g.map((t) => t.id)};
+      expect(notIn.intersection({'old1', 'old2', 'old3'}), isEmpty);
+    }
     await show(tester, s, ReconcileScreen(accountId: acc));
     expect(find.textContaining('في الكشف وليست في التطبيق (1)'), findsOneWidget);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_statement.png'));
     // Unticking an automatic one is kept.
-    await tester.scrollUntilVisible(find.text('طوبقت آلياً مع الكشف'), 300, scrollable: find.byType(Scrollable).first);
+    for (var i = 0; i < 20 && find.text('طوبقت آلياً مع الكشف').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.pump();
+    }
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_auto.png'));
     final card = find.ancestor(of: find.text('طوبقت آلياً مع الكشف').first, matching: find.byType(Card)).first;

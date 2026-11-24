@@ -9,6 +9,7 @@ import '../data/purchases.dart';
 import '../util/error_log.dart';
 import '../util/format.dart';
 import 'freelance.dart';
+import 'statement.dart';
 import 'insights.dart';
 import 'prefs.dart';
 import 'reports.dart';
@@ -330,6 +331,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Small choices of this phone (look, tabs, home cards); see `prefs.dart`.
   Map<String, String> prefs = {};
 
+  /// Tells the screens something kept outside the tables changed.
+  void changed() => notifyListeners();
+
   Future<void> setPref(String key, String? value) async {
     if (value == null) {
       prefs.remove(key);
@@ -472,6 +476,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await moveTabsOnce();
     await keepFreelanceIfUsed();
     amountsHidden = prefs['hide_amounts'] == '1';
+    await loadStatements(); // bank statements: their own file, out of backups
     lockMinutes = int.tryParse(await _db.getMeta('lock_minutes') ?? '') ?? 5;
     final mode = await _db.getMeta('simple_mode');
     simpleMode = mode == '1';

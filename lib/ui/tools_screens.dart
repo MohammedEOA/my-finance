@@ -626,10 +626,31 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                     }(),
                 ],
               ),
-            if (c.cancelled.isNotEmpty)
-              Text(
-                'تجاهلت ${c.cancelled.length ~/ 2} عملية شراء استُرجعت في نفس اليوم (مثل التحقق من البطاقة).',
-                style: small,
+            if (c.possible.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                initiallyExpanded: true,
+                title: Text('مطابقات محتملة، راجعها (${c.possible.length})'),
+                subtitle: const Text('لم تُعلَّم آلياً لأنها غير مؤكدة: علّم العملية بيدك إن صحّت'),
+                children: [
+                  for (final p in c.possible)
+                    diffRow(
+                      p.why,
+                      Text(
+                        p.rows
+                            .map(
+                              (r) => '${r.amount < 0 ? '−' : '+'}${formatMoney(r.amount.abs(), withCurrency: false)}',
+                            )
+                            .join(' '),
+                        textDirection: TextDirection.ltr,
+                      ),
+                      sub: [
+                        formatShortDate(p.rows.first.date),
+                        for (final g in p.ops)
+                          '${g.length > 1 ? 'العمل الحر' : _name(s, g.first)} ${formatMoney(g.fold(0, (a, t) => a + signedFor(t, id)).abs())}',
+                      ].join(' · '),
+                    ),
+                ],
               ),
             const SizedBox(height: 4),
             attach,
