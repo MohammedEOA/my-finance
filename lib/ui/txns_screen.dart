@@ -98,7 +98,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
             tabs: [
               const Tab(text: 'العمليات'),
               Tab(
-                child: Badge(isLabelVisible: due > 0, label: Text('$due'), child: const Text('المتكررة والفواتير')),
+                child: Badge(isLabelVisible: due > 0, label: Text('$due'), child: const Text('المجدولة والفواتير')),
               ),
             ],
           ),

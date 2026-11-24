@@ -422,6 +422,16 @@ class Recurring {
     return n;
   }
 
+  /// A one-time operation scheduled for a later date (a purchase not made yet).
+  bool get once =>
+      endDate != null &&
+      endDate!.year == startDate.year &&
+      endDate!.month == startDate.month &&
+      endDate!.day == startDate.day;
+
+  /// «شهرياً», or «مرة واحدة» for a one-time one.
+  String get frequencyLabel => once ? 'مرة واحدة' : frequencyLabels[frequency]!;
+
   /// Stops once the last occurrence is behind it.
   Recurring settled() => endDate != null && nextDate.isAfter(endDate!) && active ? copyWith(active: false) : this;
 

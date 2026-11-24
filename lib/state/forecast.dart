@@ -1,4 +1,5 @@
 import '../data/models.dart';
+import '../data/purchases.dart';
 import '../util/format.dart';
 import 'app_state.dart';
 import 'freelance.dart';
@@ -109,6 +110,29 @@ extension Forecast on AppState {
   static bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month;
 
   static String _monthKey(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
+
+  /// The month a wishlist item is planned to be bought in («جدولة المقتنيات»).
+  DateTime? wishMonth(String id) {
+    final p = prefs['wish_at_$id']?.split('-');
+    if (p == null || p.length < 2) return null;
+    return DateTime(int.parse(p[0]), int.parse(p[1]));
+  }
+
+  Future<void> setWishMonth(String id, DateTime? month) =>
+      setPref('wish_at_$id', month == null ? null : _monthKey(month));
+
+  /// Items not bought yet planned for [month] (this month: also those planned
+  /// for an earlier month and still not bought).
+  List<WishItem> wishPlannedIn(DateTime month, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final m = DateTime(month.year, month.month);
+    final current = m.year == n.year && m.month == n.month;
+    return [
+      for (final w in wishlist.where((w) => !w.bought))
+        if (wishMonth(w.id) case final at?)
+          if (at == m || (current && at.isBefore(m))) w,
+    ];
+  }
 
   /// A line's amount set by hand for [month]: set for that month only, else
   /// the latest «from this month on» at or before it (null: worked out).
@@ -257,7 +281,12 @@ extension Forecast on AppState {
 
     final income = [...recIn, for (final c in categoriesOf(TxnKind.income)) ?cat(c, TxnKind.income)]
       ..sort((a, b) => b.expected.compareTo(a.expected));
-    final expenses = [...recOut, for (final c in categoriesOf(TxnKind.expense)) ?cat(c, TxnKind.expense)]
+    // Wishlist items scheduled for the month: one line, «مقتنيات».
+    final wishSum = wishPlannedIn(m, now: n).fold(0, (a, w) => a + (w.price ?? 0));
+    final wish = wishSum > 0 || planFixed('w', m) != null
+        ? PlanLine('مقتنيات', wishSum, basis: 'مقتنيات', key: 'w')
+        : null;
+    final expenses = [...recOut, for (final c in categoriesOf(TxnKind.expense)) ?cat(c, TxnKind.expense), ?wish]
       ..sort((a, b) => b.expected.compareTo(a.expected));
 
     // Debts: what their plans and installments ask in the month.

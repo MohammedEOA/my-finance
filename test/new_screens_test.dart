@@ -14,7 +14,11 @@ import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/prefs.dart';
+import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
+import 'package:my_finance/ui/budgets_screen.dart';
+import 'package:my_finance/ui/recurring_screen.dart';
+import 'package:my_finance/ui/wish_plan_screen.dart';
 import 'package:my_finance/ui/add_txn_screen.dart';
 import 'package:my_finance/ui/change_log_screen.dart';
 import 'package:my_finance/ui/debt_plan_screen.dart';
@@ -264,6 +268,97 @@ void main() {
     await show(tester, s, const ZakatScreen(), name: 'zakat');
     await show(tester, s, const ReconcileScreen(), name: 'reconcile');
     await show(tester, s, const ErrorLogScreen());
+  });
+
+  testWidgets('a one-time purchase scheduled for later is reminded like a bill and ends after paying', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await show(tester, s, const RecurringForm());
+    await tester.enterText(find.widgetWithText(TextField, 'المبلغ'), '750');
+    await tester.tap(find.text('شهرياً'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مرة واحدة (مجدولة لاحقاً)').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('عدد المرات'), findsNothing);
+    await tester.tap(find.byType(ChoiceChip).first);
+    await tester.pump();
+    await tester.tap(find.text('الحساب'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.activeAccounts.first.name).last);
+    await tester.pumpAndSettle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/once_form.png'));
+    await tester.ensureVisible(find.text('حفظ'));
+    await tester.tap(find.text('حفظ'));
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+    expect(find.textContaining("اختر"), findsNothing);
+    final r = s.recurring.firstWhere((r) => r.amount == 75000);
+    expect((r.once, r.confirm, r.frequencyLabel, r.timesLeft), (true, true, 'مرة واحدة', 1));
+  });
+
+  testWidgets('wishlist items scheduled for a month are one «مقتنيات» line in that month\'s budget', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month + 1);
+    await tester.runAsync(() async {
+      await s.saveWish(const WishItem(id: 'w1', category: 'البيت', name: 'مكنسة', price: 120000));
+      await s.saveWish(const WishItem(id: 'w2', category: 'البيت', name: 'ستارة', price: 30000));
+      await s.saveWish(const WishItem(id: 'w3', category: 'البيت', name: 'كرسي', price: 50000));
+      await s.setWishMonth('w1', next);
+      await s.setWishMonth('w2', next);
+      await s.setWishMonth('w3', DateTime(now.year, now.month - 1)); // missed: due now
+    });
+    PlanLine? line(DateTime m) => s.planFor(m).expenses.where((l) => l.key == 'w').firstOrNull;
+    expect(line(next)?.expected, 150000);
+    expect(line(now)?.expected, 50000);
+    expect(line(DateTime(now.year, now.month + 2)), isNull);
+    await show(tester, s, const WishPlanScreen(), name: 'wish_plan');
+    expect(find.text('غير مجدولة'), findsNothing);
+    expect(find.text(formatMoney(150000)), findsOneWidget);
+  });
+
+  testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await show(tester, s, const BudgetsScreen());
+    final chips = find.byType(ChoiceChip);
+
+    await tester.tap(chips.at(2));
+    await tester.pumpAndSettle();
+    final picked = DateTime(DateTime.now().year, DateTime.now().month + 2);
+    expect(find.text('الموازنة المتوقعة لشهر ${formatMonth(picked)}'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -1500));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+    expect(find.text('الموازنة المتوقعة لشهر ${formatMonth(picked)}'), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(chips.at(2)).selected, isTrue);
+    expect(tester.getRect(chips.at(2)).overlaps(tester.getRect(find.byType(ListView).first)), isTrue);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/budget_months.png'));
+    // Swiping moves to the next month.
+    await tester.fling(find.byType(ListView).last, const Offset(400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(find.text('الموازنة المتوقعة لشهر ${formatMonth(DateTime(picked.year, picked.month + 1))}'), findsOneWidget);
+    expect(s.plans(count: 24).length, 24);
+  });
+
+  testWidgets('reconcile: a freelance receipt split in the app is one row, one tick for all its parts', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final acc = s.txns.first.accountId;
+    final parts = s.txns.where((t) => t.accountId == acc && RegExp(r'fl(r2|r|2)?-').hasMatch(t.id)).toList();
+    expect(parts.length, greaterThan(1));
+    await show(tester, s, ReconcileScreen(accountId: acc));
+    final row = find.textContaining('يشمل ${parts.length} عمليات فرعية');
+    expect(row, findsOneWidget);
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pump();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_group.png'));
+    final box = find.ancestor(of: row, matching: find.byType(Card)).first;
+    await tester.tap(find.descendant(of: box, matching: find.byType(Checkbox)).first);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    expect(s.prefs['recon_${acc}_checked']!.split(',').toSet().containsAll(parts.map((t) => t.id)), isTrue);
   });
 
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (

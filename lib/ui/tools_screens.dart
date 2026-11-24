@@ -581,7 +581,10 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               'اضغط المربع (أو ما حوله) لتعليم العملية، واضغط العملية نفسها لتعديلها. يُحفظ ما تعلّمه تلقائياً.',
               style: theme.textTheme.bodySmall,
             ),
-            for (final t in list) _row(context, s, t, id!, balances[t.id]),
+            for (final g in _grouped(list))
+              g.length == 1
+                  ? _row(context, s, g.single, id!, balances[g.single.id])
+                  : _groupRow(context, s, g, id!, balances),
           ],
         ],
       ),
@@ -650,6 +653,140 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The freelance record a transaction belongs to (`fl-<k>`, `pay-<d>-flr-<k>`, …).
+  static final _flKey = RegExp(r'(?:^|-)fl(?:r2|r|2)?-([0-9a-f]+)');
+
+  /// One freelance receipt is split into several operations in the app (my
+  /// part, what is held for others, what is passed on) but is one amount in
+  /// the bank: they are shown together, in the place of the newest of them.
+  static List<List<Txn>> _grouped(List<Txn> list) {
+    final byKey = <String, List<Txn>>{};
+    for (final t in list) {
+      final k = _flKey.firstMatch(t.id)?.group(1);
+      if (k != null) byKey.putIfAbsent(k, () => []).add(t);
+    }
+    final out = <List<Txn>>[];
+    final seen = <String>{};
+    for (final t in list) {
+      final k = _flKey.firstMatch(t.id)?.group(1);
+      if (k == null) {
+        out.add([t]);
+      } else if (seen.add(k)) {
+        out.add(byKey[k]!);
+      }
+    }
+    return out;
+  }
+
+  final _opened = <String>{};
+
+  /// Several operations that are one amount in the bank: one box ticks them all,
+  /// a tap shows them (each opens to edit).
+  Widget _groupRow(BuildContext context, AppState s, List<Txn> g, String id, Map<String, int> balances) {
+    final theme = Theme.of(context);
+    final on = g.every((t) => _checked.contains(t.id));
+    final net = g.fold(0, (a, t) => a + (_effect(t, id) == TxnKind.income ? t.amount : -t.amount));
+    final first = g.first;
+    final open = _opened.contains(first.id);
+    final main = g.firstWhere((t) => t.id.startsWith('fl-'), orElse: () => first);
+    void toggle() {
+      setState(() => on ? _checked.removeAll(g.map((t) => t.id)) : _checked.addAll(g.map((t) => t.id)));
+      _keep();
+    }
+
+    final after = balances[first.id];
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      color: on ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35) : null,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              InkWell(
+                onTap: toggle,
+                child: SizedBox(
+                  width: 56,
+                  height: 64,
+                  child: Center(
+                    child: Checkbox(value: on, onChanged: (_) => toggle()),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => open ? _opened.remove(first.id) : _opened.add(first.id)),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      main.note.isNotEmpty ? 'العمل الحر: ${main.note}' : 'العمل الحر',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Icon(open ? Icons.expand_less : Icons.expand_more, size: 20),
+                                ],
+                              ),
+                              Text(
+                                [formatShortDate(first.date), ?txnTime(first)].join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              Text(
+                                'يشمل ${g.length} عمليات فرعية (اضغط لعرضها)',
+                                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            AmountText(net.abs(), kind: net >= 0 ? TxnKind.income : TxnKind.expense),
+                            if (after != null)
+                              Text(
+                                'الرصيد ${formatMoney(after)}',
+                                textDirection: TextDirection.rtl,
+                                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (open)
+            for (final t in g)
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsetsDirectional.only(start: 56, end: 12),
+                title: Text(_name(s, t)),
+                subtitle: t.note.isEmpty ? null : Text(t.note),
+                trailing: AmountText(t.amount, kind: _effect(t, id)),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        s.debt(t.debtId) != null ? DebtDetailScreen(debtId: t.debtId!) : AddTxnScreen(existing: t),
+                  ),
+                ),
+              ),
         ],
       ),
     );

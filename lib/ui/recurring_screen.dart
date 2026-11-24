@@ -14,7 +14,7 @@ class RecurringScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('العمليات المتكررة')),
+    appBar: AppBar(title: const Text('المجدولة والفواتير')),
     body: const RecurringList(),
   );
 }
@@ -40,13 +40,13 @@ class RecurringList extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: () => openRecurringForm(context, null),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة فاتورة أو عملية متكررة'),
+          label: const Text('إضافة فاتورة أو عملية مجدولة'),
         ),
         const SizedBox(height: 12),
         if (s.recurring.isEmpty)
           const EmptyHint(
             icon: Icons.event_repeat,
-            text: 'مثل الإيجار والفواتير والاشتراكات: تُذكَّر بها في موعدها وتضغط «تم السداد».',
+            text: 'مثل الإيجار والفواتير والاشتراكات، أو مشتريات لمرة واحدة بموعد لاحق: تُذكَّر بها في موعدها وتضغط «تم السداد».',
           ),
         for (final r in bills) BillTile(r, onEdit: () => openRecurringForm(context, r)),
         if (others.isNotEmpty) ...[
@@ -65,10 +65,10 @@ class RecurringList extends StatelessWidget {
               title: Text(billName(s, r)),
               subtitle: Text(
                 r.active
-                    ? '${frequencyLabels[r.frequency]} · القادم ${formatShortDate(r.nextDate)}'
+                    ? '${r.frequencyLabel} · القادم ${formatShortDate(r.nextDate)}'
                           '${r.kind == TxnKind.expense && r.frequency != Frequency.yearly ? '\nفي السنة ${formatMoney(s.yearlyCost(r))}' : ''}'
                           '${r.timesLeft != null ? ' · متبقي ${r.timesLeft} من المرات' : ''}'
-                    : '${frequencyLabels[r.frequency]} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
+                    : '${r.frequencyLabel} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
               ),
               trailing: AmountText(r.amount, kind: r.kind),
               onTap: () => openRecurringForm(context, r),
@@ -185,6 +185,9 @@ class _RecurringFormState extends State<RecurringForm> {
   final _times = TextEditingController();
   String? _categoryId, _accountId, _toAccountId;
   late Frequency _frequency;
+
+  /// One time only, on [_start] (a purchase scheduled for later).
+  late bool _once;
   late DateTime _start;
   late bool _active;
   late bool _confirm;
@@ -197,6 +200,7 @@ class _RecurringFormState extends State<RecurringForm> {
     final e = widget.existing;
     _kind = e?.kind ?? TxnKind.expense;
     _frequency = e?.frequency ?? Frequency.monthly;
+    _once = e?.once ?? false;
     _start = e?.nextDate ?? DateTime.now();
     _active = e?.active ?? true;
     _confirm = e?.confirm ?? true;
@@ -207,14 +211,14 @@ class _RecurringFormState extends State<RecurringForm> {
     if (e != null) {
       _amount.text = formatMoney(e.amount, withCurrency: false);
       _note.text = e.note;
-      _times.text = e.timesLeft?.toString() ?? '';
+      _times.text = e.once ? '' : e.timesLeft?.toString() ?? '';
     }
     _initial = _snapshot;
   }
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${dayString(_start)}|$_active|$_confirm|$_fromCategory|${_times.text}';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|$_once|${dayString(_start)}|$_active|$_confirm|$_fromCategory|${_times.text}';
   bool get _dirty => widget.existing == null
       ? _amount.text.trim().isNotEmpty || _note.text.trim().isNotEmpty || _times.text.trim().isNotEmpty
       : _snapshot != _initial;
@@ -245,7 +249,7 @@ class _RecurringFormState extends State<RecurringForm> {
       categoryId: _kind == TxnKind.transfer ? null : _categoryId,
       note: _note.text.trim(),
       frequency: _frequency,
-      startDate: e?.startDate ?? _start,
+      startDate: _once ? _start : e?.startDate ?? _start,
       nextDate: _start,
       active: _active,
       confirm: _confirm,
@@ -254,6 +258,12 @@ class _RecurringFormState extends State<RecurringForm> {
       partial: e?.partial ?? 0,
       arrears: e?.arrears ?? 0,
     );
+    if (_once) {
+      r = r.copyWith(endDate: _start);
+      await context.read<AppState>().saveRecurring(r);
+      if (mounted) Navigator.pop(context);
+      return;
+    }
     if (_confirm && (e == null || dayString(e.nextDate) != dayString(_start))) {
       // A date in the past means "the latest due date": older ones aren't counted as arrears.
       final now = DateTime.now();
@@ -306,7 +316,13 @@ class _RecurringFormState extends State<RecurringForm> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.existing == null ? 'عملية متكررة جديدة' : 'تعديل العملية المتكررة'),
+          title: Text(
+            _once
+                ? (widget.existing == null ? 'عملية مجدولة لمرة واحدة' : 'تعديل العملية المجدولة')
+                : widget.existing == null
+                ? 'عملية متكررة جديدة'
+                : 'تعديل العملية المتكررة',
+          ),
           actions: [
             if (widget.existing != null)
               IconButton(
@@ -382,17 +398,30 @@ class _RecurringFormState extends State<RecurringForm> {
               ),
             ],
             const SizedBox(height: 12),
-            DropdownButtonFormField<Frequency>(
-              initialValue: _frequency,
+            DropdownButtonFormField<Frequency?>(
+              initialValue: _once ? null : _frequency,
               decoration: const InputDecoration(labelText: 'التكرار'),
-              items: [for (final f in Frequency.values) DropdownMenuItem(value: f, child: Text(frequencyLabels[f]!))],
-              onChanged: (v) => setState(() => _frequency = v!),
+              items: [
+                for (final f in Frequency.values) DropdownMenuItem(value: f, child: Text(frequencyLabels[f]!)),
+                const DropdownMenuItem(value: null, child: Text('مرة واحدة (مجدولة لاحقاً)')),
+              ],
+              onChanged: (v) => setState(() {
+                _once = v == null;
+                if (v != null) _frequency = v;
+                if (_once) _confirm = true;
+              }),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.event),
               title: Text(formatShortDate(_start)),
-              subtitle: Text(widget.existing == null ? 'تاريخ أول مرة' : 'الموعد القادم'),
+              subtitle: Text(
+                _once
+                    ? 'موعدها'
+                    : widget.existing == null
+                    ? 'تاريخ أول مرة'
+                    : 'الموعد القادم',
+              ),
               onTap: () async {
                 final d = await showDatePicker(
                   context: context,
@@ -403,29 +432,36 @@ class _RecurringFormState extends State<RecurringForm> {
                 if (d != null) setState(() => _start = d);
               },
             ),
-            TextField(
-              controller: _times,
-              onTap: () => cursorToEnd(_times),
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: widget.existing == null ? 'عدد المرات (اختياري)' : 'المرات المتبقية مع القادمة (اختياري)',
-                helperText: _timesHint(),
-                suffixText: 'مرة',
+            if (!_once)
+              TextField(
+                controller: _times,
+                onTap: () => cursorToEnd(_times),
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: widget.existing == null ? 'عدد المرات (اختياري)' : 'المرات المتبقية مع القادمة (اختياري)',
+                  helperText: _timesHint(),
+                  suffixText: 'مرة',
+                ),
               ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('تذكيري وأؤكد السداد بنفسي'),
-              subtitle: Text(
-                _confirm
-                    ? 'يصلك تذكير في الموعد، وتضغط «تم السداد» أو تؤجّلها لتاريخ آخر'
-                    : 'تُسجَّل تلقائياً في موعدها دون سؤال (مناسب للراتب والاستقطاع الآلي)',
+            if (_once)
+              Text(
+                'يصلك تذكير في موعدها مثل الفواتير، وتضغط «تم السداد» حين تشتريها أو تؤجّلها.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('تذكيري وأؤكد السداد بنفسي'),
+                subtitle: Text(
+                  _confirm
+                      ? 'يصلك تذكير في الموعد، وتضغط «تم السداد» أو تؤجّلها لتاريخ آخر'
+                      : 'تُسجَّل تلقائياً في موعدها دون سؤال (مناسب للراتب والاستقطاع الآلي)',
+                ),
+                value: _confirm,
+                onChanged: (v) => setState(() => _confirm = v),
               ),
-              value: _confirm,
-              onChanged: (v) => setState(() => _confirm = v),
-            ),
-            if (_confirm && _kind == TxnKind.expense)
+            if (!_once && _confirm && _kind == TxnKind.expense)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('مصروفات هذا التصنيف تُحسب سداداً لها'),
@@ -433,12 +469,12 @@ class _RecurringFormState extends State<RecurringForm> {
                 value: _fromCategory,
                 onChanged: (v) => setState(() => _fromCategory = v),
               ),
-            if (startsPast && _confirm)
+            if (!_once && startsPast && _confirm)
               Text(
                 'التاريخ في الماضي: يُعتبر آخر موعد فائت هو المستحق الآن، دون احتساب ما قبله.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-            if (startsPast && !_confirm)
+            if (!_once && startsPast && !_confirm)
               Text(
                 'التاريخ في الماضي: ستُسجَّل كل المرات الفائتة حتى اليوم.',
                 style: Theme.of(context).textTheme.bodySmall,
@@ -511,7 +547,7 @@ class BillTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${frequencyLabels[r.frequency]} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}'
+                  '${r.frequencyLabel} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}'
                   '${r.timesLeft == 1
                       ? ' · الأخيرة'
                       : r.timesLeft != null

@@ -35,7 +35,9 @@ void main() {
     await s.saveAccount(bank);
     final inc = s.categoriesOf(TxnKind.income).first.id;
     final exp = s.categoriesOf(TxnKind.expense).first.id;
-    final today = DateTime.now();
+    // Mid-month: income in the last 7 days of a month counts for the next one.
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, 10);
 
     await s.saveTxn(
       Txn(id: newId(), kind: TxnKind.income, amount: 500000, accountId: bank.id, categoryId: inc, date: today),

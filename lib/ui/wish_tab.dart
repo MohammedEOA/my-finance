@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 
 import '../data/purchases.dart';
 import '../state/app_state.dart';
+import '../state/forecast.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
 import 'feedback.dart';
 import 'widgets.dart';
+import 'wish_plan_screen.dart';
 
 /// One-off purchases to remember (not recorded as spent until bought).
 class WishTab extends StatelessWidget {
@@ -51,7 +53,15 @@ class WishTab extends StatelessWidget {
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [Text('${open.length} غرض · تم ${done.length}')],
+                  children: [
+                    Text('${open.length} غرض · تم ${done.length}'),
+                    TextButton.icon(
+                      onPressed: () =>
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen())),
+                      icon: const Icon(Icons.event_note, size: 18),
+                      label: const Text('جدولة الشراء'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -92,6 +102,8 @@ class _WishTile extends StatelessWidget {
     final me = st.me;
     final sub = [
       if (w.requestedBy.isNotEmpty && w.requestedBy != me && !w.bought) 'طلبه ${st.nameOf(w.requestedBy)}',
+      if (!w.bought)
+        if (st.wishMonth(w.id) case final m?) 'مجدول: ${formatMonth(m)}',
       if (w.detail.isNotEmpty) w.detail,
       if (w.bought && w.boughtDate != null) 'اشتُري ${formatShortDate(w.boughtDate!)}',
     ].join('\n');
@@ -237,6 +249,19 @@ class _WishFormState extends State<_WishForm> {
               minLines: 1,
               decoration: const InputDecoration(labelText: 'تفاصيل أو رابط (اختياري)'),
             ),
+            if (widget.w != null && !widget.w!.bought)
+              Consumer<AppState>(
+                builder: (context, st, _) {
+                  final m = st.wishMonth(widget.w!.id);
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.event_note),
+                    title: Text(m == null ? 'غير مجدول' : 'مجدول: ${formatMonth(m)}'),
+                    subtitle: const Text('شهر الشراء المخطط (يدخل الميزانية)'),
+                    onTap: () => pickWishMonth(context, widget.w!),
+                  );
+                },
+              ),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             const SizedBox(height: 16),
             FilledButton(onPressed: _save, child: const Text('حفظ')),

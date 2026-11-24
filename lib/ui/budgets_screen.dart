@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
@@ -7,6 +8,7 @@ import '../state/forecast.dart';
 import '../util/format.dart';
 import 'feedback.dart';
 import 'plan_edit_screen.dart';
+import 'wish_plan_screen.dart';
 import 'widgets.dart';
 
 /// «الميزانية»: the expected budget of this month and the months after
@@ -21,12 +23,45 @@ class BudgetsScreen extends StatefulWidget {
 
 class _BudgetsScreenState extends State<BudgetsScreen> {
   int _at = 0;
+  final _chipKeys = <int, GlobalKey>{};
+
+  void _go(int k, int count) {
+    if (k < 0 || k >= count) return;
+    setState(() => _at = k);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _chipKeys[k]?.currentContext;
+      if (c != null) Scrollable.ensureVisible(c, alignment: 0.5, duration: const Duration(milliseconds: 250));
+    });
+  }
+
+  /// As in the debt plan: from this month to a year after the last planned or
+  /// scheduled debt payment, two years at least.
+  static int _monthCount(AppState s) {
+    final now = DateTime.now();
+    var last = DateTime(now.year + 2, now.month - 1);
+    for (final dir in DebtDirection.values) {
+      for (final d in s.openDebts(dir)) {
+        for (final k in s.planOf(d).keys) {
+          final p = k.split('-');
+          final m = DateTime(int.parse(p[0]), int.parse(p[1]) + 12);
+          if (m.isAfter(last)) last = m;
+        }
+        if (d.mode == DebtMode.scheduled) {
+          for (final i in s.scheduleOf(d)) {
+            if (i.dueDate.isAfter(last)) last = DateTime(i.dueDate.year, i.dueDate.month);
+          }
+        }
+      }
+    }
+    return (last.year - now.year) * 12 + last.month - now.month + 1;
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final months = s.plans();
+    final months = s.plans(count: _monthCount(s));
+    if (_at >= months.length) _at = 0;
     final p = months[_at];
     final current = _at == 0;
     final hints = s.budgetHints(months);
@@ -65,156 +100,217 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         icon: const Icon(Icons.add),
         label: const Text('حد لتصنيف'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+      // The months stay on top while the page scrolls, as in the debt plan.
+      body: Column(
         children: [
           SizedBox(
-            height: 44,
+            height: 76,
             child: ListView(
+              key: const PageStorageKey('budget-months'),
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
                 for (var i = 0; i < months.length; i++)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ChoiceChip(
-                      label: Text(i == 0 ? 'هذا الشهر' : formatMonth(months[i].month)),
+                      key: _chipKeys.putIfAbsent(i, GlobalKey.new),
                       selected: _at == i,
-                      onSelected: (_) => setState(() => _at = i),
+                      onSelected: (_) => _go(i, months.length),
+                      label: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            i == 0
+                                ? 'هذا الشهر'
+                                : DateFormat(
+                                    months[i].month.year == DateTime.now().year ? 'MMMM' : 'MMMM y',
+                                    'ar',
+                                  ).format(months[i].month),
+                          ),
+                          Text(
+                            formatMoney(months[i].endBalance, withCurrency: false),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: months[i].endBalance < 0 ? expenseColor : null,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          Card(
-            color: theme.colorScheme.secondaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          Expanded(
+            // Swipe sideways to move between months (right = next, as in Arabic).
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (e) {
+                final v = e.primaryVelocity ?? 0;
+                if (v.abs() < 300) return;
+                _go(_at + (v > 0 ? 1 : -1), months.length);
+              },
+              child: ListView(
+                key: const PageStorageKey('budget-page'),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
                 children: [
-                  Text('الموازنة المتوقعة لشهر ${formatMonth(p.month)}', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  row('الدخل المتوقع لكامل الشهر', inc, color: incomeColor),
-                  if (debtIn > 0) row('ديون تُسدَّد لك', debtIn, color: incomeColor),
-                  row('المصروفات المتوقعة لكامل الشهر', exp, color: expenseColor),
-                  if (debtOut > 0) row('أقساط وديون عليك', debtOut, color: expenseColor),
-                  const Divider(),
-                  row(
-                    p.net >= 0 ? 'يتبقى لك من هذا الشهر' : 'العجز في هذا الشهر',
-                    p.net.abs(),
-                    bold: true,
-                    color: p.net >= 0 ? incomeColor : expenseColor,
-                  ),
-                  const SizedBox(height: 10),
-                  // The end of the month, step by step (this month: only what is still to come,
-                  // since what already happened is in the balance now).
-                  Text('الرصيد نهاية الشهر', style: theme.textTheme.titleSmall),
-                  row(current ? 'رصيدك الآن (كل الحسابات)' : 'الرصيد أول الشهر', p.startBalance),
-                  row(current ? '+ الدخل القادم المتوقع' : '+ الدخل', p.incomeLeft, color: incomeColor),
-                  row(current ? '− المصروفات القادمة المتوقعة' : '− المصروفات', p.expensesLeft, color: expenseColor),
-                  if (p.debtsOutLeft > 0)
-                    row(current ? '− الأقساط القادمة المتوقعة' : '− الأقساط', p.debtsOutLeft, color: expenseColor),
-                  const Divider(),
-                  row(
-                    '= الرصيد المتوقع في نهاية الشهر',
-                    p.endBalance,
-                    bold: true,
-                    color: p.endBalance < 0 ? expenseColor : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('الرصيد المتوقع نهاية كل شهر', style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 6),
-                  for (final m in months)
-                    row(
-                      formatMonth(m.month),
-                      m.endBalance,
-                      bold: m == p,
-                      color: m.endBalance < 0 ? expenseColor : null,
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (hints.isNotEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('مؤشرات لتحسين ميزانيتك', style: theme.textTheme.titleSmall),
-                    for (final h in hints)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          switch (h.level) {
-                            'warn' => Icons.warning_amber_rounded,
-                            'good' => Icons.check_circle_outline,
-                            _ => Icons.lightbulb_outline,
-                          },
-                          color: switch (h.level) {
-                            'warn' => expenseColor,
-                            'good' => incomeColor,
-                            _ => Colors.orange,
-                          },
-                        ),
-                        title: Text(h.text),
-                        subtitle: h.setLimit == null
-                            ? null
-                            : Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: TextButton(
-                                  onPressed: () async {
-                                    final (cat, amount) = h.setLimit!;
-                                    final old = s.budgetFor(cat);
-                                    await s.saveBudget(Budget(id: old?.id ?? newId(), categoryId: cat, amount: amount));
-                                    showMessage('حُدّد حد ${s.category(cat)?.name ?? ''}: ${formatMoney(amount)}');
-                                  },
-                                  child: Text('اعتمد الحد ${formatMoney(h.setLimit!.$2)}'),
-                                ),
-                              ),
+                  Card(
+                    color: theme.colorScheme.secondaryContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('الموازنة المتوقعة لشهر ${formatMonth(p.month)}', style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          row('الدخل المتوقع لكامل الشهر', inc, color: incomeColor),
+                          if (debtIn > 0) row('ديون تُسدَّد لك', debtIn, color: incomeColor),
+                          row('المصروفات المتوقعة لكامل الشهر', exp, color: expenseColor),
+                          if (debtOut > 0) row('أقساط وديون عليك', debtOut, color: expenseColor),
+                          const Divider(),
+                          row(
+                            p.net >= 0 ? 'يتبقى لك من هذا الشهر' : 'العجز في هذا الشهر',
+                            p.net.abs(),
+                            bold: true,
+                            color: p.net >= 0 ? incomeColor : expenseColor,
+                          ),
+                          const SizedBox(height: 10),
+                          // The end of the month, step by step (this month: only what is still to come,
+                          // since what already happened is in the balance now).
+                          Text('الرصيد نهاية الشهر', style: theme.textTheme.titleSmall),
+                          row(current ? 'رصيدك الآن (كل الحسابات)' : 'الرصيد أول الشهر', p.startBalance),
+                          row(current ? '+ الدخل القادم المتوقع' : '+ الدخل', p.incomeLeft, color: incomeColor),
+                          row(
+                            current ? '− المصروفات القادمة المتوقعة' : '− المصروفات',
+                            p.expensesLeft,
+                            color: expenseColor,
+                          ),
+                          if (p.debtsOutLeft > 0)
+                            row(
+                              current ? '− الأقساط القادمة المتوقعة' : '− الأقساط',
+                              p.debtsOutLeft,
+                              color: expenseColor,
+                            ),
+                          const Divider(),
+                          row(
+                            '= الرصيد المتوقع في نهاية الشهر',
+                            p.endBalance,
+                            bold: true,
+                            color: p.endBalance < 0 ? expenseColor : null,
+                          ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('الرصيد المتوقع نهاية كل شهر', style: theme.textTheme.titleSmall),
+                          const SizedBox(height: 6),
+                          for (final m in months.skip(_at).take(6))
+                            row(
+                              formatMonth(m.month),
+                              m.endBalance,
+                              bold: m == p,
+                              color: m.endBalance < 0 ? expenseColor : null,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (hints.isNotEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('مؤشرات لتحسين ميزانيتك', style: theme.textTheme.titleSmall),
+                            for (final h in hints)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(
+                                  switch (h.level) {
+                                    'warn' => Icons.warning_amber_rounded,
+                                    'good' => Icons.check_circle_outline,
+                                    _ => Icons.lightbulb_outline,
+                                  },
+                                  color: switch (h.level) {
+                                    'warn' => expenseColor,
+                                    'good' => incomeColor,
+                                    _ => Colors.orange,
+                                  },
+                                ),
+                                title: Text(h.text),
+                                subtitle: h.setLimit == null
+                                    ? null
+                                    : Align(
+                                        alignment: AlignmentDirectional.centerStart,
+                                        child: TextButton(
+                                          onPressed: () async {
+                                            final (cat, amount) = h.setLimit!;
+                                            final old = s.budgetFor(cat);
+                                            await s.saveBudget(
+                                              Budget(id: old?.id ?? newId(), categoryId: cat, amount: amount),
+                                            );
+                                            showMessage(
+                                              'حُدّد حد ${s.category(cat)?.name ?? ''}: ${formatMoney(amount)}',
+                                            );
+                                          },
+                                          child: Text('اعتمد الحد ${formatMoney(h.setLimit!.$2)}'),
+                                        ),
+                                      ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  _Lines(
+                    title: 'الدخل',
+                    lines: p.income,
+                    current: current,
+                    color: incomeColor,
+                    month: p.month,
+                    kind: TxnKind.income,
+                  ),
+                  _Lines(
+                    title: 'المصروفات حسب التصنيف',
+                    lines: p.expenses,
+                    current: current,
+                    color: expenseColor,
+                    limits: true,
+                    month: p.month,
+                    kind: TxnKind.expense,
+                  ),
+                  if (p.debtsOut.isNotEmpty)
+                    _Lines(
+                      title: 'أقساط وديون عليك',
+                      lines: p.debtsOut,
+                      current: current,
+                      color: expenseColor,
+                      month: p.month,
+                    ),
+                  if (p.debtsIn.isNotEmpty)
+                    _Lines(
+                      title: 'ديون تُسدَّد لك',
+                      lines: p.debtsIn,
+                      current: current,
+                      color: incomeColor,
+                      month: p.month,
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'كيف يُحسب المتوقع: الفواتير والعمليات المتكررة بمواعيدها، وأقساط الديون حسب خطط السداد، '
+                    'وكل تصنيف بحدّه إن حدّدت له حداً، وإلا بمتوسط آخر 3 أشهر. '
+                    'اضغط أي بند لتكتب مبلغه المتوقع بنفسك (لهذا الشهر فقط أو معه كل الأشهر القادمة).',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ),
             ),
-          _Lines(
-            title: 'الدخل',
-            lines: p.income,
-            current: current,
-            color: incomeColor,
-            month: p.month,
-            kind: TxnKind.income,
-          ),
-          _Lines(
-            title: 'المصروفات حسب التصنيف',
-            lines: p.expenses,
-            current: current,
-            color: expenseColor,
-            limits: true,
-            month: p.month,
-            kind: TxnKind.expense,
-          ),
-          if (p.debtsOut.isNotEmpty)
-            _Lines(title: 'أقساط وديون عليك', lines: p.debtsOut, current: current, color: expenseColor, month: p.month),
-          if (p.debtsIn.isNotEmpty)
-            _Lines(title: 'ديون تُسدَّد لك', lines: p.debtsIn, current: current, color: incomeColor, month: p.month),
-          const SizedBox(height: 8),
-          Text(
-            'كيف يُحسب المتوقع: الفواتير والعمليات المتكررة بمواعيدها، وأقساط الديون حسب خطط السداد، '
-            'وكل تصنيف بحدّه إن حدّدت له حداً، وإلا بمتوسط آخر 3 أشهر. '
-            'اضغط أي بند لتكتب مبلغه المتوقع بنفسك (لهذا الشهر فقط أو معه كل الأشهر القادمة).',
-            style: theme.textTheme.bodySmall,
           ),
         ],
       ),
@@ -260,7 +356,11 @@ class _Lines extends StatelessWidget {
           if (lines.isEmpty) const Text('لا شيء متوقع.'),
           for (final l in lines)
             InkWell(
-              onTap: l.key.isEmpty ? null : () => _editLine(context, l, month, limit: limits && l.key.startsWith('c:')),
+              onTap: l.key.isEmpty
+                  ? null
+                  : l.key == 'w'
+                  ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen()))
+                  : () => _editLine(context, l, month, limit: limits && l.key.startsWith('c:')),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(
@@ -278,6 +378,7 @@ class _Lines extends StatelessWidget {
                           'حد' => 'حدّك',
                           'متوسط' => 'متوسط آخر 3 أشهر',
                           'متكرر' => 'عملية متكررة',
+                          'مقتنيات' => 'حسب جدولة المقتنيات',
                           'يدوي' => 'كتبته بنفسك (التلقائي ${formatMoney(l.auto)})',
                           _ => 'حسب خطة السداد',
                         },
