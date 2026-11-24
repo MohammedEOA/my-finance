@@ -21,7 +21,6 @@ import 'requests_ui.dart';
 import 'purchases_screen.dart';
 import 'goals_screen.dart';
 import 'recurring_screen.dart';
-import 'runway_card.dart';
 import 'debt_detail_screen.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
@@ -90,7 +89,6 @@ class HomeScreen extends StatelessWidget {
         ),
       ],
       HomeCard.outlook => const [MonthOutlookCard()],
-      HomeCard.runway => [if (s.txns.isNotEmpty || s.recurring.isNotEmpty) const RunwayCard()],
       HomeCard.forecast => [if (s.txns.isNotEmpty) const _ForecastCard()],
       HomeCard.quick => [
         if (quick.isNotEmpty) ...[

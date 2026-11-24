@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -7,7 +6,6 @@ import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
-import '../util/unit_size.dart';
 import 'list_background.dart';
 import 'purchases_common.dart';
 import 'shop_scan.dart';
@@ -104,14 +102,10 @@ class _ShopTabState extends State<ShopTab> {
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
                     }
                     if (v == 2) pickListBackground(context);
-                    if (v == 3) {
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopChangesScreen()));
-                    }
                   },
                   itemBuilder: (_) => [
                     if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
                     const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
-                    const PopupMenuItem(value: 3, child: Text('سجل التغييرات (الحذف والتعديل)')),
                     const PopupMenuItem(value: 2, child: Text('خلفية القائمة')),
                   ],
                 ),
@@ -636,7 +630,7 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text('حذف «${item.name}»؟'),
-        content: const Text('تُحذف معه ماركاته وأسعاره، ويمكن استرجاعه من «سجل التغييرات».'),
+        content: const Text('تُحذف معه ماركاته وأسعاره.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
@@ -744,8 +738,6 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
               'الضغط على الماركة يبدّل ماركة الشراء. ولشراء ماركتين معاً اضغط «أضفها لقائمة التسوق» على كل واحدة، فتظهر كل ماركة سطراً مستقلاً.',
               style: theme.textTheme.bodySmall,
             ),
-          if (!_manage)
-            if (compareUnits(brands) case final c?) _UnitCompareCard(c),
           if (brands.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
@@ -764,85 +756,6 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
               onAddToList: _manage || brands.length < 2 ? null : () => s.toggleBrandOnList(item, b.id),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// The product's brands by the price of one kilogram, liter or piece.
-class _UnitCompareCard extends StatelessWidget {
-  final UnitCompare c;
-  const _UnitCompareCard(this.c);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    String name(ShopBrand b) => [b.brand, b.size].where((x) => x.isNotEmpty).join(' ');
-    final best = c.ranked.length >= 2 ? c.ranked.first : null;
-    return Card(
-      color: theme.colorScheme.secondaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.balance, size: 20),
-                const SizedBox(width: 6),
-                Expanded(child: Text('المقارنة بسعر الوحدة', style: theme.textTheme.titleSmall)),
-              ],
-            ),
-            if (best != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                'الأرخص ${unitLabel(c.unit)}: ${name(best.$1)}'
-                '${c.saving > 0 ? '، أوفر ${c.saving}% من ${name(c.ranked.last.$1)}' : ''}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              for (final (b, u) in c.ranked)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          [
-                            name(b),
-                            if (b.store.isNotEmpty) b.store,
-                            if (b.priceDate != null) DateFormat('d/M', 'ar').format(b.priceDate!),
-                          ].join(' · '),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                      Text(
-                        formatMoney(u),
-                        style: TextStyle(color: b == best.$1 ? incomeColor : null, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-            if (c.noSize.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'اكتب حجم العبوة لـ${c.noSize.map((b) => '«${b.brand.isEmpty ? 'بلا اسم' : b.brand}»').join('، ')} '
-                  '(مثل 500 غ أو 1 لتر أو 12 حبة) لتدخل المقارنة.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: expenseColor),
-                ),
-              ),
-            if (c.otherUnit.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'حجم ${c.otherUnit.map((b) => '«${name(b)}»').join('، ')} بوحدة مختلفة عن ${c.unit}، '
-                  'صحّحه لتقارنه بالباقي.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: expenseColor),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -919,12 +832,6 @@ class _BrandCard extends StatelessWidget {
                   if (b.store.isNotEmpty) Expanded(child: Text(b.store, style: theme.textTheme.bodySmall)),
                 ],
               ),
-              if (unitPriceOf(b.price, b.size) case final u?)
-                Text(
-                  '${formatMoney(u)} ${unitLabel(parsePackSize(b.size)!.unit)}'
-                  '${b.priceDate != null && !(up || down) ? ' · سعر ${formatShortDate(b.priceDate!)}' : ''}',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
-                ),
               if (up || down)
                 Text(
                   '${up ? 'ارتفع' : 'انخفض'} من ${formatMoney(b.prevPrice!)}'

@@ -15,8 +15,6 @@ import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/state/forecast.dart';
-import 'package:my_finance/state/runway.dart';
-import 'package:my_finance/state/wish_try.dart';
 import 'package:my_finance/state/statement.dart';
 import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
@@ -36,7 +34,6 @@ import 'package:my_finance/ui/requests_ui.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/ui/reports_screen.dart';
-import 'package:my_finance/ui/shop_scan.dart';
 import 'package:my_finance/ui/shop_tab.dart';
 import 'package:my_finance/ui/tools_screens.dart';
 import 'package:my_finance/ui/txns_screen.dart';
@@ -324,77 +321,54 @@ void main() {
     expect(find.text(formatMoney(150000)), findsOneWidget);
   });
 
-  testWidgets('«هل يكفيني الرصيد حتى الراتب؟» on top of the budget, payments with their days', (tester) async {
+  testWidgets('wishlist: installments and spreading everything over a year, totals per month', (tester) async {
     final s = (await tester.runAsync(seeded))!;
-    final n = DateTime.now();
-    DateTime inDays(int k) => DateTime(n.year, n.month, n.day + k);
-    final acc = s.accounts.first.id;
+    final now = DateTime.now();
+    DateTime month(int k) => DateTime(now.year, now.month + k);
     await tester.runAsync(() async {
-      Recurring rec(String id, TxnKind kind, int amount, DateTime at, String note) => Recurring(
-        id: id,
-        kind: kind,
-        amount: amount,
-        accountId: acc,
-        frequency: Frequency.monthly,
-        startDate: at,
-        nextDate: at,
-        confirm: kind == TxnKind.expense,
-        note: note,
-      );
-      await s.saveRecurring(rec('sal', TxnKind.income, 1200000, inDays(9), 'الراتب'));
-      await s.saveRecurring(rec('rent', TxnKind.expense, 300000, inDays(2), 'الإيجار'));
-      await s.saveRecurring(rec('stc', TxnKind.expense, 23000, inDays(6), 'جوال'));
+      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 400000));
+      await s.saveWish(const WishItem(id: 'sofa', category: 'البيت', name: 'كنب', price: 600000));
+      await s.saveWish(const WishItem(id: 'lamp', category: 'البيت', name: 'إضاءة', price: 30000));
+      await s.saveWish(const WishItem(id: 'pc', category: 'عمل', name: 'لابتوب', price: 500000));
+      // The laptop: 4 installments from next month.
+      await s.setWishMonth('pc', month(1), installments: 4);
     });
-    await show(tester, s, const BudgetsScreen());
-    expect(find.text('هل يكفيني الرصيد حتى الراتب؟'), findsOneWidget);
-    expect(find.textContaining('الراتب بعد 9 أيام'), findsOneWidget);
-    await tester.tap(find.text('التفاصيل والمدفوعات بتواريخها'));
-    await tester.pumpAndSettle();
-    expect(find.text('الإيجار'), findsOneWidget);
-    expect(find.text('جوال'), findsOneWidget);
-    final r = s.runway();
-    expect(find.text(formatMoney(r.knownOut)), findsWidgets);
-    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/runway.png'));
-  });
-
-  testWidgets('wishlist: try buying this month or next month, nothing saved until chosen', (tester) async {
-    final s = (await tester.runAsync(seeded))!;
-    final n = DateTime.now();
-    final acc = s.accounts.first.id;
-    final next = DateTime(n.year, n.month + 1);
+    expect(s.wishInstallments('pc'), 4);
+    expect(
+      [for (var k = 0; k < 6; k++) s.wishDueIn(s.wishlist.firstWhere((w) => w.id == 'pc'), month(k))?.$3],
+      [null, 125000, 125000, 125000, 125000, null],
+    );
+    // The sofa in 3 installments, then everything unscheduled spread over a year from next month.
     await tester.runAsync(() async {
-      final pay = DateTime(n.year, n.month, n.day + 9);
-      await s.saveRecurring(
-        Recurring(
-          id: 'sal',
-          kind: TxnKind.income,
-          amount: 1200000,
-          accountId: acc,
-          frequency: Frequency.monthly,
-          startDate: pay,
-          nextDate: pay,
-          note: 'الراتب',
-        ),
-      );
-      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 800000));
-      await s.setWishMonth('tv', DateTime(n.year, n.month));
+      await s.setWishMonth('sofa', month(1), installments: 3);
+      await s.setWishMonth('sofa', null);
+      expect(s.wishInstallments('sofa'), 1);
+      await s.setPref('wish_at_sofa', null);
+      await s.spreadWishes(s.wishlist.where((w) => s.wishMonth(w.id) == null).toList(), from: month(1), months: 12);
     });
-    final (now, later, base) = s.wishTry(s.wishlist.first);
-    expect(now.endThis, later.endThis - 800000);
-    expect(now.endNext, later.endNext);
-    expect(now.lowest, base.lowestAll - 800000);
-    // Put off: bought after the salary, the balance before it stays.
-    expect(later.lowest, base.lowestAll);
+    final totals = [
+      for (var k = 0; k < 14; k++) s.planFor(month(k)).expenses.where((l) => l.key == 'w').firstOrNull?.expected ?? 0,
+    ];
+    expect(totals.fold(0, (a, b) => a + b), 1530000);
+    expect(totals.first, 0);
+    // Even: no month carries two big things on top of the laptop.
+    expect(totals.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(600000));
     await show(tester, s, const WishPlanScreen());
-    await tester.tap(find.byTooltip('جرّب: هذا الشهر أم القادم؟'));
+    await tester.tap(find.text(formatMonth(month(1))));
     await tester.pumpAndSettle();
-    expect(find.text('جرّب قبل أن تقرر: شاشة'), findsOneWidget);
-    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_try.png'));
-    expect(s.wishMonth('tv'), DateTime(n.year, n.month));
-    await tester.tap(find.textContaining('احفظ: '));
+    expect(find.text('قسط 1 من 4'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_plan.png'));
+    // An item's installments are chosen in its sheet.
+    await tester.tap(find.text('قسط 1 من 4'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 أقساط'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('شهرياً لمدة 3 أشهر'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_installments.png'));
+    await tester.tap(find.text('حفظ'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
-    expect(s.wishMonth('tv'), next);
+    expect((s.wishInstallments('pc'), s.wishMonth('pc')), (3, month(1)));
   });
 
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
@@ -541,80 +515,6 @@ void main() {
       name: 'shop_brand',
     );
     expect(find.text('حليب - المراعي 2 لتر', findRichText: true), findsOneWidget);
-  });
-
-  testWidgets('a product\'s brands compared by the price of one kilogram', (tester) async {
-    final s = (await tester.runAsync(seeded))!;
-    final day = DateTime(2026, 11, 20);
-    await tester.runAsync(() async {
-      await s.saveShopItem(const ShopItem(id: 'r', name: 'أرز'));
-      await s.saveBrand(
-        ShopBrand(id: 'r1', itemId: 'r', brand: 'الشعلان', size: '5 كيلو', price: 4500, store: 'بنده', priceDate: day),
-      );
-      await s.saveBrand(
-        ShopBrand(
-          id: 'r2',
-          itemId: 'r',
-          brand: 'أبو كاس',
-          size: '10 كغ',
-          price: 9900,
-          store: 'الدانوب',
-          priceDate: day,
-        ),
-      );
-      await s.saveBrand(const ShopBrand(id: 'r3', itemId: 'r', brand: 'الوليمة', price: 3000, store: 'لولو'));
-    });
-    await show(tester, s, const ShopItemScreen(itemId: 'r'), name: 'unit_price');
-    expect(find.text('المقارنة بسعر الوحدة'), findsOneWidget);
-    expect(find.textContaining('الأرخص للكيلو: الشعلان 5 كيلو'), findsOneWidget);
-    expect(find.textContaining('«الوليمة»'), findsOneWidget);
-    expect(find.textContaining(RegExp('^${RegExp.escape(formatMoney(900))} للكيلو')), findsOneWidget);
-  });
-
-  testWidgets('shopping: who deleted or changed a product or a brand, and bringing it back', (tester) async {
-    final s = (await tester.runAsync(seeded))!;
-    var who = 'sara';
-    s.whoAmI = () => who;
-    await tester.runAsync(() async {
-      await s.saveShopItem(const ShopItem(id: 'm', name: 'حليب', qty: 'لتر'));
-      await s.saveBrand(const ShopBrand(id: 'mb', itemId: 'm', brand: 'المراعي', size: '2 لتر', price: 1100));
-      await s.saveBrand(const ShopBrand(id: 'nb', itemId: 'm', brand: 'نادك', size: '2 لتر', price: 1000));
-      await s.saveShopItem(const ShopItem(id: 'b', name: 'خبز'));
-      await s.saveBrand(const ShopBrand(id: 'bb', itemId: 'b', brand: 'لوزين', price: 500));
-      // Nothing logged for adding, or for putting on the list.
-      await s.setNeeded(s.shopItem('m')!, true);
-      expect(s.shopChanges, isEmpty);
-      await s.saveBrand(const ShopBrand(id: 'mb', itemId: 'm', brand: 'المراعي', size: '2 لتر', price: 1250));
-      await s.saveShopItem(s.shopItem('m')!.copyWith(name: 'حليب طازج'));
-      await s.deleteBrand('nb');
-      who = 'mohamed';
-      await s.deleteShopItem('b');
-    });
-    expect(s.shopChanges.map((c) => (c.kind, c.by)), [
-      ('del-item', 'mohamed'),
-      ('del-brand', 'sara'),
-      ('edit-item', 'sara'),
-      ('edit-brand', 'sara'),
-    ]);
-    expect(s.shopChanges[3].what, 'السعر: ${formatMoney(1100)} ← ${formatMoney(1250)}');
-    // The purchase history does not show them.
-    expect(s.shopHistory, isEmpty);
-    await show(tester, s, const ShopChangesScreen(), name: 'shop_changes');
-    expect(find.text('استرجاع'), findsNWidgets(4));
-    await tester.runAsync(() async {
-      for (final c in s.shopChanges.toList()) {
-        expect(await s.restoreShopChange(c), isTrue);
-      }
-    });
-    expect(s.shopItems.map((i) => i.name), containsAll(['حليب', 'خبز']));
-    final bread = s.shopItems.firstWhere((i) => i.name == 'خبز');
-    expect(s.brandsOf(bread.id).map((b) => b.brand), ['لوزين']);
-    final milk = s.shopItem('m')!;
-    expect((milk.name, milk.needed), ('حليب', true));
-    expect(s.brandsOf('m').map((b) => (b.brand, b.price)), containsAll([('المراعي', 1100), ('نادك', 1000)]));
-    expect(s.shopChanges.every((c) => c.restored && c.restoredBy == 'mohamed'), isTrue);
-    await tester.pump();
-    expect(find.text('استرجاع'), findsNothing);
   });
 
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (
