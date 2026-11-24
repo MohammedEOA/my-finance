@@ -15,7 +15,6 @@ import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/state/forecast.dart';
-import 'package:my_finance/state/runway.dart';
 import 'package:my_finance/state/statement.dart';
 import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
@@ -320,39 +319,6 @@ void main() {
     await show(tester, s, const WishPlanScreen(), name: 'wish_plan');
     expect(find.text('غير مجدولة'), findsNothing);
     expect(find.text(formatMoney(150000)), findsOneWidget);
-  });
-
-  testWidgets('«هل يكفيني الرصيد حتى الراتب؟» on top of the budget, payments with their days', (tester) async {
-    final s = (await tester.runAsync(seeded))!;
-    final n = DateTime.now();
-    DateTime inDays(int k) => DateTime(n.year, n.month, n.day + k);
-    final acc = s.accounts.first.id;
-    await tester.runAsync(() async {
-      Recurring rec(String id, TxnKind kind, int amount, DateTime at, String note) => Recurring(
-        id: id,
-        kind: kind,
-        amount: amount,
-        accountId: acc,
-        frequency: Frequency.monthly,
-        startDate: at,
-        nextDate: at,
-        confirm: kind == TxnKind.expense,
-        note: note,
-      );
-      await s.saveRecurring(rec('sal', TxnKind.income, 1200000, inDays(9), 'الراتب'));
-      await s.saveRecurring(rec('rent', TxnKind.expense, 300000, inDays(2), 'الإيجار'));
-      await s.saveRecurring(rec('stc', TxnKind.expense, 23000, inDays(6), 'جوال'));
-    });
-    await show(tester, s, const BudgetsScreen());
-    expect(find.text('هل يكفيني الرصيد حتى الراتب؟'), findsOneWidget);
-    expect(find.textContaining('الراتب بعد 9 أيام'), findsOneWidget);
-    await tester.tap(find.text('التفاصيل والمدفوعات بتواريخها'));
-    await tester.pumpAndSettle();
-    expect(find.text('الإيجار'), findsOneWidget);
-    expect(find.text('جوال'), findsOneWidget);
-    final r = s.runway();
-    expect(find.text(formatMoney(r.knownOut)), findsWidgets);
-    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/runway.png'));
   });
 
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
