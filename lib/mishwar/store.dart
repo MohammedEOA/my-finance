@@ -1428,6 +1428,7 @@ class MishwarStore extends ChangeNotifier {
     required DateTime Function(DateTime) weekOf,
     required String fin,
     required String accountId,
+    int costs = 0,
   }) async {
     t.done = true;
     t.doneAt = DateTime.now();
@@ -1435,7 +1436,7 @@ class MishwarStore extends ChangeNotifier {
     t.fin = fin;
     t.accountId = accountId;
     t.groupMsg = groupMessage(t);
-    t.weekMsg = weekMessage(t, previous: weekBefore(t, weekOf));
+    t.weekMsg = weekMessage(t, previous: weekBefore(t, weekOf) - costs);
     lastDoneId = t.id;
     if (currentId == t.id) currentId = null;
     await save(now: true);

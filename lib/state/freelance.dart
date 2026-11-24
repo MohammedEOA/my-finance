@@ -395,6 +395,7 @@ extension Freelance on AppState {
     DateTime date, {
     DateTime? week,
     DateTime? arrearsBefore,
+    String? cost,
   }) async {
     final who = freelanceWeekly;
     if (who.isEmpty || amount <= 0) return;
@@ -405,17 +406,39 @@ extension Freelance on AppState {
         : 'wk${_ymd(freelanceWeekOf(week ?? date))}';
     await saveTxn(
       Txn(
-        id: 'pay-${d.id}-$tag-${newId().substring(0, 8)}',
+        id: 'pay-${d.id}-$tag-${cost != null ? 'cost' : ''}${newId().substring(0, 8)}',
         kind: d.paymentKind,
         amount: amount,
         accountId: accountId,
         date: DateTime(date.year, date.month, date.day),
-        note: arrearsBefore != null
+        note: cost != null
+            ? 'منصرف العمل الحر · $cost'
+            : arrearsBefore != null
             ? 'سداد العمل الحر · متأخرات قبل ${formatShortDate(freelanceWeekOf(arrearsBefore))}'
             : 'سداد العمل الحر · أسبوع ${formatShortDate(freelanceWeekOf(week ?? date))}',
         debtId: d.id,
       ),
     );
+  }
+
+  /// A freelance expense of the week not tied to a session (a thing bought for
+  /// the work): paid from [accountId], it comes off what the weekly party is owed for the week.
+  Future<void> addFreelanceCost(String name, int amount, String accountId, DateTime date) =>
+      payFreelanceWeek(amount, accountId, date, week: date, cost: name);
+
+  static bool isFreelanceCost(Txn t) => t.id.contains(RegExp(r'-(wk|ar)\d{8}-cost'));
+
+  /// The week's freelance expenses (of the week of [week]) recorded before [before] (all of them when null).
+  int freelanceWeekCosts(DateTime week, {DateTime? before}) {
+    final w = freelanceWeekOf(week);
+    return txns
+        .where(
+          (t) =>
+              isFreelanceCost(t) &&
+              freelanceWeekOf(t.date) == w &&
+              (before == null || (t.createdAt ?? t.date).isBefore(before)),
+        )
+        .fold(0, (a, t) => a + t.amount);
   }
 
   /// The latest debt of the weekly party that holds freelance money.
