@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
 import '../data/purchases.dart';
@@ -7,284 +8,286 @@ import '../state/forecast.dart';
 import '../util/format.dart';
 import 'widgets.dart';
 
-const _installmentChoices = [1, 2, 3, 4, 6, 10, 12, 24];
-
-/// «مجدول: ديسمبر 2026 · 4 أقساط».
+/// «مجدول: ديسمبر 2026 – مارس 2027».
 String wishScheduleText(AppState s, WishItem w) {
-  final m = s.wishMonth(w.id);
-  if (m == null) return 'غير مجدول';
-  final n = s.wishInstallments(w.id);
-  return 'مجدول: ${formatMonth(m)}${n > 1 ? ' · $n أقساط' : ''}';
+  final first = s.wishMonth(w.id), last = s.wishLastMonth(w);
+  if (first == null || last == null) return 'غير مجدول';
+  return first == last ? 'مجدول: ${formatMonth(first)}' : 'مجدول: ${formatMonth(first)} – ${formatMonth(last)}';
 }
 
-/// «جدولة المقتنيات»: like the debts' payment plan, each thing on the wishlist
-/// gets the month it is bought in, at once or in monthly installments, and the
-/// months show what the wishlist asks in each. Scheduled ones go into the
-/// budget as one line, «مقتنيات».
-class WishPlanScreen extends StatelessWidget {
+/// «جدولة المقتنيات», like the debts' payment plan: pick a month on top, type
+/// how much goes to each thing in it (⟳ repeats it on the next months until its
+/// price is covered), and see each month's total. It goes into the budget as
+/// one line, «مقتنيات».
+class WishPlanScreen extends StatefulWidget {
   const WishPlanScreen({super.key});
+
+  @override
+  State<WishPlanScreen> createState() => _WishPlanScreenState();
+}
+
+class _WishPlanScreenState extends State<WishPlanScreen> {
+  int _month = 0;
+  final _chipKeys = <int, GlobalKey>{};
+
+  void _go(int k, int count) {
+    if (k < 0 || k >= count) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _month = k);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _chipKeys[k]?.currentContext;
+      if (c != null) Scrollable.ensureVisible(c, alignment: 0.5, duration: const Duration(milliseconds: 250));
+    });
+  }
+
+  /// From this month to a year after the last planned month (two years at least).
+  List<DateTime> _months(AppState s, List<WishItem> open) {
+    final now = DateTime.now();
+    var last = DateTime(now.year + 2, now.month - 1);
+    for (final w in open) {
+      final m = s.wishLastMonth(w);
+      if (m != null && DateTime(m.year, m.month + 12).isAfter(last)) last = DateTime(m.year, m.month + 12);
+    }
+    return [for (var m = DateTime(now.year, now.month); !m.isAfter(last); m = DateTime(m.year, m.month + 1)) m];
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final now = DateTime.now();
-    final thisMonth = DateTime(now.year, now.month);
-    final open = s.wishlist.where((w) => !w.bought).toList();
-    final later = open.where((w) => s.wishMonth(w.id) == null).toList();
-    // The months from this one to the last payment planned.
-    var last = thisMonth;
-    for (final w in open) {
-      final st = s.wishStart(w);
-      if (st == null) continue;
-      final end = DateTime(st.year, st.month + s.wishInstallments(w.id) - 1);
-      if (end.isAfter(last)) last = end;
-    }
-    final months = [
-      for (var m = thisMonth; !m.isAfter(last); m = DateTime(m.year, m.month + 1)) (m, s.wishPlannedIn(m)),
-    ].where((e) => e.$2.isNotEmpty).toList();
-    final scheduled = months.fold(0, (a, e) => a + e.$2.fold(0, (b, x) => b + x.$4));
-    final peak = months.fold(0, (a, e) {
-      final t = e.$2.fold(0, (b, x) => b + x.$4);
-      return t > a ? t : a;
-    });
-    int sum(List<WishItem> l) => l.fold(0, (a, w) => a + (w.price ?? 0));
+    final open = s.wishlist.where((w) => !w.bought && (w.price ?? 0) > 0).toList();
+    final noPrice = s.wishlist.where((w) => !w.bought && (w.price ?? 0) <= 0).toList();
+    final months = _months(s, open);
+    if (_month >= months.length) _month = 0;
+    final month = months[_month];
+    int total(DateTime m) => s.wishPlannedIn(m).fold(0, (a, x) => a + x.$2);
     return Scaffold(
       appBar: AppBar(
         title: const Text('جدولة المقتنيات'),
         actions: [
           if (open.isNotEmpty)
-            IconButton(
-              tooltip: 'توزيع تلقائي',
-              icon: const Icon(Icons.auto_awesome),
+            TextButton.icon(
               onPressed: () => spreadWishesSheet(context),
+              icon: const Icon(Icons.auto_awesome, size: 18),
+              label: const Text('توزيع تلقائي'),
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+      body: Column(
         children: [
-          Text(
-            'اختر لكل غرض شهر شرائه، دفعة واحدة أو بأقساط شهرية، أو وزّعها كلها تلقائياً على سنة أو سنتين. '
-            'ما يُدفع في كل شهر يدخل الميزانية بند «مقتنيات».',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 8),
-          if (open.isEmpty) const EmptyHint(icon: Icons.checklist, text: 'لا توجد مقتنيات لم تُشترَ بعد.'),
-          if (open.isNotEmpty)
-            Card(
-              color: theme.colorScheme.secondaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _line('المجدول', formatMoney(scheduled)),
-                    if (months.isNotEmpty) _line('على', '${_count(months.length)}، أعلاها ${formatMoney(peak)}'),
-                    _line('غير مجدول', '${later.length} غرض · ${formatMoney(sum(later))}'),
-                    if (later.isNotEmpty)
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton.icon(
-                          onPressed: () => spreadWishesSheet(context),
-                          icon: const Icon(Icons.auto_awesome, size: 18),
-                          label: const Text('وزّعها على الأشهر'),
-                        ),
+          SizedBox(
+            height: 76,
+            child: ListView(
+              key: const PageStorageKey('wish-months'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              children: [
+                for (var k = 0; k < months.length; k++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      key: _chipKeys.putIfAbsent(k, GlobalKey.new),
+                      selected: k == _month,
+                      onSelected: (_) => _go(k, months.length),
+                      label: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            DateFormat(
+                              months[k].year == DateTime.now().year ? 'MMMM' : 'MMMM y',
+                              'ar',
+                            ).format(months[k]),
+                          ),
+                          Text(formatMoney(total(months[k]), withCurrency: false), style: theme.textTheme.bodySmall),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+              ],
             ),
-          if (months.isNotEmpty)
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
+          ),
+          Expanded(
+            // Swipe sideways to move between months (right = next, as in Arabic).
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (e) {
+                final v = e.primaryVelocity ?? 0;
+                if (v.abs() < 300) return;
+                _go(_month + (v > 0 ? 1 : -1), months.length);
+              },
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 48),
                 children: [
-                  for (final (m, items) in months)
-                    ExpansionTile(
-                      shape: const Border(),
-                      title: Text(formatMonth(m), style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(
-                        items.map((x) => x.$1.name).join('، '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  Card(
+                    margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: ListTile(
+                      title: Text('مجموع ${formatMonth(month)}'),
+                      trailing: Text(
+                        formatMoney(total(month)),
+                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  if (open.isEmpty)
+                    const EmptyHint(icon: Icons.checklist, text: 'لا توجد مقتنيات بسعر لم تُشترَ بعد.')
+                  else
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      child: Text(
+                        'اكتب كم ستدفع لكل غرض في هذا الشهر (كاملاً أو قسطاً). زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل سعره. '
+                        'مجموع كل شهر يدخل الميزانية بند «مقتنيات».',
                         style: theme.textTheme.bodySmall,
                       ),
-                      trailing: Text(
-                        formatMoney(items.fold(0, (a, x) => a + x.$4)),
-                        style: const TextStyle(color: expenseColor, fontWeight: FontWeight.w600),
+                    ),
+                  for (final w in open)
+                    _WishRow(key: ValueKey('${w.id}-${month.year}-${month.month}'), w: w, month: month),
+                  if (noPrice.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: Text(
+                        'بلا سعر (اكتب سعره في المقتنيات لتجدوله): ${noPrice.map((w) => w.name).join('، ')}',
+                        style: theme.textTheme.bodySmall,
                       ),
-                      children: [
-                        for (final (w, k, n, a) in items)
-                          ListTile(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            title: Text(w.name),
-                            subtitle: Text(n > 1 ? 'قسط $k من $n' : 'دفعة واحدة'),
-                            trailing: Text(formatMoney(a)),
-                            onTap: () => pickWishMonth(context, w),
-                          ),
-                      ],
                     ),
                 ],
               ),
             ),
-          if (later.isNotEmpty)
-            Card(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ListTile(
-                    title: const Text('غير مجدولة', style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('لا تدخل في الميزانية'),
-                    trailing: Text(formatMoney(sum(later))),
-                  ),
-                  for (final w in later)
-                    ListTile(
-                      dense: true,
-                      title: Text(w.name),
-                      subtitle: Text(
-                        [
-                          if (w.category.isNotEmpty) w.category,
-                          w.price == null ? 'بلا سعر: اكتب سعره ليدخل الميزانية' : formatMoney(w.price!),
-                        ].join(' · '),
-                      ),
-                      trailing: OutlinedButton(onPressed: () => pickWishMonth(context, w), child: const Text('جدولة')),
-                    ),
-                ],
-              ),
-            ),
+          ),
         ],
       ),
     );
   }
-
-  static String _count(int n) => n == 1 ? 'شهر واحد' : (n == 2 ? 'شهرين' : (n <= 10 ? '$n أشهر' : '$n شهراً'));
-
-  static Widget _line(String a, String b) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Row(
-      children: [
-        Expanded(child: Text(a)),
-        Text(b, style: const TextStyle(fontWeight: FontWeight.w600)),
-      ],
-    ),
-  );
 }
 
-/// The month [w] is bought in and in how many monthly installments (or no schedule).
-Future<void> pickWishMonth(BuildContext context, WishItem w) async {
-  final s = context.read<AppState>();
-  final now = DateTime.now();
-  var month = s.wishMonth(w.id);
-  var n = s.wishInstallments(w.id);
-  final months = [DateTime(now.year, now.month), DateTime(now.year, now.month + 1)];
-  final picked = await showModalBottomSheet<(DateTime?, int)>(
-    context: context,
-    isScrollControlled: true,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) {
-        final theme = Theme.of(ctx);
-        final price = w.price ?? 0;
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('متى تشتري «${w.name}»؟', style: theme.textTheme.titleMedium),
-                if (price > 0) Text('السعر ${formatMoney(price)}', style: theme.textTheme.bodySmall),
-                const SizedBox(height: 12),
-                Text('طريقة الدفع', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final c in _installmentChoices)
-                      ChoiceChip(
-                        label: Text(c == 1 ? 'دفعة واحدة' : '$c أقساط'),
-                        selected: n == c,
-                        onSelected: (_) => set(() => n = c),
-                      ),
-                  ],
-                ),
-                if (n > 1 && price > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('${formatMoney(price ~/ n)} شهرياً لمدة $n أشهر', style: theme.textTheme.bodySmall),
-                  ),
-                const SizedBox(height: 12),
-                Text(n > 1 ? 'شهر القسط الأول' : 'شهر الشراء', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'الشهر السابق',
-                      icon: const Icon(Icons.chevron_right),
-                      onPressed: month == null || !month!.isAfter(months.first)
-                          ? null
-                          : () => set(() => month = DateTime(month!.year, month!.month - 1)),
-                    ),
-                    Expanded(
-                      child: Text(
-                        month == null ? 'اضغط السهم لاختيار الشهر' : formatMonth(month!),
-                        textAlign: TextAlign.center,
-                        style: month == null ? theme.textTheme.bodySmall : theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'الشهر التالي',
-                      icon: const Icon(Icons.chevron_left),
-                      onPressed: () =>
-                          set(() => month = month == null ? months[1] : DateTime(month!.year, month!.month + 1)),
-                    ),
-                  ],
-                ),
-                if (month != null && n > 1)
-                  Text(
-                    'آخر قسط ${formatMonth(DateTime(month!.year, month!.month + n - 1))}',
-                    style: theme.textTheme.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    if (s.wishMonth(w.id) != null)
-                      TextButton(onPressed: () => Navigator.pop(ctx, (null, 1)), child: const Text('بلا جدولة')),
-                    const Spacer(),
-                    FilledButton(
-                      onPressed: month == null ? null : () => Navigator.pop(ctx, (month, n)),
-                      child: const Text('حفظ'),
-                    ),
-                  ],
-                ),
-              ],
+class _WishRow extends StatefulWidget {
+  final WishItem w;
+  final DateTime month;
+  const _WishRow({super.key, required this.w, required this.month});
+
+  @override
+  State<_WishRow> createState() => _WishRowState();
+}
+
+class _WishRowState extends State<_WishRow> {
+  late final _c = TextEditingController(text: _textFor(context.read<AppState>()));
+  final _focus = FocusNode();
+
+  String get _key => '${widget.month.year}-${widget.month.month.toString().padLeft(2, '0')}';
+
+  String _textFor(AppState s) {
+    final v = s.wishPlan(widget.w)[_key];
+    return v == null ? '' : formatMoney(v, withCurrency: false, mask: false);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _save();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  int? get _value {
+    final t = _c.text.trim();
+    if (t.isEmpty || RegExp(r'^[0٠.,٫]+$').hasMatch(t)) return 0;
+    return parseMoney(t);
+  }
+
+  Future<void> _save() async {
+    final v = _value;
+    final s = context.read<AppState>();
+    if (v == null || v == (s.wishPlan(widget.w)[_key] ?? 0)) return;
+    await s.setWishPlan(widget.w, widget.month, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final w = s.wishlist.where((x) => x.id == widget.w.id).firstOrNull ?? widget.w;
+    final theme = Theme.of(context);
+    final after = s.wishLeftAfterPlan(w);
+    final want = _textFor(s);
+    if (!_focus.hasFocus && _c.text != want) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_focus.hasFocus) _c.text = want;
+      });
+    }
+    return ListTile(
+      title: Text(w.name),
+      subtitle: Text.rich(
+        TextSpan(
+          style: theme.textTheme.bodySmall,
+          children: [
+            TextSpan(text: 'السعر ${formatMoney(w.price ?? 0)}${w.category.isEmpty ? '' : ' · ${w.category}'}\n'),
+            TextSpan(
+              text: after > 0
+                  ? 'بعد الجدولة يبقى ${formatMoney(after)}'
+                  : (after < 0 ? 'الجدولة أكثر من السعر بـ ${formatMoney(-after)}' : 'مجدول كاملاً ✓'),
+              style: TextStyle(color: after == 0 ? incomeColor : expenseColor, fontWeight: FontWeight.w600),
             ),
-          ),
-        );
-      },
-    ),
-  );
-  if (picked != null) await s.setWishMonth(w.id, picked.$1, installments: picked.$2);
+          ],
+        ),
+      ),
+      isThreeLine: true,
+      trailing: SizedBox(
+        width: 150,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _c,
+                focusNode: _focus,
+                textAlign: TextAlign.center,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onSubmitted: (_) => _save(),
+                decoration: const InputDecoration(isDense: true, hintText: '0'),
+              ),
+            ),
+            IconButton(
+              tooltip: 'كرر على الأشهر التالية',
+              icon: const Icon(Icons.repeat),
+              onPressed: () async {
+                await _save();
+                final v = _value ?? 0;
+                if (v <= 0 || !context.mounted) return;
+                await context.read<AppState>().fillWishPlan(w, widget.month, v);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('كُرر ${formatMoney(v)} لـ«${w.name}» حتى يكتمل سعره')));
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-/// «توزيع تلقائي»: spreads the wishlist over a period, the month totals kept even.
+/// «توزيع تلقائي»: the wishlist over a period, about the same amount each month.
 Future<void> spreadWishesSheet(BuildContext context) async {
   final s = context.read<AppState>();
   final now = DateTime.now();
   var months = 12;
   var fromNext = true;
   var all = false;
+  List<WishItem> items() =>
+      s.wishlist.where((w) => !w.bought && (w.price ?? 0) > 0 && (all || s.wishPlan(w).isEmpty)).toList();
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) {
         final theme = Theme.of(ctx);
-        final items = s.wishlist.where((w) => !w.bought && (all || s.wishMonth(w.id) == null)).toList();
-        final total = items.fold(0, (a, w) => a + (w.price ?? 0));
+        final list = items();
+        final total = list.fold(0, (a, w) => a + (w.price ?? 0));
         return SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -294,7 +297,7 @@ Future<void> spreadWishesSheet(BuildContext context) async {
               children: [
                 Text('توزيع المقتنيات على الأشهر', style: theme.textTheme.titleMedium),
                 Text(
-                  'يوزّعها بحيث تتقارب مبالغ الأشهر، ويبقي عدد أقساط كل غرض كما اخترته. تستطيع تعديل أي غرض بعدها.',
+                  'يوزّعها بالترتيب بمبلغ متقارب كل شهر، وقد يمتد الغرض على شهرين. تستطيع تعديل أي شهر بعدها.',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
@@ -335,12 +338,12 @@ Future<void> spreadWishesSheet(BuildContext context) async {
                   onChanged: (v) => set(() => all = v),
                 ),
                 Text(
-                  '${items.length} غرض · ${formatMoney(total)} · قرابة ${formatMoney(total ~/ months)} شهرياً',
+                  '${list.length} غرض · ${formatMoney(total)} · قرابة ${formatMoney(total ~/ months)} شهرياً',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
-                  onPressed: items.isEmpty ? null : () => Navigator.pop(ctx, true),
+                  onPressed: list.isEmpty ? null : () => Navigator.pop(ctx, true),
                   child: const Text('وزّع'),
                 ),
               ],
@@ -351,9 +354,5 @@ Future<void> spreadWishesSheet(BuildContext context) async {
     ),
   );
   if (ok != true) return;
-  await s.spreadWishes(
-    s.wishlist.where((w) => !w.bought && (all || s.wishMonth(w.id) == null)).toList(),
-    from: DateTime(now.year, now.month + (fromNext ? 1 : 0)),
-    months: months,
-  );
+  await s.spreadWishes(items(), from: DateTime(now.year, now.month + (fromNext ? 1 : 0)), months: months);
 }

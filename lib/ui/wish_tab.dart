@@ -256,8 +256,8 @@ class _WishFormState extends State<_WishForm> {
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.event_note),
                     title: Text(wishScheduleText(st, widget.w!)),
-                    subtitle: const Text('شهر الشراء أو الأقساط (يدخل الميزانية)'),
-                    onTap: () => pickWishMonth(context, widget.w!),
+                    subtitle: const Text('جدولة الدفع على الأشهر (تدخل الميزانية)'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen())),
                   );
                 },
               ),

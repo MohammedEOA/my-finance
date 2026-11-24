@@ -771,7 +771,7 @@ class AppDatabase {
     };
   }
 
-  static bool _isPlanPref(String k) => k.startsWith('plan_') || k.startsWith('wish_at_');
+  static bool _isPlanPref(String k) => k.startsWith('plan_') || k.startsWith('wish_at_') || k.startsWith('wish_plan_');
 
   Future<Map<String, String>> _planPrefs() async {
     final raw = await getMeta('prefs');

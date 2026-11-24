@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -202,6 +203,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                       ),
                     ),
                   ),
+                  _MonthCharts(p, current: current),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -209,6 +211,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text('الرصيد المتوقع نهاية كل شهر', style: theme.textTheme.titleSmall),
+                          const SizedBox(height: 6),
+                          _EndBalanceChart(months.skip(_at).take(6).toList()),
                           const SizedBox(height: 6),
                           for (final m in months.skip(_at).take(6))
                             row(
@@ -346,6 +350,7 @@ class _Lines extends StatelessWidget {
     final total = lines.fold(0, (a, x) => a + x.expected);
     return Card(
       child: ExpansionTile(
+        key: PageStorageKey('budget-lines-$title'),
         title: Text(title),
         trailing: Text(
           formatMoney(total),
@@ -384,22 +389,19 @@ class _Lines extends StatelessWidget {
                         },
                         if (l.limit != null && l.average > 0) 'المتوسط ${formatMoney(l.average)}',
                         if (current && l.done > 0) 'حتى الآن ${formatMoney(l.done)}',
-                        if (current && l.done > 0) 'الباقي ${formatMoney(l.left)}',
+                        if (current && l.done > 0 && l.left > 0) 'الباقي ${formatMoney(l.left)}',
+                        if (current && l.done > 0 && l.left == 0 && !(l.limit != null && l.done > l.limit!)) 'مكتمل ✓',
+                        if (current && l.limit != null && l.done > l.limit!)
+                          'تجاوزت الحد بـ ${formatMoney(l.done - l.limit!)}',
+                        if (l.key == 'w')
+                          context.read<AppState>().wishPlannedIn(month).map((x) => x.$1.name).join('، '),
                       ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (current && l.limit != null && l.limit! > 0 && l.key.isNotEmpty)
+                    if (current && l.expected > 0)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: LinearProgressIndicator(
-                          value: (l.done / l.limit!).clamp(0, 1).toDouble(),
-                          color: l.done > l.limit!
-                              ? expenseColor
-                              : l.done >= l.limit! * 0.8
-                              ? Colors.orange
-                              : incomeColor,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
+                        child: ProgressSplit(done: l.done, total: l.limit ?? l.expected),
                       ),
                   ],
                 ),
@@ -667,6 +669,229 @@ class _BudgetFormState extends State<_BudgetForm> {
                 FilledButton(onPressed: _save, child: const Text('حفظ')),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A bar of what is done (green) and what is left (red) of [total]; over it:
+/// all red with how much over.
+class ProgressSplit extends StatelessWidget {
+  final int done, total;
+  const ProgressSplit({super.key, required this.done, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    final over = done > total;
+    final left = total - done;
+    Widget part(int flex, Color c) => Expanded(
+      flex: flex,
+      child: Container(height: 8, color: c),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Row(
+        children: over
+            ? [part(1, expenseColor)]
+            : [if (done > 0) part(done, incomeColor), if (left > 0) part(left, expenseColor.withValues(alpha: 0.35))],
+      ),
+    );
+  }
+}
+
+/// The month in pictures: this month, how far each part has gone (green done,
+/// red left); and where the expected spending goes, by category.
+class _MonthCharts extends StatelessWidget {
+  final MonthPlan p;
+  final bool current;
+  const _MonthCharts(this.p, {required this.current});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final theme = Theme.of(context);
+    int done(List<PlanLine> l) => l.fold(0, (a, x) => a + x.done);
+    int all(List<PlanLine> l) => l.fold(0, (a, x) => a + x.expected);
+    Widget bar(String label, List<PlanLine> l, String verb) {
+      final d = done(l), t = all(l);
+      if (t == 0) return const SizedBox();
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(label)),
+                Text(
+                  d >= t ? 'مكتمل ✓' : '$verb ${formatMoney(d)} من ${formatMoney(t)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            ProgressSplit(done: d, total: t),
+          ],
+        ),
+      );
+    }
+
+    // Where the spending goes: the biggest lines, the rest together.
+    final lines = [...p.expenses.where((l) => l.expected > 0)]..sort((a, b) => b.expected.compareTo(a.expected));
+    final top = lines.take(6).toList();
+    final rest = lines.skip(6).fold(0, (a, l) => a + l.expected);
+    const palette = [0xFFE53935, 0xFF1E88E5, 0xFFFB8C00, 0xFF8E24AA, 0xFF00897B, 0xFF6D4C41, 0xFF9E9E9E];
+    Color colorOf(int i, PlanLine? l) {
+      final c = l?.categoryId == null ? null : s.category(l!.categoryId)?.color;
+      return Color(c ?? palette[i % palette.length]);
+    }
+
+    final slices = [
+      for (var i = 0; i < top.length; i++) (top[i].name, top[i].expected, colorOf(i, top[i])),
+      if (rest > 0) ('غيرها', rest, Color(palette.last)),
+    ];
+    final total = slices.fold(0, (a, x) => a + x.$2);
+    if (total == 0 && !current) return const SizedBox();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (current) ...[
+              Text('وضعك هذا الشهر', style: theme.textTheme.titleSmall),
+              bar('الدخل', [...p.income, ...p.debtsIn], 'وصل'),
+              bar('المصروفات', p.expenses, 'صُرف'),
+              bar('الأقساط والديون', p.debtsOut, 'سُدّد'),
+              const SizedBox(height: 16),
+            ],
+            if (total > 0) ...[
+              Text('أين يذهب المصروف المتوقع', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 120,
+                    height: 120,
+                    child: PieChart(
+                      PieChartData(
+                        centerSpaceRadius: 30,
+                        sectionsSpace: 2,
+                        sections: [
+                          for (final x in slices)
+                            PieChartSectionData(value: x.$2.toDouble(), color: x.$3, radius: 28, showTitle: false),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final x in slices)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(color: x.$3, shape: BoxShape.circle),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(x.$1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                                ),
+                                Text(
+                                  '${(x.$2 * 100 / total).round()}%',
+                                  style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The expected balance at each month's end, as bars (below zero in red).
+class _EndBalanceChart extends StatelessWidget {
+  final List<MonthPlan> months;
+  const _EndBalanceChart(this.months);
+
+  @override
+  Widget build(BuildContext context) {
+    if (months.length < 2) return const SizedBox();
+    final theme = Theme.of(context);
+    // Right to left, as Arabic reads: this month on the right.
+    final order = months.reversed.toList();
+    final values = order.map((m) => m.endBalance / 100).toList();
+    final hi = values.fold<double>(0, (a, v) => v > a ? v : a);
+    final lo = values.fold<double>(0, (a, v) => v < a ? v : a);
+    final pad = (hi - lo) * 0.1 + 1;
+    return SizedBox(
+      height: 140,
+      child: BarChart(
+        BarChartData(
+          maxY: hi + pad,
+          minY: lo < 0 ? lo - pad : 0,
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(show: false),
+          barTouchData: BarTouchData(enabled: false),
+          titlesData: FlTitlesData(
+            leftTitles: const AxisTitles(),
+            rightTitles: const AxisTitles(),
+            topTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 18,
+                getTitlesWidget: (v, meta) => SideTitleWidget(
+                  meta: meta,
+                  child: Text(
+                    formatCompact(values[v.toInt()]),
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
+                  ),
+                ),
+              ),
+            ),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 22,
+                getTitlesWidget: (v, meta) => SideTitleWidget(
+                  meta: meta,
+                  child: Text(
+                    DateFormat('MMM', 'ar').format(order[v.toInt()].month),
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          barGroups: [
+            for (var i = 0; i < values.length; i++)
+              BarChartGroupData(
+                x: i,
+                barRods: [
+                  BarChartRodData(
+                    toY: values[i],
+                    width: 18,
+                    color: values[i] < 0 ? expenseColor : incomeColor,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
