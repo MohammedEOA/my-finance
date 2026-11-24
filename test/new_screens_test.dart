@@ -34,6 +34,7 @@ import 'package:my_finance/ui/requests_ui.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/ui/reports_screen.dart';
+import 'package:my_finance/ui/shop_tab.dart';
 import 'package:my_finance/ui/tools_screens.dart';
 import 'package:my_finance/ui/txns_screen.dart';
 import 'package:my_finance/ui/widgets.dart';
@@ -417,6 +418,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AddTxnScreen), findsOneWidget);
     expect(find.text('9.99'), findsOneWidget);
+  });
+
+  testWidgets('shopping list: the brand is written beside the product, clear to see', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      await s.saveShopItem(const ShopItem(id: 'm', name: 'حليب', stdQty: 2, qty: 'لتر'));
+      await s.saveBrand(
+        const ShopBrand(id: 'mb', itemId: 'm', brand: 'المراعي', size: '2 لتر', price: 1100, preferred: true),
+      );
+      await s.saveShopItem(const ShopItem(id: 'b', name: 'خبز'));
+      await s.setNeeded(s.shopItem('m')!, true);
+      await s.setNeeded(s.shopItem('b')!, true);
+    });
+    await show(
+      tester,
+      s,
+      Scaffold(body: ListView(children: [for (final i in s.shoppingList) ShopItemTile(i, inventory: false)])),
+      name: 'shop_brand',
+    );
+    expect(find.text('حليب - المراعي 2 لتر', findRichText: true), findsOneWidget);
   });
 
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (
