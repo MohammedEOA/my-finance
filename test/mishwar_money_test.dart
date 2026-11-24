@@ -74,6 +74,36 @@ void main() {
     expect(s.freelanceOwed, 0);
   });
 
+  test('«وصلت» pressed again after being cut short records the trip once', () async {
+    final before = balance();
+    final t = trip();
+    final key = TripMoney.tripReceiptKey(t);
+    // The app closed after the first record of an earlier press: only the income is there.
+    await s.saveTxn(
+      Txn(
+        id: 'fl-${key}0a0b0c',
+        kind: TxnKind.income,
+        amount: 3000,
+        accountId: cash,
+        categoryId: s.freelanceIncomeCategory,
+        date: DateTime.now(),
+      ),
+    );
+    // Pressed again, even twice, from another account for the specialists.
+    final pocket = Account(id: 'pocket', name: 'جيبي', type: AccountType.cash, openingBalance: 0, color: 0);
+    await s.saveAccount(pocket);
+    final other = pocket.id;
+    await s.recordTrip(t, cash, payAccountId: other);
+    expect(await s.recordTrip(t, cash, payAccountId: other), startsWith(key));
+    final r = s.freelanceReceipts.where((x) => x.id.startsWith(key)).toList();
+    expect(r, hasLength(1));
+    expect((r.single.mine, r.single.firstPart, r.single.secondPart), (3000, 17000, 30000));
+    expect(s.freelanceOwed, 17000);
+    expect(s.remainingOf(s.personDebt('مختصين')!), 0);
+    // Cash: 500 in; the 300 for the specialists came from the other account.
+    expect(balance() - before, 50000);
+  });
+
   test('prepaid customer: the weekly party holds the money, so they owe me', () async {
     final before = balance();
     final t = trip(
