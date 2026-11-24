@@ -761,7 +761,25 @@ class AppDatabase {
       'spaces': await db.query('spaces'),
       // Trips (المشاوير) live on this phone only, but go into the backup.
       if (trips != null) 'mishwar': jsonDecode(trips),
+      // The budget written by hand and the months wishlist items are planned
+      // for (settings of this phone). Bank statements are never in a backup.
+      'plan': await _planPrefs(),
     };
+  }
+
+  static bool _isPlanPref(String k) => k.startsWith('plan_') || k.startsWith('wish_at_');
+
+  Future<Map<String, String>> _planPrefs() async {
+    final raw = await getMeta('prefs');
+    if (raw == null) return {};
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          if (_isPlanPref('${e.key}')) '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return {};
+    }
   }
 
   /// Restores a backup file: rows are merged (newer edit wins) and marked for upload.
@@ -787,6 +805,24 @@ class AppDatabase {
     if (dump['mishwar'] is Map && await getMeta('mishwar') == null) {
       await setMeta('mishwar', jsonEncode(dump['mishwar']));
       n++;
+    }
+    // The budget plan: what this phone has set itself stays (older backups have none).
+    if (dump['plan'] is Map) {
+      Map<String, Object?> prefs = {};
+      try {
+        prefs = Map<String, Object?>.from(jsonDecode(await getMeta('prefs') ?? '{}') as Map);
+      } catch (_) {}
+      var added = 0;
+      (dump['plan'] as Map).forEach((k, v) {
+        if (_isPlanPref('$k') && !prefs.containsKey('$k')) {
+          prefs['$k'] = '$v';
+          added++;
+        }
+      });
+      if (added > 0) {
+        await setMeta('prefs', jsonEncode(prefs));
+        n += added;
+      }
     }
     return n;
   }

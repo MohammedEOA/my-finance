@@ -1,3 +1,10 @@
+import 'package:my_finance/data/purchases.dart';
+import 'package:my_finance/util/bank_statement.dart';
+import 'package:my_finance/state/statement.dart';
+import 'package:my_finance/state/forecast.dart';
+
+import 'dart:convert';
+
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -112,6 +119,34 @@ void main() {
     expect(n, greaterThan(0));
     expect(s2.txns.where((t) => t.amount == 4200), hasLength(1));
     expect(await db2.restoreDump(dump.map((k, v) => MapEntry(k, v))), 0);
+  });
+
+  test('backup keeps the budget plan and wishlist months, never bank statements', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month + 1);
+    await s.saveTxn(expense(4200, cat));
+    await s.saveWish(const WishItem(id: 'w1', category: 'البيت', name: 'مكنسة', price: 120000));
+    await s.setWishMonth('w1', next);
+    await s.setPlanFixed('c:$cat', 50000, month: DateTime(now.year, now.month), onlyThis: true);
+    await s.setPlanFixed('c:$cat', 70000, month: next, onlyThis: false);
+    await s.addStatement(s.accounts.first.id, [StmtRow(DateTime(now.year, now.month, now.day), -4200)]);
+    List<int> months(AppState x) => [
+      for (var i = 0; i < 4; i++)
+        x.planFor(DateTime(now.year, now.month + i)).expenses.fold(0, (a, l) => a + l.expected),
+    ];
+    final before = months(s);
+    final dump = jsonDecode(jsonEncode(await s.db.dumpAll())) as Map<String, dynamic>;
+    expect(jsonEncode(dump), isNot(contains('stmt_')));
+
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db2 = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    final s2 = AppState(db2);
+    await db2.restoreDump(dump);
+    await s2.load();
+    expect(s2.wishMonth('w1'), next);
+    expect(months(s2), before);
+    expect(s2.statementOf(s2.accounts.first.id), isEmpty);
   });
 
   test('excel export has the expected sheets and rows', () async {
