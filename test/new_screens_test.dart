@@ -15,6 +15,8 @@ import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/state/forecast.dart';
+import 'package:my_finance/state/statement.dart';
+import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
 import 'package:my_finance/ui/budgets_screen.dart';
 import 'package:my_finance/ui/recurring_screen.dart';
@@ -359,6 +361,62 @@ void main() {
     await tester.pump();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     expect(s.prefs['recon_${acc}_checked']!.split(',').toSet().containsAll(parts.map((t) => t.id)), isTrue);
+  });
+
+  testWidgets('reconcile with a bank statement: matched by day and amount, ticked automatically, differences listed', (
+    tester,
+  ) async {
+    final s = (await tester.runAsync(seeded))!;
+    final acc = s.txns.first.accountId;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final freelanceNet = s.txns
+        .where((t) => t.accountId == acc && freelanceKeyRe.hasMatch(t.id))
+        .fold(0, (a, t) => a + signedFor(t, acc));
+    final rows = [
+      StmtRow(DateTime(2020, 1, 5), -5000, balance: 100), // before the app: not compared
+      StmtRow(today, 850000, balance: 1000000),
+      StmtRow(today, -43000, balance: 957000), // groceries 432.75 = 430.00 + 2.75 (two rows)
+      StmtRow(today, -275, balance: 956725),
+      StmtRow(today, freelanceNet, balance: 1000000),
+      StmtRow(today, -999, balance: 999001), // not in the app
+      StmtRow(today, -100, balance: 998901),
+      StmtRow(today, 100, balance: 999001), // a card check, refunded
+    ];
+    await tester.runAsync(() async {
+      final (added, had) = await s.addStatement(acc, rows);
+      expect((added, had), (8, 0));
+      // The same statement again (a later one covering the same days): nothing twice.
+      expect(await s.addStatement(acc, rows.sublist(1, 4)), (0, 3));
+    });
+    final c = s.checkStatement(acc);
+    expect(c.beforeStart, 1);
+    expect(c.missingInApp.map((r) => r.amount), [-999]);
+    expect(c.cancelled.length, 2);
+    expect(c.autoTicked, containsAll(['i1', 'g1']));
+    await show(tester, s, ReconcileScreen(accountId: acc));
+    expect(find.textContaining('في الكشف وليست في التطبيق (1)'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_statement.png'));
+    // Unticking an automatic one is kept.
+    await tester.scrollUntilVisible(find.text('طوبقت آلياً مع الكشف'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_auto.png'));
+    final card = find.ancestor(of: find.text('طوبقت آلياً مع الكشف').first, matching: find.byType(Card)).first;
+    await tester.tapAt(tester.getCenter(find.descendant(of: card, matching: find.byType(Checkbox)).first));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    expect(s.prefs['recon_${acc}_unauto'], isNotNull);
+    // The missing one opens filled in: the account, the day and the amount.
+    await tester.scrollUntilVisible(
+      find.textContaining('في الكشف وليست في التطبيق'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, formatShortDate(today)).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(AddTxnScreen), findsOneWidget);
+    expect(find.text('9.99'), findsOneWidget);
   });
 
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (

@@ -27,7 +27,11 @@ class AddTxnScreen extends StatefulWidget {
 
   /// A bank message caught by the phone, to record.
   final BankMessage? bankMessage;
+
+  /// A row of a bank statement missing in the app: its account, day and amount (+ in, − out).
+  final ({String accountId, DateTime date, int amount})? fromStatement;
   const AddTxnScreen({
+    this.fromStatement,
     super.key,
     this.existing,
     this.initialKind = TxnKind.expense,
@@ -88,6 +92,14 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       _toAccountId = c.toAccountId;
       _usualAccount = c.accountId;
       _amount.text = formatMoney(c.amount, withCurrency: false);
+    }
+    final st = widget.fromStatement;
+    if (st != null) {
+      _kind = st.amount < 0 ? TxnKind.expense : TxnKind.income;
+      _amount.text = formatMoney(st.amount.abs(), withCurrency: false);
+      _date = DateTime(st.date.year, st.date.month, st.date.day, 12);
+      _dateTouched = true;
+      _accountId = st.accountId; // the statement is this account's
     }
     _initial = _snapshot;
     final bm = widget.bankMessage;

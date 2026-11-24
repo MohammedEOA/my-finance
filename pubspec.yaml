@@ -60,6 +60,7 @@ dependencies:
   url_launcher: ^6.3.3
   geolocator: ^14.0.1
   flutter_gemma: ^0.13.6
+  syncfusion_flutter_pdf: ^33.2.13
 
 dev_dependencies:
   flutter_test:

@@ -1,3 +1,6 @@
+import 'dart:isolate';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +9,9 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/insights.dart';
 import '../state/prefs.dart';
+import '../state/statement.dart';
+import '../services/statement_pdf.dart';
+import '../util/bank_statement.dart';
 import '../util/error_log.dart';
 import '../util/format.dart';
 import 'add_txn_screen.dart';
@@ -361,6 +367,26 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   final _actual = TextEditingController();
   final _checked = <String>{};
 
+  /// Matched automatically with the statement but unticked by hand.
+  final _rejected = <String>{};
+
+  /// Operations the attached statement matched (worked out on each build).
+  Set<String> _auto = const {};
+  bool _reading = false;
+
+  bool _isOn(String id) => _checked.contains(id) || (_auto.contains(id) && !_rejected.contains(id));
+
+  void _setOn(Iterable<String> ids, bool on) {
+    for (final id in ids) {
+      if (_auto.contains(id)) {
+        on ? _rejected.remove(id) : _rejected.add(id);
+        _checked.remove(id);
+      } else {
+        on ? _checked.add(id) : _checked.remove(id);
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -375,6 +401,9 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     _checked
       ..clear()
       ..addAll((p['${_key}_checked'] ?? '').split(',').where((e) => e.isNotEmpty));
+    _rejected
+      ..clear()
+      ..addAll((p['${_key}_unauto'] ?? '').split(',').where((e) => e.isNotEmpty));
     _actual.text = p['${_key}_bank'] ?? '';
     _date = DateTime.tryParse(p['${_key}_date'] ?? '') ?? DateTime.now();
   }
@@ -383,13 +412,231 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     final s = context.read<AppState>();
     if (_accountId == null) return;
     await s.setPref('${_key}_checked', _checked.isEmpty ? null : _checked.join(','));
+    await s.setPref('${_key}_unauto', _rejected.isEmpty ? null : _rejected.join(','));
     await s.setPref('${_key}_bank', _actual.text.trim().isEmpty ? null : _actual.text.trim());
     await s.setPref('${_key}_date', dayString(_date));
   }
 
   void _toggle(String id) {
-    setState(() => _checked.contains(id) ? _checked.remove(id) : _checked.add(id));
+    setState(() => _setOn([id], !_isOn(id)));
     _keep();
+  }
+
+  /// Reads one or more statement PDFs of this account (on the phone).
+  Future<void> _attach() async {
+    final s = context.read<AppState>();
+    final id = _accountId;
+    if (id == null) return;
+    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf']);
+    if (files.isEmpty || !mounted) return;
+    setState(() => _reading = true);
+    var added = 0, had = 0;
+    final empty = <String>[];
+    try {
+      for (final f in files) {
+        final bytes = await f.readAsBytes();
+        String? password;
+        List<StmtRow>? rows;
+        for (var tries = 0; rows == null && tries < 3; tries++) {
+          try {
+            final pw = password;
+            rows = await Isolate.run(() => readStatementPdf(bytes, password: pw));
+          } on StatementLocked {
+            if (!mounted) return;
+            password = await _askPassword(f.name);
+            if (password == null) break;
+          } catch (_) {
+            break;
+          }
+        }
+        if (rows == null || rows.isEmpty) {
+          empty.add(f.name);
+          continue;
+        }
+        final (a, b) = await s.addStatement(id, rows);
+        added += a;
+        had += b;
+      }
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+    showMessage(
+      [
+        if (added + had > 0) 'قُرئت ${added + had} عملية: جديدة $added${had > 0 ? '، وموجودة من قبل $had' : ''}',
+        if (empty.isNotEmpty) 'لم أجد جدول عمليات في ${empty.join('، ')} (قد يكون صورة ممسوحة أو بكلمة مرور)',
+      ].join('\n'),
+    );
+  }
+
+  Future<String?> _askPassword(String name) {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('الكشف محمي بكلمة مرور'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          obscureText: true,
+          decoration: InputDecoration(labelText: 'كلمة مرور $name', helperText: 'تُستعمل لفتح الملف فقط ولا تُحفظ'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('افتح')),
+        ],
+      ),
+    );
+  }
+
+  /// The attached statements against the app.
+  Widget _statementCard(BuildContext context, AppState s, String id, StatementCheck? c) {
+    final theme = Theme.of(context);
+    final small = theme.textTheme.bodySmall;
+    final attach = _reading
+        ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
+        : OutlinedButton.icon(
+            onPressed: _attach,
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: Text(c == null ? 'أرفق كشف الحساب (PDF)' : 'أرفق كشفاً آخر'),
+          );
+    if (c == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('المطابقة الآلية مع كشف البنك', style: theme.textTheme.titleSmall),
+              Text(
+                'أرفق كشف هذا الحساب (ملف أو أكثر) فيطابق التطبيق كل عملية باليوم والمبلغ، ويعلّمها لك، '
+                'ويعرض الفروقات. يُقرأ الملف في جوالك فقط.',
+                style: small,
+              ),
+              const SizedBox(height: 8),
+              attach,
+            ],
+          ),
+        ),
+      );
+    }
+    final compared = c.rows.length - c.beforeStart;
+    final last = c.lastBalance;
+    Widget diffRow(String title, Widget trailing, {VoidCallback? onTap, String? sub}) => ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      subtitle: sub == null ? null : Text(sub),
+      trailing: trailing,
+      onTap: onTap,
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('كشف البنك المرفق', style: theme.textTheme.titleSmall)),
+                IconButton(
+                  tooltip: 'احذف الكشوفات المرفقة',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    await s.clearStatements(id);
+                    showMessage('حُذفت كشوفات هذا الحساب من الجوال');
+                  },
+                ),
+              ],
+            ),
+            Text(
+              [
+                '${c.rows.length} عملية من ${formatShortDate(c.rows.first.date)} إلى ${formatShortDate(c.rows.last.date)}',
+                'طوبقت آلياً ${c.matched.length} من $compared',
+                if (c.beforeStart > 0 && c.start != null)
+                  'لم تُقارن ${c.beforeStart} قبل أول عملية لهذا الحساب في التطبيق (${formatShortDate(c.start!)})',
+              ].join('\n'),
+              style: small,
+            ),
+            if (last != null && _actual.text.trim().isEmpty)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _actual.text = formatMoney(last.$2, withCurrency: false).replaceAll(',', '');
+                      _date = last.$1;
+                    });
+                    _keep();
+                  },
+                  child: Text('استعمل رصيد الكشف: ${formatMoney(last.$2)} في ${formatShortDate(last.$1)}'),
+                ),
+              ),
+            if (c.missingInApp.isEmpty && c.missingInStatement.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.verified, color: theme.colorScheme.primary),
+                    const SizedBox(width: 6),
+                    const Expanded(child: Text('لا فروقات: كل عمليات الكشف موجودة في التطبيق')),
+                  ],
+                ),
+              ),
+            if (c.missingInApp.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                initiallyExpanded: true,
+                title: Text('في الكشف وليست في التطبيق (${c.missingInApp.length})'),
+                subtitle: const Text('اضغط عملية لتسجيلها'),
+                children: [
+                  for (final r in c.missingInApp)
+                    diffRow(
+                      formatShortDate(r.date),
+                      AmountText(r.amount.abs(), kind: r.amount < 0 ? TxnKind.expense : TxnKind.income),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => AddTxnScreen(fromStatement: (accountId: id, date: r.date, amount: r.amount)),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            if (c.missingInStatement.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                initiallyExpanded: true,
+                title: Text('في التطبيق وليست في الكشف (${c.missingInStatement.length})'),
+                subtitle: const Text('مكررة، أو بتاريخ أو مبلغ مختلف، أو لم تُنفّذ في البنك'),
+                children: [
+                  for (final g in c.missingInStatement)
+                    () {
+                      final amt = g.fold(0, (a, t) => a + signedFor(t, id));
+                      return diffRow(
+                        g.length > 1 ? 'العمل الحر (${g.length} عمليات)' : _name(s, g.first),
+                        AmountText(amt.abs(), kind: amt < 0 ? TxnKind.expense : TxnKind.income),
+                        sub: [formatShortDate(g.first.date), if (g.first.note.isNotEmpty) g.first.note].join(' · '),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => s.debt(g.first.debtId) != null
+                                ? DebtDetailScreen(debtId: g.first.debtId!)
+                                : AddTxnScreen(existing: g.first),
+                          ),
+                        ),
+                      );
+                    }(),
+                ],
+              ),
+            if (c.cancelled.isNotEmpty)
+              Text(
+                'تجاهلت ${c.cancelled.length ~/ 2} عملية شراء استُرجعت في نفس اليوم (مثل التحقق من البطاقة).',
+                style: small,
+              ),
+            const SizedBox(height: 4),
+            attach,
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _clearAll() async {
@@ -408,10 +655,11 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     if (ok != true) return;
     setState(() {
       _checked.clear();
+      _rejected.clear();
       _actual.clear();
       _date = DateTime.now();
     });
-    for (final k in ['checked', 'bank', 'date']) {
+    for (final k in ['checked', 'unauto', 'bank', 'date']) {
       await s.setPref('${_key}_$k', null);
     }
   }
@@ -452,7 +700,15 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     final mine = id == null ? null : s.accountBalanceAt(id, _date);
     final actual = _signed(_actual.text);
     final diff = mine == null || actual == null ? null : actual - mine;
-    final from = DateTime(_date.year, _date.month, _date.day - 31);
+    final check = id == null || s.statementOf(id).isEmpty ? null : s.checkStatement(id);
+    _auto = check?.autoTicked ?? const {};
+    var from = DateTime(_date.year, _date.month, _date.day - 31);
+    // With a statement: from its first day compared, so what it matched shows ticked.
+    if (check != null && check.start != null) {
+      for (final r in check.rows) {
+        if (!r.date.isBefore(check.start!) && r.date.isBefore(from)) from = r.date;
+      }
+    }
     final end = DateTime(_date.year, _date.month, _date.day + 1);
     final list = id == null
         ? <Txn>[]
@@ -467,7 +723,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
       appBar: AppBar(
         title: const Text('مطابقة كشف البنك'),
         actions: [
-          if (_checked.isNotEmpty || _actual.text.isNotEmpty)
+          if (_checked.isNotEmpty || _rejected.isNotEmpty || _actual.text.isNotEmpty)
             IconButton(tooltip: 'مسح كل التصحيحات', icon: const Icon(Icons.restart_alt), onPressed: _clearAll),
         ],
       ),
@@ -516,6 +772,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               ),
             ],
           ),
+          if (id != null) ...[const SizedBox(height: 12), _statementCard(context, s, id, check)],
           if (mine != null) ...[
             const SizedBox(height: 12),
             Card(
@@ -574,14 +831,14 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
           if (list.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
-              'عمليات آخر شهر (${_checked.length} من ${list.length} رُوجعت): علّم ما تجده في كشف البنك',
+              '${check == null ? 'عمليات آخر شهر' : 'العمليات'} (${list.where((t) => _isOn(t.id)).length} من ${list.length} رُوجعت): علّم ما تجده في كشف البنك',
               style: theme.textTheme.titleSmall,
             ),
             Text(
               'اضغط المربع (أو ما حوله) لتعليم العملية، واضغط العملية نفسها لتعديلها. يُحفظ ما تعلّمه تلقائياً.',
               style: theme.textTheme.bodySmall,
             ),
-            for (final g in _grouped(list))
+            for (final g in groupedForBank(list))
               g.length == 1
                   ? _row(context, s, g.single, id!, balances[g.single.id])
                   : _groupRow(context, s, g, id!, balances),
@@ -594,7 +851,8 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   /// One operation: the box on the side ticks it, the rest opens it to edit.
   Widget _row(BuildContext context, AppState s, Txn t, String id, int? after) {
     final theme = Theme.of(context);
-    final on = _checked.contains(t.id);
+    final on = _isOn(t.id);
+    final auto = on && _auto.contains(t.id);
     final debt = s.debt(t.debtId);
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 3),
@@ -633,6 +891,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall,
                           ),
+                          if (auto) _autoLabel(theme),
                         ],
                       ),
                     ),
@@ -658,30 +917,15 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     );
   }
 
-  /// The freelance record a transaction belongs to (`fl-<k>`, `pay-<d>-flr-<k>`, …).
-  static final _flKey = RegExp(r'(?:^|-)fl(?:r2|r|2)?-([0-9a-f]+)');
-
-  /// One freelance receipt is split into several operations in the app (my
-  /// part, what is held for others, what is passed on) but is one amount in
-  /// the bank: they are shown together, in the place of the newest of them.
-  static List<List<Txn>> _grouped(List<Txn> list) {
-    final byKey = <String, List<Txn>>{};
-    for (final t in list) {
-      final k = _flKey.firstMatch(t.id)?.group(1);
-      if (k != null) byKey.putIfAbsent(k, () => []).add(t);
-    }
-    final out = <List<Txn>>[];
-    final seen = <String>{};
-    for (final t in list) {
-      final k = _flKey.firstMatch(t.id)?.group(1);
-      if (k == null) {
-        out.add([t]);
-      } else if (seen.add(k)) {
-        out.add(byKey[k]!);
-      }
-    }
-    return out;
-  }
+  /// «طوبقت آلياً»: ticked by the statement, not by hand.
+  static Widget _autoLabel(ThemeData theme) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(Icons.auto_awesome, size: 14, color: theme.colorScheme.primary),
+      const SizedBox(width: 4),
+      Text('طوبقت آلياً مع الكشف', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary)),
+    ],
+  );
 
   final _opened = <String>{};
 
@@ -689,13 +933,14 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   /// a tap shows them (each opens to edit).
   Widget _groupRow(BuildContext context, AppState s, List<Txn> g, String id, Map<String, int> balances) {
     final theme = Theme.of(context);
-    final on = g.every((t) => _checked.contains(t.id));
+    final on = g.every((t) => _isOn(t.id));
+    final auto = on && g.every((t) => _auto.contains(t.id));
     final net = g.fold(0, (a, t) => a + (_effect(t, id) == TxnKind.income ? t.amount : -t.amount));
     final first = g.first;
     final open = _opened.contains(first.id);
     final main = g.firstWhere((t) => t.id.startsWith('fl-'), orElse: () => first);
     void toggle() {
-      setState(() => on ? _checked.removeAll(g.map((t) => t.id)) : _checked.addAll(g.map((t) => t.id)));
+      setState(() => _setOn(g.map((t) => t.id), !on));
       _keep();
     }
 
@@ -750,6 +995,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                                 'يشمل ${g.length} عمليات فرعية (اضغط لعرضها)',
                                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
                               ),
+                              if (auto) _autoLabel(theme),
                             ],
                           ),
                         ),
