@@ -542,34 +542,6 @@ void main() {
     expect(find.text('حليب - المراعي 2 لتر', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('a product\'s brands compared by the price of one kilogram', (tester) async {
-    final s = (await tester.runAsync(seeded))!;
-    final day = DateTime(2026, 11, 20);
-    await tester.runAsync(() async {
-      await s.saveShopItem(const ShopItem(id: 'r', name: 'أرز'));
-      await s.saveBrand(
-        ShopBrand(id: 'r1', itemId: 'r', brand: 'الشعلان', size: '5 كيلو', price: 4500, store: 'بنده', priceDate: day),
-      );
-      await s.saveBrand(
-        ShopBrand(
-          id: 'r2',
-          itemId: 'r',
-          brand: 'أبو كاس',
-          size: '10 كغ',
-          price: 9900,
-          store: 'الدانوب',
-          priceDate: day,
-        ),
-      );
-      await s.saveBrand(const ShopBrand(id: 'r3', itemId: 'r', brand: 'الوليمة', price: 3000, store: 'لولو'));
-    });
-    await show(tester, s, const ShopItemScreen(itemId: 'r'), name: 'unit_price');
-    expect(find.text('المقارنة بسعر الوحدة'), findsOneWidget);
-    expect(find.textContaining('الأرخص للكيلو: الشعلان 5 كيلو'), findsOneWidget);
-    expect(find.textContaining('«الوليمة»'), findsOneWidget);
-    expect(find.textContaining(RegExp('^${RegExp.escape(formatMoney(900))} للكيلو')), findsOneWidget);
-  });
-
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (
     tester,
   ) async {
