@@ -289,9 +289,9 @@ class ShopItemTile extends StatelessWidget {
       if (item.requestedBy.isNotEmpty && item.requestedBy != s.me && item.needed) 'طلبه ${s.nameOf(item.requestedBy)}',
       if (item.needed && !inventory) 'الكمية ${item.wantQty}$unit',
       if (item.needed && inventory && item.qty.isNotEmpty) item.qty,
-      if (b != null && b.brand.isNotEmpty) b.brand,
-      if (b?.size.isNotEmpty ?? false) b!.size,
     ];
+    // The brand sits beside the name, clear enough to notice in the shop: «حليب - المراعي».
+    final brand = [if (b != null && b.brand.isNotEmpty) b.brand, if (b?.size.isNotEmpty ?? false) b!.size].join(' ');
     final checked = inventory ? item.needed : item.inCart;
     final price = b?.price;
     return Padding(
@@ -310,8 +310,20 @@ class ShopItemTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          item.name,
+                        Text.rich(
+                          TextSpan(
+                            text: item.name,
+                            children: [
+                              if (brand.isNotEmpty)
+                                TextSpan(
+                                  text: ' - $brand',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: !inventory && item.inCart ? null : theme.colorScheme.primary,
+                                  ),
+                                ),
+                            ],
+                          ),
                           style: !inventory && item.inCart
                               ? TextStyle(decoration: TextDecoration.lineThrough, color: theme.colorScheme.outline)
                               : theme.textTheme.bodyLarge,
