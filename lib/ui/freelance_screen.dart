@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
+import '../mishwar/finance.dart';
 import '../mishwar/store.dart';
 import '../mishwar/ui/history_screen.dart';
 import '../mishwar/ui/lessons_screen.dart';
@@ -215,6 +216,12 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     Row(
                       children: [
                         Expanded(child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall)),
+                        IconButton(
+                          tooltip: 'منصرف للعمل الحر',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.remove_circle_outline, size: 20),
+                          onPressed: () => addFreelanceCostSheet(context, trips),
+                        ),
                         if (trips != null)
                           IconButton(
                             tooltip: 'انسخ «تمام الأسبوع»',
@@ -907,4 +914,77 @@ class _TripsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// «منصرف للعمل الحر»: an expense of the week not tied to a session (its name,
+/// amount and account). It comes off the week's total, and the message to
+/// copy says so in numbers: «name 50 / 900 / -50 / = 850».
+Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips) async {
+  final s = context.read<AppState>();
+  final name = TextEditingController();
+  final amount = TextEditingController();
+  String? account;
+  String? error;
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(c).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Text('منصرف للعمل الحر هذا الأسبوع', style: Theme.of(c).textTheme.titleMedium),
+            TextField(
+              controller: name,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'البند'),
+            ),
+            TextField(
+              controller: amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'المبلغ'),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: account,
+              decoration: const InputDecoration(labelText: 'من حساب'),
+              items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+              onChanged: (v) => set(() => account = v),
+            ),
+            if (error != null) Text(error!, style: TextStyle(color: Theme.of(c).colorScheme.error)),
+            FilledButton(
+              onPressed: () {
+                final v = parseMoney(amount.text);
+                if (name.text.trim().isEmpty || v == null || v <= 0 || account == null) {
+                  set(() => error = 'اكتب البند والمبلغ واختر الحساب');
+                  return;
+                }
+                Navigator.pop(c, true);
+              },
+              child: const Text('حفظ ونسخ الرسالة'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (ok != true) return;
+  final v = parseMoney(amount.text)!;
+  final now = DateTime.now();
+  // The week's total so far: its sessions less its expenses already recorded.
+  final week = TripMoney.weekOfMoment(now);
+  final sessions = trips == null
+      ? 0
+      : trips.trips
+            .where((t) => t.done && TripMoney.weekOfMoment(t.doneAt ?? t.createdAt) == week)
+            .fold(0, (a, t) => a + t.remaining);
+  final before = sessions - s.freelanceWeekCosts(week, before: now);
+  await s.addFreelanceCost(name.text.trim(), v, account!, now);
+  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
+  final text = '${name.text.trim()} ${n(v)}\n${n(before)}\n-${n(v)}\n= ${n(before - v)}';
+  await Clipboard.setData(ClipboardData(text: text));
+  showMessage('سُجّل ونُسخت الرسالة');
 }

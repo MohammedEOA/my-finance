@@ -218,4 +218,14 @@ void main() {
     // Its next time next month: the whole bill.
     expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.firstWhere((l) => l.categoryId == cat).expected, 100000);
   });
+
+  test('a limit stays the limit: spending above it is over the limit', () async {
+    final n = DateTime.now();
+    final acc = s.accounts.first.id;
+    final food = s.categoriesOf(TxnKind.expense).first;
+    await s.saveBudget(Budget(id: 'b', categoryId: food.id, amount: 10000));
+    await s.saveTxn(Txn(id: 'x', kind: TxnKind.expense, amount: 15000, accountId: acc, categoryId: food.id, date: n));
+    final l = s.planFor(n).expenses.firstWhere((l) => l.categoryId == food.id);
+    expect((l.expected, l.done, l.over, l.actual, l.left), (10000, 15000, 5000, 15000, 0));
+  });
 }

@@ -61,6 +61,12 @@ class PlanLine {
 
   /// Still to come in the month.
   int get left => expected - done < 0 ? 0 : expected - done;
+
+  /// What the month really takes: the expected, or what was spent when more (over a limit).
+  int get actual => done > expected ? done : expected;
+
+  /// Spent above a limit.
+  int get over => limit != null && done > limit! ? done - limit! : 0;
 }
 
 /// A month's expected budget.
@@ -75,7 +81,7 @@ class MonthPlan {
   final int startBalance;
   const MonthPlan(this.month, this.income, this.expenses, this.debtsOut, this.debtsIn, this.startBalance);
 
-  static int _sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.expected);
+  static int _sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.actual);
   static int _left(List<PlanLine> l) => l.fold(0, (a, x) => a + x.left);
 
   int get incomeTotal => _sum(income) + _sum(debtsIn);
@@ -377,9 +383,11 @@ extension Forecast on AppState {
         expected = bill;
       }
       if (expected == 0 && done == 0 && planFixed('c:${c.id}', m) == null) return null;
+      // A limit stays the limit: spending above it shows as over the limit, not a bigger limit.
+      final keep = limit != null && !billCategories.containsKey(c.id);
       return PlanLine(
         c.name,
-        expected < done ? done : expected,
+        expected < done && !keep ? done : expected,
         done: done,
         basis: billCategories.containsKey(c.id) ? 'متكرر' : (limit != null ? 'حد' : 'متوسط'),
         categoryId: c.id,
@@ -494,7 +502,7 @@ extension Forecast on AppState {
       }
     }
     // Debt payments heavy against income.
-    final debtOut = cur.debtsOut.fold(0, (a, x) => a + x.expected);
+    final debtOut = cur.debtsOut.where((x) => x.key != 'f').fold(0, (a, x) => a + x.expected);
     if (cur.incomeTotal > 0 && debtOut > cur.incomeTotal * 0.4) {
       out.add(
         BudgetHint(

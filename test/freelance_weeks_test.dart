@@ -153,4 +153,14 @@ void main() {
     await s.addPayment(s.debt('l')!, 20000, bank, now, 'دفعة');
     expect(s.freelanceOtherDebt, 50000);
   });
+
+  test('a freelance expense of the week comes off what the weekly party is owed for it', () async {
+    final now = DateTime.now();
+    await receive(freelanceWeekOf(now), 30000);
+    await s.addFreelanceCost('أكياس', 5000, bank, now);
+    expect(s.freelanceWeeks().last.left, 25000);
+    expect(s.freelanceWeekCosts(now), 5000);
+    final t = s.txns.firstWhere(Freelance.isFreelanceCost);
+    expect((t.amount, t.accountId, t.note), (5000, bank, 'منصرف العمل الحر · أكياس'));
+  });
 }

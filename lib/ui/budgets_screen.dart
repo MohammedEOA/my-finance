@@ -80,10 +80,12 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         ],
       ),
     );
-    final debtOut = p.debtsOut.fold(0, (a, x) => a + x.expected);
-    final debtIn = p.debtsIn.fold(0, (a, x) => a + x.expected);
-    final inc = p.income.fold(0, (a, x) => a + x.expected);
-    final exp = p.expenses.fold(0, (a, x) => a + x.expected);
+    // The freelance weekly party's money is apart from the debts: it is theirs, paid week by week.
+    final debtOut = p.debtsOut.where((x) => x.key != 'f').fold(0, (a, x) => a + x.actual);
+    final freelance = p.debtsOut.where((x) => x.key == 'f').fold(0, (a, x) => a + x.actual);
+    final debtIn = p.debtsIn.fold(0, (a, x) => a + x.actual);
+    final inc = p.income.fold(0, (a, x) => a + x.actual);
+    final exp = p.expenses.fold(0, (a, x) => a + x.actual);
     return Scaffold(
       appBar: AppBar(
         title: const Text('الميزانية'),
@@ -168,6 +170,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                           if (debtIn > 0) row('ديون تُسدَّد لك', debtIn, color: incomeColor),
                           row('المصروفات المتوقعة لكامل الشهر', exp, color: expenseColor),
                           if (debtOut > 0) row('أقساط وديون عليك', debtOut, color: expenseColor),
+                          if (freelance > 0) row('مستحق العمل الحر (الأسبوعي)', freelance, color: expenseColor),
                           const Divider(),
                           row(
                             p.net >= 0 ? 'يتبقى لك من هذا الشهر' : 'العجز في هذا الشهر',
@@ -289,10 +292,18 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                     month: p.month,
                     kind: TxnKind.expense,
                   ),
-                  if (p.debtsOut.isNotEmpty)
+                  if (p.debtsOut.any((x) => x.key != 'f'))
                     _Lines(
                       title: 'أقساط وديون عليك',
-                      lines: p.debtsOut,
+                      lines: p.debtsOut.where((x) => x.key != 'f').toList(),
+                      current: current,
+                      color: expenseColor,
+                      month: p.month,
+                    ),
+                  if (p.debtsOut.any((x) => x.key == 'f'))
+                    _Lines(
+                      title: 'العمل الحر (يُسلَّم أسبوعياً)',
+                      lines: p.debtsOut.where((x) => x.key == 'f').toList(),
                       current: current,
                       color: expenseColor,
                       month: p.month,
@@ -347,7 +358,7 @@ class _Lines extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final total = lines.fold(0, (a, x) => a + x.expected);
+    final total = lines.fold(0, (a, x) => a + x.actual);
     return Card(
       child: ExpansionTile(
         key: PageStorageKey('budget-lines-$title'),
@@ -676,16 +687,17 @@ class _BudgetFormState extends State<_BudgetForm> {
   }
 }
 
-/// A bar of what is done (green) and what is left (red) of [total]; over it:
-/// all red with how much over.
+/// A bar of [total]: green what is done, light grey what is left of it, and
+/// red what went over it.
 class ProgressSplit extends StatelessWidget {
   final int done, total;
   const ProgressSplit({super.key, required this.done, required this.total});
 
   @override
   Widget build(BuildContext context) {
-    final over = done > total;
-    final left = total - done;
+    final inside = done > total ? total : done;
+    final left = total - inside;
+    final over = done > total ? done - total : 0;
     Widget part(int flex, Color c) => Expanded(
       flex: flex,
       child: Container(height: 8, color: c),
@@ -693,9 +705,12 @@ class ProgressSplit extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: Row(
-        children: over
-            ? [part(1, expenseColor)]
-            : [if (done > 0) part(done, incomeColor), if (left > 0) part(left, expenseColor.withValues(alpha: 0.35))],
+        spacing: 1,
+        children: [
+          if (inside > 0) part(inside, incomeColor),
+          if (left > 0) part(left, Theme.of(context).colorScheme.outlineVariant),
+          if (over > 0) part(over, expenseColor),
+        ],
       ),
     );
   }
@@ -714,6 +729,7 @@ class _MonthCharts extends StatelessWidget {
     final theme = Theme.of(context);
     int done(List<PlanLine> l) => l.fold(0, (a, x) => a + x.done);
     int all(List<PlanLine> l) => l.fold(0, (a, x) => a + x.expected);
+    final debts = p.debtsOut.where((x) => x.key != 'f').toList();
     Widget bar(String label, List<PlanLine> l, String verb) {
       final d = done(l), t = all(l);
       if (t == 0) return const SizedBox();
@@ -726,22 +742,27 @@ class _MonthCharts extends StatelessWidget {
               children: [
                 Expanded(child: Text(label)),
                 Text(
-                  d >= t ? 'مكتمل ✓' : '$verb ${formatMoney(d)} من ${formatMoney(t)}',
+                  d > t && verb == 'صُرف'
+                      ? 'صُرف ${formatMoney(d)}، زاد ${formatMoney(d - t)}'
+                      : d >= t
+                      ? 'مكتمل ✓'
+                      : '$verb ${formatMoney(d)} من ${formatMoney(t)}',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
             ),
             const SizedBox(height: 4),
-            ProgressSplit(done: d, total: t),
+            // More income than expected is not «over»: the bar is all green.
+            ProgressSplit(done: d, total: verb == 'وصل' && d > t ? d : t),
           ],
         ),
       );
     }
 
     // Where the spending goes: the biggest lines, the rest together.
-    final lines = [...p.expenses.where((l) => l.expected > 0)]..sort((a, b) => b.expected.compareTo(a.expected));
+    final lines = [...p.expenses.where((l) => l.actual > 0)]..sort((a, b) => b.actual.compareTo(a.actual));
     final top = lines.take(6).toList();
-    final rest = lines.skip(6).fold(0, (a, l) => a + l.expected);
+    final rest = lines.skip(6).fold(0, (a, l) => a + l.actual);
     const palette = [0xFFE53935, 0xFF1E88E5, 0xFFFB8C00, 0xFF8E24AA, 0xFF00897B, 0xFF6D4C41, 0xFF9E9E9E];
     Color colorOf(int i, PlanLine? l) {
       final c = l?.categoryId == null ? null : s.category(l!.categoryId)?.color;
@@ -749,7 +770,7 @@ class _MonthCharts extends StatelessWidget {
     }
 
     final slices = [
-      for (var i = 0; i < top.length; i++) (top[i].name, top[i].expected, colorOf(i, top[i])),
+      for (var i = 0; i < top.length; i++) (top[i].name, top[i].actual, colorOf(i, top[i])),
       if (rest > 0) ('غيرها', rest, Color(palette.last)),
     ];
     final total = slices.fold(0, (a, x) => a + x.$2);
@@ -764,7 +785,7 @@ class _MonthCharts extends StatelessWidget {
               Text('وضعك هذا الشهر', style: theme.textTheme.titleSmall),
               bar('الدخل', [...p.income, ...p.debtsIn], 'وصل'),
               bar('المصروفات', p.expenses, 'صُرف'),
-              bar('الأقساط والديون', p.debtsOut, 'سُدّد'),
+              bar('الأقساط والديون', debts, 'سُدّد'),
               const SizedBox(height: 16),
             ],
             if (total > 0) ...[
@@ -841,7 +862,7 @@ class _EndBalanceChart extends StatelessWidget {
     final lo = values.fold<double>(0, (a, v) => v < a ? v : a);
     final pad = (hi - lo) * 0.1 + 1;
     return SizedBox(
-      height: 140,
+      height: 170,
       child: BarChart(
         BarChartData(
           maxY: hi + pad,
@@ -855,7 +876,8 @@ class _EndBalanceChart extends StatelessWidget {
             topTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 18,
+                interval: 1,
+                reservedSize: 28,
                 getTitlesWidget: (v, meta) => SideTitleWidget(
                   meta: meta,
                   child: Text(
@@ -868,7 +890,8 @@ class _EndBalanceChart extends StatelessWidget {
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 22,
+                interval: 1,
+                reservedSize: 28,
                 getTitlesWidget: (v, meta) => SideTitleWidget(
                   meta: meta,
                   child: Text(

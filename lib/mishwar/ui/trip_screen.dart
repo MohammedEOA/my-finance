@@ -1692,7 +1692,9 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
   final key = await app.recordTrip(t, accountId, payAccountId: payAccountId);
-  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId);
+  // The week's freelance expenses so far come off the week's total in the message.
+  final costs = app.freelanceWeekCosts(TripMoney.weekOfMoment(DateTime.now()), before: DateTime.now());
+  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs);
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
   // The kilometres for the reports, in the background.
