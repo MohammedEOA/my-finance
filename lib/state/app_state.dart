@@ -317,9 +317,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<CarLog> _allCarLogs = [];
   List<ShopPurchase> _allHistory = [];
   List<ShopPurchase> shopHistory = [];
-
-  /// Who deleted or changed a product or a brand of the shopping list, newest first.
-  List<ShopChange> shopChanges = [];
   List<ShopItem> shopItems = [];
 
   /// Extra lines of products bought in a second brand this time (`<item>~<brand>`).
@@ -568,11 +565,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _brandLines = _allShop.where((x) => x.spaceId == listSpaceId && isBrandLine(x.id)).toList();
     shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
     wishlist = _allWish.where((x) => x.spaceId == wishSpaceId).toList();
-    shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId && !ShopChange.isChange(x)).toList();
-    shopChanges = [
-      for (final x in _allHistory)
-        if (x.spaceId == listSpaceId && ShopChange.isChange(x)) ShopChange(x),
-    ]..sort((a, b) => b.at.compareTo(a.at));
+    shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId).toList();
     carParts = _allParts.where((x) => x.spaceId == currentSpaceId).toList();
     carLogs = _allCarLogs.where((x) => x.spaceId == currentSpaceId).toList();
   }
@@ -1324,17 +1317,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
       return;
     }
     final old = shopItem(i.id);
-    if (old != null && !isBrandLine(i.id)) {
-      final what = [
-        if (old.name != i.name) 'الاسم: ${old.name} ← ${i.name}',
-        if (old.section != i.section) 'القسم: ${old.section} ← ${i.section}',
-        if (old.subsection != i.subsection) 'القسم الفرعي: ${old.subsection} ← ${i.subsection}',
-        if (old.qty != i.qty) 'الوحدة: ${old.qty} ← ${i.qty}',
-        if (old.stdQty != i.stdQty) 'الكمية المعتادة: ${old.stdQty} ← ${i.stdQty}',
-        if (old.note != i.note) 'الملاحظة',
-      ];
-      if (what.isNotEmpty) await _logShopChange('edit-item', i.id, old.name, {'item': old.toMap()}, what);
-    }
     // Back on the list after a «could not buy it»: the note goes.
     if (i.needed && ShopCancel.isMark(i.requestedBy)) i = i.copyWith(requestedBy: me);
     if (i.needed && (old == null || !old.needed) && i.requestedBy.isEmpty) i = i.copyWith(requestedBy: me);
@@ -1491,12 +1473,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> setInCart(ShopItem i, bool v) => saveShopItem(i.copyWith(inCart: v));
 
   Future<void> deleteShopItem(String id) async {
-    if (shopItems.where((i) => i.id == id).firstOrNull case final item?) {
-      await _logShopChange('del-item', item.id, item.name, {
-        'item': item.toMap(),
-        'brands': [for (final b in shopBrands.where((b) => b.itemId == id)) b.toMap()],
-      });
-    }
     for (final v in _brandLines.where((v) => baseShopId(v.id) == id)) {
       await _db.deleteRow('shop_items', v.id);
     }
@@ -1514,18 +1490,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
     if (b.price != null && old?.price != b.price) {
       row = {...row, 'prev_price': old?.price, 'price_date': dayString(DateTime.now())};
     }
-    if (old != null) {
-      final what = [
-        if (old.brand != b.brand) 'الماركة: ${old.brand} ← ${b.brand}',
-        if (old.size != b.size) 'الحجم: ${old.size} ← ${b.size}',
-        if (old.price != b.price)
-          'السعر: ${old.price == null ? '—' : formatMoney(old.price!)} ← ${b.price == null ? '—' : formatMoney(b.price!)}',
-        if (old.store != b.store) 'المتجر: ${old.store} ← ${b.store}',
-        if (old.barcode != b.barcode) 'الباركود',
-        if (old.comment != b.comment) 'الملاحظة',
-      ];
-      if (what.isNotEmpty) await _logShopChange('edit-brand', b.itemId, _brandTitle(old), {'brand': old.toMap()}, what);
-    }
     if (b.preferred) {
       for (final o in shopBrands.where((x) => x.itemId == b.itemId && x.id != b.id && x.preferred)) {
         await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), listSpaceId);
@@ -1536,9 +1500,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> deleteBrand(String id) async {
-    if (shopBrands.where((b) => b.id == id).firstOrNull case final b?) {
-      await _logShopChange('del-brand', b.itemId, _brandTitle(b), {'brand': b.toMap()});
-    }
     // Its extra lines on the list go with it.
     for (final l in _brandLines.where((l) => l.brandId == id).toList()) {
       await _db.deleteRow('shop_items', l.id);
@@ -1583,88 +1544,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
       target.spaceId,
     );
     await _afterLocalChange();
-  }
-
-  String _brandTitle(ShopBrand b) {
-    final item = shopItems.where((i) => i.id == b.itemId).firstOrNull?.name ?? '';
-    return [item, b.brand, b.size].where((x) => x.isNotEmpty).join(' - ');
-  }
-
-  Future<void> _logShopChange(
-    String kind,
-    String itemId,
-    String name,
-    Map<String, Object?> before, [
-    List<String> what = const [],
-  ]) => _db.insertRows('shop_history', [
-    {
-      'id': newId(),
-      'item_id': itemId,
-      'name': name,
-      'brand': jsonEncode({...before, if (what.isNotEmpty) 'what': what.join('، ')}),
-      'qty': 0,
-      'unit': '#$kind',
-      'price': null,
-      'date': DateTime.now().toIso8601String(),
-      'bought_by': me,
-    },
-  ], listSpaceId);
-
-  /// Brings back what [c] deleted or changed. A deleted product or brand comes
-  /// back as a new one (its old id stays deleted). False when its product is gone.
-  Future<bool> restoreShopChange(ShopChange c) async {
-    final d = c.data;
-    Map<String, Object?> map(Object? m) => (m as Map).cast<String, Object?>();
-    switch (c.kind) {
-      case 'del-item':
-        final id = newId();
-        await _db.saveRow(
-          'shop_items',
-          ShopItem.fromMap({...map(d['item']), 'id': id, 'brand_id': null}).copyWith(inCart: false).toMap(),
-          listSpaceId,
-        );
-        for (final b in (d['brands'] as List? ?? const [])) {
-          await _db.saveRow('shop_brands', {...map(b), 'id': newId(), 'item_id': id}, listSpaceId);
-        }
-      case 'del-brand':
-        final b = map(d['brand']);
-        if (shopItems.every((i) => i.id != b['item_id'])) return false;
-        await _db.saveRow('shop_brands', {...b, 'id': newId(), 'preferred': 0}, listSpaceId);
-      case 'edit-item':
-        final now = shopItems.where((i) => i.id == c.row.itemId).firstOrNull;
-        if (now == null) return false;
-        final was = ShopItem.fromMap(map(d['item']));
-        // The old name and place; the shopping list as it is now.
-        await _db.saveRow(
-          'shop_items',
-          now
-              .copyWith(
-                name: was.name,
-                section: was.section,
-                subsection: was.subsection,
-                qty: was.qty,
-                note: was.note,
-                stdQty: was.stdQty,
-                pos: was.pos,
-                sectionPos: was.sectionPos,
-                subPos: was.subPos,
-              )
-              .toMap(),
-          listSpaceId,
-        );
-      case 'edit-brand':
-        final b = map(d['brand']);
-        if (shopBrands.every((x) => x.id != b['id'])) return false;
-        await _db.saveRow('shop_brands', b, listSpaceId);
-    }
-    await _db.saveRow('shop_history', {
-      ...c.row.toMap(),
-      'date': c.at.toIso8601String(),
-      'unit': '#${c.kind}+r',
-      'brand': jsonEncode({...d, 'restored_by': me, 'restored_at': DateTime.now().toIso8601String()}),
-    }, listSpaceId);
-    await _afterLocalChange();
-    return true;
   }
 
   ShopBrand? brandByBarcode(String code) => shopBrands.where((b) => b.barcode == code).firstOrNull;

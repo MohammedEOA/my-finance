@@ -104,14 +104,10 @@ class _ShopTabState extends State<ShopTab> {
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
                     }
                     if (v == 2) pickListBackground(context);
-                    if (v == 3) {
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopChangesScreen()));
-                    }
                   },
                   itemBuilder: (_) => [
                     if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
                     const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
-                    const PopupMenuItem(value: 3, child: Text('سجل التغييرات (الحذف والتعديل)')),
                     const PopupMenuItem(value: 2, child: Text('خلفية القائمة')),
                   ],
                 ),
@@ -636,7 +632,7 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text('حذف «${item.name}»؟'),
-        content: const Text('تُحذف معه ماركاته وأسعاره، ويمكن استرجاعه من «سجل التغييرات».'),
+        content: const Text('تُحذف معه ماركاته وأسعاره.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
