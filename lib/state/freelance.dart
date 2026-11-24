@@ -651,8 +651,9 @@ extension Freelance on AppState {
     required DateTime date,
     required String note,
     String? payAccountId,
+    String? key,
   }) async {
-    final key = newId();
+    key ??= newId();
     final day = DateTime(date.year, date.month, date.day);
     if (mine > 0) {
       await saveTxn(

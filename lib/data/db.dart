@@ -522,13 +522,17 @@ class AppDatabase {
 
   /// Applies a row from the cloud unless this phone holds a newer unsent edit.
   Future<void> applyRemote(String table, Map<String, Object?> row) async {
-    final local = await db.query(table, columns: ['dirty', 'updated_at'], where: 'id = ?', whereArgs: [row['id']]);
-    if (local.isNotEmpty &&
-        local.first['dirty'] == 1 &&
-        (local.first['updated_at'] as String).compareTo(row['updated_at'] as String) > 0) {
+    final local = await db.query(table, where: 'id = ?', whereArgs: [row['id']]);
+    if (local.isEmpty) {
+      await db.insert(table, {...row, 'dirty': 0}, conflictAlgorithm: ConflictAlgorithm.replace);
       return;
     }
-    await db.insert(table, {...row, 'dirty': 0}, conflictAlgorithm: ConflictAlgorithm.replace);
+    final l = local.first;
+    if (l['dirty'] == 1 && (l['updated_at'] as String).compareTo(row['updated_at'] as String) > 0) return;
+    // A server without a newer column (receipt, for_month) sends rows without
+    // it: the value here is kept, and stays waiting to be sent once it has it.
+    final waiting = l['dirty'] == 1 && l.keys.any((k) => k != 'dirty' && !row.containsKey(k) && l[k] != null);
+    await db.insert(table, {...l, ...row, 'dirty': waiting ? 1 : 0}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // ---------- accounts ----------

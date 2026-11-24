@@ -28,10 +28,20 @@ extension TripMoney on AppState {
 
   /// Records [t] and returns the receipt key.
   /// [payAccountId]: where the specialists paid now were paid from (the same account when null).
+  ///
+  /// The key starts with the trip's own, so a press of «وصلت» that was cut
+  /// short (the app closed between two records) is redone whole, never twice.
   Future<String> recordTrip(Trip t, String accountId, {DateTime? at, String? payAccountId}) async {
     await toPersonalSpace();
     final cat = freelanceIncomeCategory ?? categoriesOf(TxnKind.income).firstOrNull?.id;
+    final base = TripMoney.tripReceiptKey(t);
+    // Whatever an earlier press wrote (finished or cut short) goes first. Its
+    // ids can't be written again once deleted, so each press adds a few digits.
+    for (final r in freelanceReceipts.where((r) => r.id.startsWith(base)).toList()) {
+      await deleteFreelance(r.id);
+    }
     return saveTripReceipt(
+      key: '$base${newId().substring(0, 6)}',
       // «مندوب» and the fixed extra are mine; the extra is kept from the session.
       mine: t.fees + t.rates.bonus,
       owed: t.owed,
@@ -45,6 +55,11 @@ extension TripMoney on AppState {
       note: '$tripNotePrefix${t.no}',
     );
   }
+
+  /// The receipt key of a trip: its id in hex (receipt keys are hex).
+  static String tripReceiptKey(Trip t) => RegExp(r'^[0-9a-f]+$').hasMatch(t.id)
+      ? t.id
+      : t.id.codeUnits.map((c) => c.toRadixString(16).padLeft(4, '0')).join();
 
   /// The freelance week of a moment (Saturday 4 am to Saturday 4 am).
   static DateTime weekOfMoment(DateTime d) => freelanceWeekOf(freelanceWorkDay(d));

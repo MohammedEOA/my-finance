@@ -120,6 +120,33 @@ void main() {
       expect((await db.dirtyRows('accounts')), isEmpty);
     });
 
+    test('a server without a newer column: the value is kept here and stays waiting to be sent', () async {
+      final cash = s.accounts.first;
+      final inc = s.categoriesOf(TxnKind.income).first.id;
+      await s.saveTxn(
+        Txn(
+          id: 'sal',
+          kind: TxnKind.income,
+          amount: 900000,
+          accountId: cash.id,
+          categoryId: inc,
+          date: DateTime(2026, 11, 27),
+          forMonth: '2026-12',
+        ),
+      );
+      final local = (await db.dirtyRows('transactions')).firstWhere((r) => r['id'] == 'sal');
+      expect(local['for_month'], '2026-12');
+      // The old server sends the row back without the column.
+      final remote = Map<String, Object?>.of(local)
+        ..remove('dirty')
+        ..remove('for_month')
+        ..remove('receipt');
+      await db.applyRemote('transactions', remote);
+      final after = (await db.dirtyRows('transactions')).where((r) => r['id'] == 'sal').toList();
+      expect(after, hasLength(1), reason: 'still waiting for the server');
+      expect(after.single['for_month'], '2026-12');
+    });
+
     test('signing in moves pre-login rows into the personal space; spaces filter data', () async {
       await db.reassignSpace(personalSpace, 'p-1');
       await db.replaceSpaces(const [

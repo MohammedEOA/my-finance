@@ -386,14 +386,21 @@ class SyncService extends ChangeNotifier {
             break; // keep the rows dirty until the server has the table
           }
           if (e.code == 'PGRST204' && t == 'transactions') {
-            // Server lacks a newer column (receipt, for_month): send the rest of the data anyway.
+            // Server lacks a newer column (receipt, for_month): send the rest of the data anyway,
+            // and keep the rows waiting, so the whole of them goes once the server is updated.
             serverOutdated = true;
             await _c.from(t).upsert([
               for (final r in payload)
-                r
+                Map.of(r)
                   ..remove('receipt')
                   ..remove('for_month'),
             ]);
+            for (final r in chunk) {
+              if (r['receipt'] == null && r['for_month'] == null) {
+                await _db.markClean(t, r['id'] as String, r['updated_at'] as String);
+              }
+            }
+            continue;
           } else if (e.code == 'PGRST204') {
             serverOutdated = true; // a newer column is missing on the server
             break;
