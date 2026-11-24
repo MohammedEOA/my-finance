@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'models.dart' show dayString;
 
 /// Purchases: the recurring shopping list, its brands, the wishlist and the car.
@@ -460,4 +462,36 @@ class ShopPurchase {
     'date': dayString(date),
     'bought_by': boughtBy,
   };
+}
+
+/// A change to a product or a brand of a shared shopping list (who, when,
+/// what it was before), kept with the purchase history so the whole family
+/// sees it and can bring the old one back. Stored as a history row whose
+/// unit starts with `#`: `#del-item`, `#edit-item`, `#del-brand`, `#edit-brand`
+/// (`+r` once restored); the row's `brand` holds the state before, as JSON.
+class ShopChange {
+  final ShopPurchase row;
+  const ShopChange(this.row);
+
+  static bool isChange(ShopPurchase p) => p.unit.startsWith('#');
+
+  String get kind => row.unit.substring(1).replaceAll('+r', '');
+  bool get restored => row.unit.endsWith('+r');
+  bool get deleted => kind.startsWith('del');
+  bool get isBrand => kind.endsWith('brand');
+  String get name => row.name;
+  String get by => row.boughtBy;
+  DateTime get at => row.date;
+
+  Map<String, Object?> get data {
+    try {
+      return (jsonDecode(row.brand) as Map).cast<String, Object?>();
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// What changed, in words («السعر: 11 ر.س ← 12 ر.س»).
+  String get what => (data['what'] as String?) ?? '';
+  String get restoredBy => (data['restored_by'] as String?) ?? '';
 }

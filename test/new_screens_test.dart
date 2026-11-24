@@ -36,6 +36,7 @@ import 'package:my_finance/ui/requests_ui.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/ui/reports_screen.dart';
+import 'package:my_finance/ui/shop_scan.dart';
 import 'package:my_finance/ui/shop_tab.dart';
 import 'package:my_finance/ui/tools_screens.dart';
 import 'package:my_finance/ui/txns_screen.dart';
@@ -568,6 +569,52 @@ void main() {
     expect(find.textContaining('الأرخص للكيلو: الشعلان 5 كيلو'), findsOneWidget);
     expect(find.textContaining('«الوليمة»'), findsOneWidget);
     expect(find.textContaining(RegExp('^${RegExp.escape(formatMoney(900))} للكيلو')), findsOneWidget);
+  });
+
+  testWidgets('shopping: who deleted or changed a product or a brand, and bringing it back', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    var who = 'sara';
+    s.whoAmI = () => who;
+    await tester.runAsync(() async {
+      await s.saveShopItem(const ShopItem(id: 'm', name: 'حليب', qty: 'لتر'));
+      await s.saveBrand(const ShopBrand(id: 'mb', itemId: 'm', brand: 'المراعي', size: '2 لتر', price: 1100));
+      await s.saveBrand(const ShopBrand(id: 'nb', itemId: 'm', brand: 'نادك', size: '2 لتر', price: 1000));
+      await s.saveShopItem(const ShopItem(id: 'b', name: 'خبز'));
+      await s.saveBrand(const ShopBrand(id: 'bb', itemId: 'b', brand: 'لوزين', price: 500));
+      // Nothing logged for adding, or for putting on the list.
+      await s.setNeeded(s.shopItem('m')!, true);
+      expect(s.shopChanges, isEmpty);
+      await s.saveBrand(const ShopBrand(id: 'mb', itemId: 'm', brand: 'المراعي', size: '2 لتر', price: 1250));
+      await s.saveShopItem(s.shopItem('m')!.copyWith(name: 'حليب طازج'));
+      await s.deleteBrand('nb');
+      who = 'mohamed';
+      await s.deleteShopItem('b');
+    });
+    expect(s.shopChanges.map((c) => (c.kind, c.by)), [
+      ('del-item', 'mohamed'),
+      ('del-brand', 'sara'),
+      ('edit-item', 'sara'),
+      ('edit-brand', 'sara'),
+    ]);
+    expect(s.shopChanges[3].what, 'السعر: ${formatMoney(1100)} ← ${formatMoney(1250)}');
+    // The purchase history does not show them.
+    expect(s.shopHistory, isEmpty);
+    await show(tester, s, const ShopChangesScreen(), name: 'shop_changes');
+    expect(find.text('استرجاع'), findsNWidgets(4));
+    await tester.runAsync(() async {
+      for (final c in s.shopChanges.toList()) {
+        expect(await s.restoreShopChange(c), isTrue);
+      }
+    });
+    expect(s.shopItems.map((i) => i.name), containsAll(['حليب', 'خبز']));
+    final bread = s.shopItems.firstWhere((i) => i.name == 'خبز');
+    expect(s.brandsOf(bread.id).map((b) => b.brand), ['لوزين']);
+    final milk = s.shopItem('m')!;
+    expect((milk.name, milk.needed), ('حليب', true));
+    expect(s.brandsOf('m').map((b) => (b.brand, b.price)), containsAll([('المراعي', 1100), ('نادك', 1000)]));
+    expect(s.shopChanges.every((c) => c.restored && c.restoredBy == 'mohamed'), isTrue);
+    await tester.pump();
+    expect(find.text('استرجاع'), findsNothing);
   });
 
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (
