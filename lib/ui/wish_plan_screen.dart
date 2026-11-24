@@ -7,8 +7,6 @@ import '../state/forecast.dart';
 import '../util/format.dart';
 import 'widgets.dart';
 
-const _installmentChoices = [1, 2, 3, 4, 6, 10, 12, 24];
-
 /// «مجدول: ديسمبر 2026 · 4 أقساط».
 String wishScheduleText(AppState s, WishItem w) {
   final m = s.wishMonth(w.id);
@@ -178,6 +176,7 @@ Future<void> pickWishMonth(BuildContext context, WishItem w) async {
   final now = DateTime.now();
   var month = s.wishMonth(w.id);
   var n = s.wishInstallments(w.id);
+  final count = TextEditingController(text: n > 1 ? '$n' : '');
   final months = [DateTime(now.year, now.month), DateTime(now.year, now.month + 1)];
   final picked = await showModalBottomSheet<(DateTime?, int)>(
     context: context,
@@ -188,7 +187,7 @@ Future<void> pickWishMonth(BuildContext context, WishItem w) async {
         final price = w.price ?? 0;
         return SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(ctx).bottom),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -196,19 +195,11 @@ Future<void> pickWishMonth(BuildContext context, WishItem w) async {
                 Text('متى تشتري «${w.name}»؟', style: theme.textTheme.titleMedium),
                 if (price > 0) Text('السعر ${formatMoney(price)}', style: theme.textTheme.bodySmall),
                 const SizedBox(height: 12),
-                Text('طريقة الدفع', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final c in _installmentChoices)
-                      ChoiceChip(
-                        label: Text(c == 1 ? 'دفعة واحدة' : '$c أقساط'),
-                        selected: n == c,
-                        onSelected: (_) => set(() => n = c),
-                      ),
-                  ],
+                TextField(
+                  controller: count,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'عدد الأقساط', helperText: '1 أو فارغ = دفعة واحدة'),
+                  onChanged: (v) => set(() => n = _count(v)),
                 ),
                 if (n > 1 && price > 0)
                   Padding(
@@ -268,6 +259,13 @@ Future<void> pickWishMonth(BuildContext context, WishItem w) async {
     ),
   );
   if (picked != null) await s.setWishMonth(w.id, picked.$1, installments: picked.$2);
+}
+
+/// The installments typed (Arabic digits too): 1 to 60, 1 when empty.
+int _count(String v) {
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  final t = v.trim().split('').map((c) => ar.contains(c) ? '${ar.indexOf(c)}' : c).join();
+  return (int.tryParse(t) ?? 1).clamp(1, 60);
 }
 
 /// «توزيع تلقائي»: spreads the wishlist over a period, the month totals kept even.

@@ -361,7 +361,7 @@ void main() {
     // An item's installments are chosen in its sheet.
     await tester.tap(find.text('قسط 1 من 4'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('3 أقساط'));
+    await tester.enterText(find.widgetWithText(TextField, 'عدد الأقساط'), '٣');
     await tester.pumpAndSettle();
     expect(find.textContaining('شهرياً لمدة 3 أشهر'), findsOneWidget);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_installments.png'));
@@ -369,6 +369,34 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect((s.wishInstallments('pc'), s.wishMonth('pc')), (3, month(1)));
+  });
+
+  testWidgets('budget: this month in bars (green done, red left), spending by category, month ends as a chart', (
+    tester,
+  ) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 200000));
+      await s.saveWish(const WishItem(id: 'pc', category: 'عمل', name: 'لابتوب', price: 400000));
+      await s.setWishMonth('tv', DateTime(now.year, now.month));
+      await s.setWishMonth('pc', DateTime(now.year, now.month), installments: 4);
+    });
+    final w = s.planFor(now).expenses.firstWhere((l) => l.key == 'w');
+    expect(w.expected, 300000); // both together: 2000 + a quarter of 4000
+    await show(tester, s, const BudgetsScreen());
+    await tester.drag(find.byType(ListView).last, const Offset(0, -330));
+    await tester.pumpAndSettle();
+    expect(find.text('وضعك هذا الشهر'), findsOneWidget);
+    expect(find.text('أين يذهب المصروف المتوقع'), findsOneWidget);
+    expect(find.byType(ProgressSplit), findsWidgets);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/budget_charts.png'));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -700));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المصروفات حسب التصنيف'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('شاشة، لابتوب'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/budget_lines.png'));
   });
 
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
