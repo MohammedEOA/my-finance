@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/state/statement.dart';
@@ -139,6 +141,8 @@ void main() {
     final dump = jsonDecode(jsonEncode(await s.db.dumpAll())) as Map<String, dynamic>;
     expect(jsonEncode(dump), isNot(contains('stmt_')));
 
+    // A new phone: an empty database and no statements file.
+    StatementStore.dir = Directory.systemTemp.createTempSync('stmt');
     await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
     final db2 = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
     final s2 = AppState(db2);

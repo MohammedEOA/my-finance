@@ -97,6 +97,7 @@ class StatementStore {
   /// between two statements are not "missing from the statement".
   static Map<String, List<(DateTime, DateTime)>> _periods = {};
   static bool _loaded = false;
+  static Object? _owner;
 
   static Future<File?> _file() async {
     try {
@@ -147,6 +148,9 @@ extension Statements on AppState {
   /// Reads the statements file, and moves rows an earlier version kept in the
   /// settings (which go into backups) to it.
   Future<void> loadStatements() async {
+    // Read once per app start (load() runs after every edit).
+    if (identical(StatementStore._owner, this)) return;
+    StatementStore._owner = this;
     await StatementStore.load();
     final old = [
       for (final k in prefs.keys)
