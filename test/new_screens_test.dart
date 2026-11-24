@@ -318,57 +318,43 @@ void main() {
     expect(line(DateTime(now.year, now.month + 2)), isNull);
     await show(tester, s, const WishPlanScreen(), name: 'wish_plan');
     expect(find.text('غير مجدولة'), findsNothing);
-    expect(find.text(formatMoney(150000)), findsOneWidget);
   });
 
-  testWidgets('wishlist: installments and spreading everything over a year, totals per month', (tester) async {
+  testWidgets('wishlist schedule like the debt plan: an amount per month, ⟳ until the price is covered, spread', (
+    tester,
+  ) async {
     final s = (await tester.runAsync(seeded))!;
     final now = DateTime.now();
     DateTime month(int k) => DateTime(now.year, now.month + k);
+    WishItem w(String id) => s.wishlist.firstWhere((x) => x.id == id);
     await tester.runAsync(() async {
       await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 400000));
       await s.saveWish(const WishItem(id: 'sofa', category: 'البيت', name: 'كنب', price: 600000));
-      await s.saveWish(const WishItem(id: 'lamp', category: 'البيت', name: 'إضاءة', price: 30000));
       await s.saveWish(const WishItem(id: 'pc', category: 'عمل', name: 'لابتوب', price: 500000));
-      // The laptop: 4 installments from next month.
-      await s.setWishMonth('pc', month(1), installments: 4);
+      // An old schedule (month and installments) is read as equal parts.
+      await s.setPref('wish_at_tv', '${month(1).year}-${month(1).month.toString().padLeft(2, '0')}:2');
     });
-    expect(s.wishInstallments('pc'), 4);
-    expect(
-      [for (var k = 0; k < 6; k++) s.wishDueIn(s.wishlist.firstWhere((w) => w.id == 'pc'), month(k))?.$3],
-      [null, 125000, 125000, 125000, 125000, null],
-    );
-    // The sofa in 3 installments, then everything unscheduled spread over a year from next month.
-    await tester.runAsync(() async {
-      await s.setWishMonth('sofa', month(1), installments: 3);
-      await s.setWishMonth('sofa', null);
-      expect(s.wishInstallments('sofa'), 1);
-      await s.setPref('wish_at_sofa', null);
-      await s.spreadWishes(s.wishlist.where((w) => s.wishMonth(w.id) == null).toList(), from: month(1), months: 12);
-    });
-    final totals = [
-      for (var k = 0; k < 14; k++) s.planFor(month(k)).expenses.where((l) => l.key == 'w').firstOrNull?.expected ?? 0,
-    ];
-    expect(totals.fold(0, (a, b) => a + b), 1530000);
-    expect(totals.first, 0);
-    // Even: no month carries two big things on top of the laptop.
-    expect(totals.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(600000));
+    expect(s.wishIn(w('tv'), month(1)), 200000);
+    expect(s.wishIn(w('tv'), month(2)), 200000);
+    expect(s.wishLeftAfterPlan(w('tv')), 0);
     await show(tester, s, const WishPlanScreen());
-    await tester.tap(find.text(formatMonth(month(1))));
+    // Next month: 1500 for the laptop, repeated until its 5000 are covered.
+    await tester.tap(find.byType(ChoiceChip).at(1));
     await tester.pumpAndSettle();
-    expect(find.text('قسط 1 من 4'), findsOneWidget);
+    final row = find.ancestor(of: find.text('لابتوب'), matching: find.byType(ListTile));
+    await tester.enterText(find.descendant(of: row, matching: find.byType(TextField)), '1500');
+    await tester.tap(find.descendant(of: row, matching: find.byTooltip('كرر على الأشهر التالية')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpAndSettle();
+    expect([for (var k = 0; k < 6; k++) s.wishIn(w('pc'), month(k))], [0, 150000, 150000, 150000, 50000, 0]);
+    expect(find.text('مجموع ${formatMonth(month(1))}'), findsOneWidget);
+    expect(find.text(formatMoney(350000)), findsWidgets);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_plan.png'));
-    // An item's installments are chosen in its sheet.
-    await tester.tap(find.text('قسط 1 من 4'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'عدد الأقساط'), '٣');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('شهرياً لمدة 3 أشهر'), findsOneWidget);
-    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_installments.png'));
-    await tester.tap(find.text('حفظ'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
-    await tester.pumpAndSettle();
-    expect((s.wishInstallments('pc'), s.wishMonth('pc')), (3, month(1)));
+    // The sofa spread over 6 months from next month: 1000 a month.
+    await tester.runAsync(() => s.spreadWishes([w('sofa')], from: month(1), months: 6));
+    expect([for (var k = 1; k <= 6; k++) s.wishIn(w('sofa'), month(k))], List.filled(6, 100000));
+    // The budget line of next month: all three together.
+    expect(s.planFor(month(1)).expenses.firstWhere((l) => l.key == 'w').expected, 200000 + 150000 + 100000);
   });
 
   testWidgets('budget: this month in bars (green done, red left), spending by category, month ends as a chart', (
@@ -380,7 +366,7 @@ void main() {
       await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 200000));
       await s.saveWish(const WishItem(id: 'pc', category: 'عمل', name: 'لابتوب', price: 400000));
       await s.setWishMonth('tv', DateTime(now.year, now.month));
-      await s.setWishMonth('pc', DateTime(now.year, now.month), installments: 4);
+      await s.setWishPlan(s.wishlist.firstWhere((x) => x.id == 'pc'), DateTime(now.year, now.month), 100000);
     });
     final w = s.planFor(now).expenses.firstWhere((l) => l.key == 'w');
     expect(w.expected, 300000); // both together: 2000 + a quarter of 4000
