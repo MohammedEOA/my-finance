@@ -111,27 +111,87 @@ extension Forecast on AppState {
 
   static String _monthKey(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
 
-  /// The month a wishlist item is planned to be bought in («جدولة المقتنيات»).
+  /// The month a wishlist item is planned to be bought in («جدولة المقتنيات»),
+  /// its first installment when paid in installments.
   DateTime? wishMonth(String id) {
-    final p = prefs['wish_at_$id']?.split('-');
+    final p = prefs['wish_at_$id']?.split(':').first.split('-');
     if (p == null || p.length < 2) return null;
     return DateTime(int.parse(p[0]), int.parse(p[1]));
   }
 
-  Future<void> setWishMonth(String id, DateTime? month) =>
-      setPref('wish_at_$id', month == null ? null : _monthKey(month));
+  /// How many monthly installments it is paid in (1: at once).
+  int wishInstallments(String id) {
+    final p = prefs['wish_at_$id']?.split(':');
+    return p == null || p.length < 2 ? 1 : (int.tryParse(p[1]) ?? 1).clamp(1, 60);
+  }
 
-  /// Items not bought yet planned for [month] (this month: also those planned
-  /// for an earlier month and still not bought).
-  List<WishItem> wishPlannedIn(DateTime month, {DateTime? now}) {
+  Future<void> setWishMonth(String id, DateTime? month, {int? installments}) {
+    final n = installments ?? wishInstallments(id);
+    return setPref('wish_at_$id', month == null ? null : '${_monthKey(month)}${n > 1 ? ':$n' : ''}');
+  }
+
+  /// The month its first payment really falls in: a month gone by while not
+  /// bought moves to this month (the whole plan moves with it).
+  DateTime? wishStart(WishItem w, {DateTime? now}) {
     final n = now ?? DateTime.now();
+    final cur = DateTime(n.year, n.month);
+    final at = wishMonth(w.id);
+    if (at == null || w.bought) return null;
+    return at.isBefore(cur) ? cur : at;
+  }
+
+  /// What [w] asks in [month]: (installment number from 1, of how many, amount); null when nothing.
+  (int, int, int)? wishDueIn(WishItem w, DateTime month, {DateTime? now}) {
+    final start = wishStart(w, now: now);
+    final price = w.price ?? 0;
+    if (start == null || price <= 0) return null;
     final m = DateTime(month.year, month.month);
-    final current = m.year == n.year && m.month == n.month;
-    return [
-      for (final w in wishlist.where((w) => !w.bought))
-        if (wishMonth(w.id) case final at?)
-          if (at == m || (current && at.isBefore(m))) w,
-    ];
+    final n = wishInstallments(w.id);
+    final k = (m.year - start.year) * 12 + m.month - start.month;
+    if (k < 0 || k >= n) return null;
+    final part = price ~/ n;
+    return (k + 1, n, k == n - 1 ? price - part * (n - 1) : part);
+  }
+
+  /// Items not bought yet with a payment in [month], and what each asks.
+  List<(WishItem, int, int, int)> wishPlannedIn(DateTime month, {DateTime? now}) => [
+    for (final w in wishlist.where((w) => !w.bought))
+      if (wishDueIn(w, month, now: now) case (final k, final n, final a)) (w, k, n, a),
+  ];
+
+  /// Spreads [items] over [months] months from [from]: each starts where the
+  /// month totals stay the most even (the dearest placed first), keeping its
+  /// installments. Nothing else changes.
+  Future<void> spreadWishes(List<WishItem> items, {required DateTime from, required int months, DateTime? now}) async {
+    final start = DateTime(from.year, from.month);
+    final load = List<int>.filled(months, 0);
+    // What is already scheduled in the period and not being moved stays where it is.
+    final moving = {for (final w in items) w.id};
+    for (var i = 0; i < months; i++) {
+      for (final (w, _, _, a) in wishPlannedIn(DateTime(start.year, start.month + i), now: now)) {
+        if (!moving.contains(w.id)) load[i] += a;
+      }
+    }
+    final order = [...items.where((w) => (w.price ?? 0) > 0)]..sort((a, b) => (b.price ?? 0).compareTo(a.price ?? 0));
+    for (final w in order) {
+      final n = wishInstallments(w.id).clamp(1, months);
+      final part = (w.price ?? 0) ~/ n;
+      var best = 0, bestPeak = -1;
+      for (var s = 0; s + n <= months; s++) {
+        var peak = 0;
+        for (var j = s; j < s + n; j++) {
+          if (load[j] + part > peak) peak = load[j] + part;
+        }
+        if (bestPeak < 0 || peak < bestPeak) {
+          best = s;
+          bestPeak = peak;
+        }
+      }
+      for (var j = best; j < best + n; j++) {
+        load[j] += part;
+      }
+      await setWishMonth(w.id, DateTime(start.year, start.month + best), installments: n);
+    }
   }
 
   /// A line's amount set by hand for [month]: set for that month only, else
@@ -282,7 +342,7 @@ extension Forecast on AppState {
     final income = [...recIn, for (final c in categoriesOf(TxnKind.income)) ?cat(c, TxnKind.income)]
       ..sort((a, b) => b.expected.compareTo(a.expected));
     // Wishlist items scheduled for the month: one line, «مقتنيات».
-    final wishSum = wishPlannedIn(m, now: n).fold(0, (a, w) => a + (w.price ?? 0));
+    final wishSum = wishPlannedIn(m, now: n).fold(0, (a, x) => a + x.$4);
     final wish = wishSum > 0 || planFixed('w', m) != null
         ? PlanLine('مقتنيات', wishSum, basis: 'مقتنيات', key: 'w')
         : null;

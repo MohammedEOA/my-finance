@@ -321,6 +321,56 @@ void main() {
     expect(find.text(formatMoney(150000)), findsOneWidget);
   });
 
+  testWidgets('wishlist: installments and spreading everything over a year, totals per month', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    DateTime month(int k) => DateTime(now.year, now.month + k);
+    await tester.runAsync(() async {
+      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 400000));
+      await s.saveWish(const WishItem(id: 'sofa', category: 'البيت', name: 'كنب', price: 600000));
+      await s.saveWish(const WishItem(id: 'lamp', category: 'البيت', name: 'إضاءة', price: 30000));
+      await s.saveWish(const WishItem(id: 'pc', category: 'عمل', name: 'لابتوب', price: 500000));
+      // The laptop: 4 installments from next month.
+      await s.setWishMonth('pc', month(1), installments: 4);
+    });
+    expect(s.wishInstallments('pc'), 4);
+    expect(
+      [for (var k = 0; k < 6; k++) s.wishDueIn(s.wishlist.firstWhere((w) => w.id == 'pc'), month(k))?.$3],
+      [null, 125000, 125000, 125000, 125000, null],
+    );
+    // The sofa in 3 installments, then everything unscheduled spread over a year from next month.
+    await tester.runAsync(() async {
+      await s.setWishMonth('sofa', month(1), installments: 3);
+      await s.setWishMonth('sofa', null);
+      expect(s.wishInstallments('sofa'), 1);
+      await s.setPref('wish_at_sofa', null);
+      await s.spreadWishes(s.wishlist.where((w) => s.wishMonth(w.id) == null).toList(), from: month(1), months: 12);
+    });
+    final totals = [
+      for (var k = 0; k < 14; k++) s.planFor(month(k)).expenses.where((l) => l.key == 'w').firstOrNull?.expected ?? 0,
+    ];
+    expect(totals.fold(0, (a, b) => a + b), 1530000);
+    expect(totals.first, 0);
+    // Even: no month carries two big things on top of the laptop.
+    expect(totals.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(600000));
+    await show(tester, s, const WishPlanScreen());
+    await tester.tap(find.text(formatMonth(month(1))));
+    await tester.pumpAndSettle();
+    expect(find.text('قسط 1 من 4'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_plan.png'));
+    // An item's installments are chosen in its sheet.
+    await tester.tap(find.text('قسط 1 من 4'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 أقساط'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('شهرياً لمدة 3 أشهر'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_installments.png'));
+    await tester.tap(find.text('حفظ'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect((s.wishInstallments('pc'), s.wishMonth('pc')), (3, month(1)));
+  });
+
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     await show(tester, s, const BudgetsScreen());

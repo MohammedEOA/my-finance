@@ -625,7 +625,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Notifies once about each new request from a family member.
   /// Requests are announced once the family member has stopped adding for this long,
   /// so a whole list arrives as one notification.
-  Duration requestQuiet = const Duration(minutes: 3);
+  Duration requestQuiet = const Duration(minutes: 1);
   Timer? _requestTimer;
 
   Future<void> _notifyRequests() async {

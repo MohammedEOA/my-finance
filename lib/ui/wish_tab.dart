@@ -103,7 +103,7 @@ class _WishTile extends StatelessWidget {
     final sub = [
       if (w.requestedBy.isNotEmpty && w.requestedBy != me && !w.bought) 'طلبه ${st.nameOf(w.requestedBy)}',
       if (!w.bought)
-        if (st.wishMonth(w.id) case final m?) 'مجدول: ${formatMonth(m)}',
+        if (st.wishMonth(w.id) != null) wishScheduleText(st, w),
       if (w.detail.isNotEmpty) w.detail,
       if (w.bought && w.boughtDate != null) 'اشتُري ${formatShortDate(w.boughtDate!)}',
     ].join('\n');
@@ -252,12 +252,11 @@ class _WishFormState extends State<_WishForm> {
             if (widget.w != null && !widget.w!.bought)
               Consumer<AppState>(
                 builder: (context, st, _) {
-                  final m = st.wishMonth(widget.w!.id);
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.event_note),
-                    title: Text(m == null ? 'غير مجدول' : 'مجدول: ${formatMonth(m)}'),
-                    subtitle: const Text('شهر الشراء المخطط (يدخل الميزانية)'),
+                    title: Text(wishScheduleText(st, widget.w!)),
+                    subtitle: const Text('شهر الشراء أو الأقساط (يدخل الميزانية)'),
                     onTap: () => pickWishMonth(context, widget.w!),
                   );
                 },

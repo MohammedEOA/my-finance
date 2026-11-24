@@ -47,7 +47,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // Pick up changes made by family members while the app is open.
     HomeWidget.initiallyLaunchedFromHomeWidget().then(_fromWidget);
     _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
-    _timer = Timer.periodic(const Duration(minutes: 5), (_) => context.read<SyncService>().sync());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => context.read<SyncService>().sync());
     Reminders.tapped.addListener(_fromNotification);
     SharedIn.text.addListener(_fromShare);
     openTab.addListener(_openTab);
