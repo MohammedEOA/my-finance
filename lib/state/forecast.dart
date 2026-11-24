@@ -111,21 +111,8 @@ extension Forecast on AppState {
 
   static String _monthKey(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
 
-  static final Map<String, DateTime?> _wishTry = {};
-
-  /// What [compute] gives with [id] planned for [month], nothing saved.
-  T withWishAt<T>(String id, DateTime? month, T Function() compute) {
-    _wishTry[id] = month;
-    try {
-      return compute();
-    } finally {
-      _wishTry.remove(id);
-    }
-  }
-
   /// The month a wishlist item is planned to be bought in («جدولة المقتنيات»).
   DateTime? wishMonth(String id) {
-    if (_wishTry.containsKey(id)) return _wishTry[id];
     final p = prefs['wish_at_$id']?.split('-');
     if (p == null || p.length < 2) return null;
     return DateTime(int.parse(p[0]), int.parse(p[1]));

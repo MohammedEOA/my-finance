@@ -16,7 +16,6 @@ import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/runway.dart';
-import 'package:my_finance/state/wish_try.dart';
 import 'package:my_finance/state/statement.dart';
 import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
@@ -354,46 +353,6 @@ void main() {
     final r = s.runway();
     expect(find.text(formatMoney(r.knownOut)), findsWidgets);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/runway.png'));
-  });
-
-  testWidgets('wishlist: try buying this month or next month, nothing saved until chosen', (tester) async {
-    final s = (await tester.runAsync(seeded))!;
-    final n = DateTime.now();
-    final acc = s.accounts.first.id;
-    final next = DateTime(n.year, n.month + 1);
-    await tester.runAsync(() async {
-      final pay = DateTime(n.year, n.month, n.day + 9);
-      await s.saveRecurring(
-        Recurring(
-          id: 'sal',
-          kind: TxnKind.income,
-          amount: 1200000,
-          accountId: acc,
-          frequency: Frequency.monthly,
-          startDate: pay,
-          nextDate: pay,
-          note: 'الراتب',
-        ),
-      );
-      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 800000));
-      await s.setWishMonth('tv', DateTime(n.year, n.month));
-    });
-    final (now, later, base) = s.wishTry(s.wishlist.first);
-    expect(now.endThis, later.endThis - 800000);
-    expect(now.endNext, later.endNext);
-    expect(now.lowest, base.lowestAll - 800000);
-    // Put off: bought after the salary, the balance before it stays.
-    expect(later.lowest, base.lowestAll);
-    await show(tester, s, const WishPlanScreen());
-    await tester.tap(find.byTooltip('جرّب: هذا الشهر أم القادم؟'));
-    await tester.pumpAndSettle();
-    expect(find.text('جرّب قبل أن تقرر: شاشة'), findsOneWidget);
-    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/wish_try.png'));
-    expect(s.wishMonth('tv'), DateTime(n.year, n.month));
-    await tester.tap(find.textContaining('احفظ: '));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
-    await tester.pumpAndSettle();
-    expect(s.wishMonth('tv'), next);
   });
 
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
