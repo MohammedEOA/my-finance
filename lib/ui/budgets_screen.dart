@@ -8,6 +8,7 @@ import '../state/forecast.dart';
 import '../util/format.dart';
 import 'feedback.dart';
 import 'plan_edit_screen.dart';
+import 'runway_card.dart';
 import 'wish_plan_screen.dart';
 import 'widgets.dart';
 
@@ -154,6 +155,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 key: const PageStorageKey('budget-page'),
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
                 children: [
+                  if (current) const RunwayCard(),
                   Card(
                     color: theme.colorScheme.secondaryContainer,
                     child: Padding(
