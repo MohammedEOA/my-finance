@@ -4,6 +4,7 @@ import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/forecast.dart';
+import 'package:my_finance/state/runway.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -218,4 +219,75 @@ void main() {
     // Its next time next month: the whole bill.
     expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.firstWhere((l) => l.categoryId == cat).expected, 100000);
   });
+
+  test(
+    'runway: the lowest balance before the salary, from the payments with a day, the usual spending apart',
+    () async {
+      final n = DateTime.now();
+      final today = DateTime(n.year, n.month, n.day);
+      DateTime inDays(int k) => DateTime(n.year, n.month, n.day + k);
+      final acc = s.accounts.first.id;
+      final food = s.categoriesOf(TxnKind.expense).first;
+      final salaryCat = s.categoriesOf(TxnKind.income).first.id;
+      for (var k = 1; k <= 3; k++) {
+        await s.saveTxn(
+          Txn(
+            id: 'f$k',
+            kind: TxnKind.expense,
+            amount: 310000,
+            accountId: acc,
+            categoryId: food.id,
+            date: DateTime(n.year, n.month - k, 10),
+          ),
+        );
+      }
+      await s.saveTxn(
+        Txn(id: 'in', kind: TxnKind.income, amount: 500000, accountId: acc, categoryId: salaryCat, date: n),
+      );
+      Recurring rec(String id, TxnKind kind, int amount, DateTime at, String note) => Recurring(
+        id: id,
+        kind: kind,
+        amount: amount,
+        accountId: acc,
+        categoryId: kind == TxnKind.income ? salaryCat : null,
+        frequency: Frequency.monthly,
+        startDate: at,
+        nextDate: at,
+        confirm: kind == TxnKind.expense,
+        note: note,
+      );
+      await s.saveRecurring(rec('sal', TxnKind.income, 1000000, inDays(10), 'الراتب'));
+      await s.saveRecurring(rec('rent', TxnKind.expense, 250000, inDays(3), 'الإيجار'));
+      await s.saveRecurring(rec('net', TxnKind.expense, 30000, inDays(12), 'الإنترنت')); // after the salary
+      await s.saveDebt(
+        Debt(
+          id: 'loan',
+          direction: DebtDirection.iOwe,
+          person: 'خالد',
+          amount: 100000,
+          mode: DebtMode.lump,
+          startDate: n,
+          dueDate: inDays(5),
+        ),
+        const [],
+        accountId: acc,
+      );
+      final start = s.totalBalance;
+      final r = s.runway();
+      expect((r.until, r.untilName, r.days), (inDays(10), 'الراتب', 10));
+      expect(r.items.map((i) => (i.name, i.amount)), [('الإيجار', -250000), ('دين خالد', -100000)]);
+      expect((r.knownOut, r.endKnown), (350000, start - 350000));
+      expect((r.lowest, r.lowestDay, r.cause?.name), (start - 350000, inDays(5), 'دين خالد'));
+      // The usual food spending (3100 a month) for 10 days, kept apart.
+      expect(r.estimate, greaterThan(0));
+      expect(r.end, r.endKnown - r.estimate);
+      expect(r.enough, r.lowestAll >= 0);
+      expect(r.today, today);
+
+      // An overdue bill counts today, as late.
+      await s.saveRecurring(rec('water', TxnKind.expense, 5000, inDays(-2), 'الماء'));
+      final late = s.runway().items.firstWhere((i) => i.name == 'الماء');
+      expect((late.day, late.late), (today, true));
+    },
+  );
 }
