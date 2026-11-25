@@ -264,6 +264,25 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     t.groupMsg,
   ].join(' ');
 
+  /// Each word typed starts a word of the trip (numbers: anywhere, for phones),
+  /// so «سا» finds «سارة» but not a name that only has those letters inside it.
+  static bool _matches(String text, String query) {
+    final words = foldAr(text).split(RegExp(r'[\s،,·\-—]+'));
+    for (final q in foldAr(query).split(RegExp(r'\s+')).where((w) => w.isNotEmpty)) {
+      final ok = RegExp(r'^\d+$').hasMatch(q) ? words.any((w) => w.contains(q)) : words.any((w) => w.startsWith(q));
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   bool _inPeriod(Trip t) {
     final at = t.doneAt ?? t.createdAt;
     final now = DateTime.now();
@@ -389,7 +408,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             (_sid == null || t.specs.any((x) => x.sid == _sid)) &&
             (_transfer == null || (_transfer! ? t.transferred > 0 : t.collected > 0)) &&
             _hasState(app, t) &&
-            (_q.trim().isEmpty || matchesAr(_words(s, t), _q.trim())))
+            (_q.trim().isEmpty || _matches(_words(s, t), _q)))
           t,
     ];
     int sum(int Function(Trip) f) => shown.fold(0, (a, t) => a + f(t));
@@ -427,10 +446,39 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
             child: SearchBox(
+              controller: _search,
               hint: 'ابحث: رقم المشوار، الحي، المختص، جوال العميل، الخدمة…',
               onChanged: (v) => setState(() => _q = v),
             ),
           ),
+          // Specialists whose name starts with what is typed: one tap filters by them exactly.
+          if (_q.trim().isNotEmpty)
+            if ([
+                  for (final x in s.specialists)
+                    if (x.name.isNotEmpty && x.id != _sid && _matches(x.name, _q)) x,
+                ]
+                case final hits when hits.isNotEmpty)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: Row(
+                  children: [
+                    for (final x in hits.take(8))
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: ActionChip(
+                          avatar: const Icon(Icons.person_outline, size: 18),
+                          label: Text(x.name),
+                          onPressed: () => setState(() {
+                            _sid = x.id;
+                            _q = '';
+                            _search.clear();
+                          }),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
