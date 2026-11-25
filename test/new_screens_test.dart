@@ -22,6 +22,7 @@ import 'package:my_finance/ui/budgets_screen.dart';
 import 'package:my_finance/ui/plan_edit_screen.dart';
 import 'package:my_finance/ui/recurring_screen.dart';
 import 'package:my_finance/ui/wish_plan_screen.dart';
+import 'package:my_finance/ui/wish_tab.dart';
 import 'package:my_finance/ui/add_txn_screen.dart';
 import 'package:my_finance/ui/change_log_screen.dart';
 import 'package:my_finance/ui/debt_plan_screen.dart';
@@ -299,6 +300,26 @@ void main() {
     expect(find.textContaining("اختر"), findsNothing);
     final r = s.recurring.firstWhere((r) => r.amount == 75000);
     expect((r.once, r.confirm, r.frequencyLabel, r.timesLeft), (true, true, 'مرة واحدة', 1));
+  });
+
+  testWidgets('wishlist by priority: one list across categories, the installments sheet opens', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 200000));
+      await s.saveWish(const WishItem(id: 'pc', category: 'عمل', name: 'لابتوب', price: 400000));
+      await s.setWishPriority(['pc', 'tv']);
+      await s.setPref('wish_view', 'priority');
+    });
+    await show(tester, s, const Scaffold(body: WishTab()), name: 'wish_priority');
+    expect(find.text('1. لابتوب'), findsOneWidget);
+    expect(find.text('2. شاشة'), findsOneWidget);
+    expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
+    await tester.tap(find.text('2. شاشة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('شراء بالتقسيط'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ثم 3 أقساط × 500'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('wishlist items scheduled for a month are one «مقتنيات» line in that month\'s budget', (tester) async {

@@ -1765,9 +1765,46 @@ class AppState extends ChangeNotifier with FinanceQueries {
     }
   }
 
+  /// Bought by installments: [first] recorded on [date] as an expense, then
+  /// [count] monthly bills of [each] from the same day next month (a bill
+  /// reminder each month, in the recurring list and the budget).
+  Future<void> buyWishInInstallments(
+    WishItem w, {
+    required int first,
+    required int each,
+    required int count,
+    required String accountId,
+    String? categoryId,
+    DateTime? date,
+  }) async {
+    final n = date ?? DateTime.now();
+    final day = DateTime(n.year, n.month, n.day);
+    if (count > 0 && each > 0) {
+      var r = Recurring(
+        id: 'inst-${w.id}',
+        kind: TxnKind.expense,
+        amount: each,
+        accountId: accountId,
+        categoryId: categoryId,
+        note: 'قسط ${w.name}',
+        frequency: Frequency.monthly,
+        startDate: day,
+        nextDate: day,
+        confirm: true,
+      );
+      r = r.copyWith(nextDate: r.after(day));
+      await _db.saveRecurring(r.copyWith(endDate: r.lastOf(r.nextDate, count)), currentSpaceId);
+    }
+    await markWishBought(w, amount: first, accountId: accountId, categoryId: categoryId, date: n);
+  }
+
+  /// Its installments still to come (null: not bought by installments).
+  Recurring? wishInstallments(WishItem w) => recurring.where((r) => r.id == 'inst-${w.id}').firstOrNull;
+
   Future<void> unmarkWishBought(WishItem w) async {
     await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
     if (txns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
+    if (recurring.any((r) => r.id == 'inst-${w.id}')) await _db.deleteRecurring('inst-${w.id}');
     await _afterLocalChange();
   }
 
