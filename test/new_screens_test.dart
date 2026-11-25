@@ -302,6 +302,23 @@ void main() {
     expect((r.once, r.confirm, r.frequencyLabel, r.timesLeft), (true, true, 'مرة واحدة', 1));
   });
 
+  testWidgets('tapping a wishlist item in the schedule opens its own plan by month', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 200000));
+      await s.setWishMonth('tv', DateTime(now.year, now.month + 1));
+    });
+    await show(tester, s, const WishPlanScreen());
+    await tester.tap(find.text('شاشة'));
+    await tester.pumpAndSettle();
+    expect(find.text('جدولة شاشة'), findsOneWidget);
+    expect(find.text(formatMonth(DateTime(now.year, now.month + 1))), findsOneWidget);
+    await tester.tap(find.byTooltip('امسح جدولته'));
+    await tester.pumpAndSettle();
+    expect(s.wishMonth('tv'), isNull);
+  });
+
   testWidgets('wishlist by priority: one list across categories, the installments sheet opens', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     await tester.runAsync(() async {
