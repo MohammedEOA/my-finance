@@ -3,4 +3,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="mali_bank_sms.xml" />
     <exclude domain="file" path="bank_statements.json" />
+    <exclude domain="file" path="bank_statements.json.tmp" />
 </full-backup-content>

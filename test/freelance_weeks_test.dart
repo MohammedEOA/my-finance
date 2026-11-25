@@ -156,11 +156,21 @@ void main() {
 
   test('a freelance expense of the week comes off what the weekly party is owed for it', () async {
     final now = DateTime.now();
-    await receive(freelanceWeekOf(now), 30000);
+    await receive(freelanceWeekOf(freelanceWorkDay(now)), 30000);
     await s.addFreelanceCost('أكياس', 5000, bank, now);
     expect(s.freelanceWeeks().last.left, 25000);
-    expect(s.freelanceWeekCosts(now), 5000);
+    expect(s.freelanceWeekCosts(freelanceWorkDay(now)), 5000);
     final t = s.txns.firstWhere(Freelance.isFreelanceCost);
     expect((t.amount, t.accountId, t.note), (5000, bank, 'منصرف العمل الحر · أكياس'));
+  });
+
+  test('an expense on Saturday before 4 am is of the week that ends then', () async {
+    final sat = DateTime(2026, 11, 21, 2); // Saturday 2 am
+    await receive(DateTime(2026, 11, 14), 30000);
+    await s.addFreelanceCost('بنزين', 3000, bank, sat);
+    final t = s.txns.firstWhere(Freelance.isFreelanceCost);
+    expect(t.date, DateTime(2026, 11, 20));
+    expect(s.freelanceWeekCosts(DateTime(2026, 11, 14)), 3000);
+    expect(s.freelanceWeekCosts(DateTime(2026, 11, 21)), 0);
   });
 }

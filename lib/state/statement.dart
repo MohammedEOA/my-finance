@@ -126,21 +126,31 @@ class StatementStore {
     _loaded = true;
   }
 
-  static Future<void> _save() async {
+  /// Writes the file whole through a temporary one (also kept out of
+  /// backups), read back before it takes the old one's place: true when the
+  /// rows are now in the file.
+  static Future<bool> _save() async {
     final f = await _file();
-    if (f == null) return;
-    await f.writeAsString(
-      jsonEncode({
-        for (final e in _rows.entries)
-          e.key: {
-            'rows': [for (final r in e.value) r.toJson()],
-            'periods': [
-              for (final p in _periods[e.key] ?? const <(DateTime, DateTime)>[])
-                [StmtRow(p.$1, 0).day, StmtRow(p.$2, 0).day],
-            ],
-          },
-      }),
-    );
+    if (f == null) return false;
+    final text = jsonEncode({
+      for (final e in _rows.entries)
+        e.key: {
+          'rows': [for (final r in e.value) r.toJson()],
+          'periods': [
+            for (final p in _periods[e.key] ?? const <(DateTime, DateTime)>[])
+              [StmtRow(p.$1, 0).day, StmtRow(p.$2, 0).day],
+          ],
+        },
+    });
+    try {
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(text, flush: true);
+      if (await tmp.readAsString() != text) return false;
+      await tmp.rename(f.path);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }
 
@@ -156,15 +166,21 @@ extension Statements on AppState {
       for (final k in prefs.keys)
         if (k.startsWith('stmt_')) k,
     ];
+    final moved = <String>[];
     for (final k in old) {
       try {
         final rows = [for (final m in jsonDecode(prefs[k]!) as List) StmtRow.fromJson(m as Map<String, dynamic>)];
         StatementStore._rows.putIfAbsent(k.substring(5), () => rows);
         if (rows.isNotEmpty) StatementStore._periods[k.substring(5)] = [(rows.first.date, rows.last.date)];
-      } catch (_) {}
-      await setPref(k, null);
+        moved.add(k);
+      } catch (_) {} // unreadable: left in the settings, nothing is lost
     }
-    if (old.isNotEmpty) await StatementStore._save();
+    // The settings let go of the rows only once the file surely holds them.
+    if (moved.isNotEmpty && await StatementStore._save()) {
+      for (final k in moved) {
+        await setPref(k, null);
+      }
+    }
   }
 
   /// The statement rows kept for an account (on this phone only).
@@ -243,36 +259,64 @@ extension Statements on AppState {
       open.add(i);
     }
 
-    // 1. One row, one operation.
-    for (final i in [...open]) {
-      final r = rows[i];
-      for (var u = 0; u < units.length; u++) {
-        if (used.contains(u) || unitDay[u] != r.day || amountOf(units[u]) != r.amount) continue;
-        used.add(u);
-        matched[i] = [for (final t in units[u]) t.id];
-        open.remove(i);
-        break;
-      }
+    final possible = <({List<StmtRow> rows, List<List<Txn>> ops, String why})>[];
+    // 1. One row, one operation. More operations of that day and amount than
+    // rows: which one the bank has is not sure, so they are only possible.
+    final rowsBy = <String, List<int>>{}, unitsBy = <String, List<int>>{};
+    for (final i in open) {
+      (rowsBy['${rows[i].day}|${rows[i].amount}'] ??= []).add(i);
     }
-    // A bank fee and its VAT (15%): two rows in the bank, one fee in the app. Sure enough to tick.
+    for (var u = 0; u < units.length; u++) {
+      (unitsBy['${unitDay[u]}|${amountOf(units[u])}'] ??= []).add(u);
+    }
+    rowsBy.forEach((k, rs) {
+      final us = unitsBy[k];
+      if (us == null) return;
+      if (us.length > rs.length) {
+        possible.add((
+          rows: [for (final i in rs) rows[i]],
+          ops: [for (final u in us) units[u]],
+          why: 'في التطبيق ${us.length} عمليات بنفس اليوم والمبلغ وفي الكشف ${rs.length}: أيها المقصودة؟',
+        ));
+        used.addAll(us);
+        open.removeWhere(rs.contains);
+        return;
+      }
+      for (var j = 0; j < us.length; j++) {
+        used.add(us[j]);
+        matched[rs[j]] = [for (final t in units[us[j]]) t.id];
+        open.remove(rs[j]);
+      }
+    });
+    // A bank fee and its VAT (15%): two rows in the bank, one fee in the app.
+    // Ticked only when the app's side is a fee and no other pair fits.
     bool feeAndVat(int x, int y) {
       final big = x.abs() > y.abs() ? x.abs() : y.abs(), small = x.abs() > y.abs() ? y.abs() : x.abs();
       return x.sign == y.sign && (small - (big * 0.15).round()).abs() <= 1;
     }
 
-    final possible = <({List<StmtRow> rows, List<List<Txn>> ops, String why})>[];
+    bool isFee(List<Txn> g) => g.every(
+      (t) => t.id.startsWith('fee') || t.note == 'رسوم تحويل' || category(t.categoryId)?.name == 'رسوم بنكية',
+    );
+
     // 2. Two rows of a day are one operation.
     for (var u = 0; u < units.length; u++) {
       if (used.contains(u)) continue;
       final want = amountOf(units[u]);
       final sameDay = open.where((i) => rows[i].day == unitDay[u]).toList();
+      var pairs = 0;
+      for (var a = 0; a < sameDay.length; a++) {
+        for (var b = a + 1; b < sameDay.length; b++) {
+          if (rows[sameDay[a]].amount + rows[sameDay[b]].amount == want) pairs++;
+        }
+      }
       pair:
       for (var a = 0; a < sameDay.length; a++) {
         for (var b = a + 1; b < sameDay.length; b++) {
           final x = rows[sameDay[a]], y = rows[sameDay[b]];
           if (x.amount + y.amount != want) continue;
           used.add(u);
-          if (feeAndVat(x.amount, y.amount)) {
+          if (pairs == 1 && isFee(units[u]) && feeAndVat(x.amount, y.amount)) {
             final ids = [for (final t in units[u]) t.id];
             matched[sameDay[a]] = ids;
             matched[sameDay[b]] = ids;
@@ -293,13 +337,19 @@ extension Statements on AppState {
         for (var u = 0; u < units.length; u++)
           if (!used.contains(u) && unitDay[u] == r.day) u,
       ];
+      var pairs = 0;
+      for (var a = 0; a < cands.length; a++) {
+        for (var b = a + 1; b < cands.length; b++) {
+          if (amountOf(units[cands[a]]) + amountOf(units[cands[b]]) == r.amount) pairs++;
+        }
+      }
       pair:
       for (var a = 0; a < cands.length; a++) {
         for (var b = a + 1; b < cands.length; b++) {
           final x = amountOf(units[cands[a]]), y = amountOf(units[cands[b]]);
           if (x + y != r.amount) continue;
           used.addAll([cands[a], cands[b]]);
-          if (feeAndVat(x, y)) {
+          if (pairs == 1 && isFee(units[cands[a]]) && isFee(units[cands[b]]) && feeAndVat(x, y)) {
             matched[i] = [
               for (final t in [...units[cands[a]], ...units[cands[b]]]) t.id,
             ];
