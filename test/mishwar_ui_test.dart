@@ -692,6 +692,19 @@ void main() {
     expect(find.text('جلسة مشوار ${t.no}'), findsOneWidget);
     expect(find.byTooltip('الطريق إلى موقع الجلسة'), findsOneWidget, reason: 'a way back to the session place');
     await shot(tester, 'trip-session');
+    // Times by hand (a button pressed late or forgotten).
+    await tester.tap(find.text('تصحيح الأوقات يدوياً'));
+    await settle(tester);
+    expect(find.text('بدأت الجلسة (الوصول)'), findsOneWidget);
+    expect(find.text('لم تنتهِ'), findsOneWidget);
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(t.sessionEnd, isNull);
+    final start = t.doneAt!;
+    await tester.runAsync(() => m.setSessionTimes(t, start.subtract(const Duration(minutes: 5)), null));
+    expect(t.actualMinutes, isNull);
+    expect(t.doneAt, start.subtract(const Duration(minutes: 5)));
+    await tester.runAsync(() => m.setSessionTimes(t, start, null));
     await tester.tap(find.text('انتهت الجلسة'));
     await settle(tester);
     expect(find.text('أرجع المختصين لمواقعهم'), findsOneWidget);
