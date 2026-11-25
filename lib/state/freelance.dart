@@ -423,8 +423,9 @@ extension Freelance on AppState {
 
   /// A freelance expense of the week not tied to a session (a thing bought for
   /// the work): paid from [accountId], it comes off what the weekly party is owed for the week.
+  /// It is written on the work day of [date] (a Saturday before 4 am is still the Friday before).
   Future<void> addFreelanceCost(String name, int amount, String accountId, DateTime date) =>
-      payFreelanceWeek(amount, accountId, date, week: date, cost: name);
+      payFreelanceWeek(amount, accountId, freelanceWorkDay(date), cost: name);
 
   static bool isFreelanceCost(Txn t) => t.id.contains(RegExp(r'-(wk|ar)\d{8}-cost'));
 
@@ -434,11 +435,17 @@ extension Freelance on AppState {
     return txns
         .where(
           (t) =>
-              isFreelanceCost(t) &&
-              freelanceWeekOf(t.date) == w &&
-              (before == null || (t.createdAt ?? t.date).isBefore(before)),
+              isFreelanceCost(t) && _costWeek(t) == w && (before == null || (t.createdAt ?? t.date).isBefore(before)),
         )
         .fold(0, (a, t) => a + t.amount);
+  }
+
+  /// The week a freelance expense is for: the one in its id, else its date's.
+  static DateTime _costWeek(Txn t) {
+    final m = RegExp(r'-(?:wk|ar)(\d{4})(\d{2})(\d{2})-cost').firstMatch(t.id);
+    return m == null
+        ? freelanceWeekOf(t.date)
+        : freelanceWeekOf(DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)));
   }
 
   /// The latest debt of the weekly party that holds freelance money.

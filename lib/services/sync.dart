@@ -371,44 +371,43 @@ class SyncService extends ChangeNotifier {
   static bool _missingTable(PostgrestException e) =>
       e.code == 'PGRST205' || e.code == '42P01' || e.message.contains('Could not find the table');
 
+  /// The column a PGRST204 error names ("Could not find the 'x' column of ...").
+  static String? missingColumn(PostgrestException e) =>
+      e.code == 'PGRST204' ? RegExp(r"'([A-Za-z0-9_]+)' column").firstMatch(e.message)?.group(1) : null;
+
   Future<void> _push() async {
     final spaceIds = (await _db.spaces()).map((s) => s.id).toSet();
     for (final t in syncedTables) {
       final rows = (await _db.dirtyRows(t)).where((r) => spaceIds.contains(r['space_id'])).toList();
+      // Newer columns the server doesn't have yet: the rest of a row goes
+      // anyway, and a row with a value in one of them stays waiting for it.
+      final missing = <String>{};
+      chunks:
       for (var i = 0; i < rows.length; i += 200) {
         final chunk = rows.sublist(i, i + 200 > rows.length ? rows.length : i + 200);
-        final payload = [for (final r in chunk) Map.of(r)..remove('dirty')];
-        try {
-          await _c.from(t).upsert(payload);
-        } on PostgrestException catch (e) {
-          if (_missingTable(e)) {
-            serverOutdated = true;
-            break; // keep the rows dirty until the server has the table
-          }
-          if (e.code == 'PGRST204' && t == 'transactions') {
-            // Server lacks a newer column (receipt, for_month): send the rest of the data anyway,
-            // and keep the rows waiting, so the whole of them goes once the server is updated.
-            serverOutdated = true;
-            await _c.from(t).upsert([
-              for (final r in payload)
-                Map.of(r)
-                  ..remove('receipt')
-                  ..remove('for_month'),
-            ]);
-            for (final r in chunk) {
-              if (r['receipt'] == null && r['for_month'] == null) {
-                await _db.markClean(t, r['id'] as String, r['updated_at'] as String);
-              }
-            }
-            continue;
-          } else if (e.code == 'PGRST204') {
-            serverOutdated = true; // a newer column is missing on the server
+        while (true) {
+          final payload = [
+            for (final r in chunk) Map.of(r)..removeWhere((k, _) => k == 'dirty' || missing.contains(k)),
+          ];
+          try {
+            await _c.from(t).upsert(payload);
             break;
-          } else {
-            rethrow;
+          } on PostgrestException catch (e) {
+            if (_missingTable(e)) {
+              serverOutdated = true;
+              break chunks; // keep the rows dirty until the server has the table
+            }
+            if (e.code != 'PGRST204') rethrow;
+            serverOutdated = true;
+            final col = missingColumn(e);
+            if (col == null || col == 'id' || missing.contains(col) || !chunk.first.containsKey(col)) {
+              break chunks; // can't tell which column: keep everything waiting
+            }
+            missing.add(col);
           }
         }
         for (final r in chunk) {
+          if (missing.any((k) => r[k] != null)) continue;
           await _db.markClean(t, r['id'] as String, r['updated_at'] as String);
         }
       }

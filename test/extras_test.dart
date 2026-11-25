@@ -649,4 +649,51 @@ void main() {
     expect(s.balanceOf('cash2'), 50000);
     expect(s.balanceOf(bank), start + 20000);
   });
+
+  test('old statement rows leave the settings only once the file holds them', () async {
+    final row = jsonEncode([StmtRow(DateTime(2026, 11, 1), -4200).toJson()]);
+    await s.setPref('stmt_a1', row);
+    Future<AppState> reopen() async {
+      final x = AppState(s.db);
+      await x.load();
+      return x;
+    }
+
+    // The file cannot be written: the rows stay where they were.
+    final keep = StatementStore.dir;
+    StatementStore.dir = Directory('${Directory.systemTemp.path}/no-such-folder-${newId()}/x');
+    var x = await reopen();
+    expect(x.prefs['stmt_a1'], row);
+    expect(x.statementOf('a1').single.amount, -4200);
+
+    StatementStore.dir = Directory.systemTemp.createTempSync('stmt');
+    x = await reopen();
+    expect(x.prefs['stmt_a1'], isNull);
+    expect(File('${StatementStore.dir!.path}/${StatementStore.fileName}').readAsStringSync(), contains('-4200'));
+    expect(File('${StatementStore.dir!.path}/${StatementStore.fileName}.tmp').existsSync(), isFalse);
+    StatementStore.dir = keep;
+  });
+
+  test('statement: doubtful matches are only possible, a fee and its VAT tick only for a fee', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final d = DateTime(2026, 11, 10);
+    Txn e(String id, int amount, {String note = ''}) =>
+        Txn(id: id, kind: TxnKind.expense, amount: amount, accountId: acc, categoryId: cat, date: d, note: note);
+    await s.saveTxn(e('a1', 5000));
+    await s.saveTxn(e('a2', 5000)); // twice in the app, once in the bank
+    await s.saveTxn(e('p115', 11500)); // a purchase, not a fee: 100 + 15 in the bank is only possible
+    await s.saveTxn(e('t1', 2300, note: 'رسوم تحويل')); // a fee: 20 + 3 in the bank ticks
+    await s.addStatement(acc, [
+      StmtRow(d, -5000),
+      StmtRow(d, -10000),
+      StmtRow(d, -1500),
+      StmtRow(d, -2000),
+      StmtRow(d, -300),
+    ]);
+    final c = s.checkStatement(acc);
+    expect(c.autoTicked, {'t1'});
+    expect(c.possible.map((p) => p.ops.length), [2, 1]);
+    expect(c.possible.first.why, contains('أيها'));
+  });
 }

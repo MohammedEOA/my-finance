@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
+import 'package:my_finance/services/sync.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/util/format.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 void main() {
   sqfliteFfiInit();
@@ -179,5 +181,17 @@ void main() {
       await s.load();
       expect(s.spaces.map((x) => x.id), ['p-1']);
     });
+  });
+
+  test('a column missing on the server is the only one held back', () {
+    PostgrestException e(String code, String msg) => PostgrestException(message: msg, code: code);
+    expect(
+      SyncService.missingColumn(
+        e('PGRST204', "Could not find the 'for_month' column of 'transactions' in the schema cache"),
+      ),
+      'for_month',
+    );
+    expect(SyncService.missingColumn(e('PGRST204', 'something else')), isNull);
+    expect(SyncService.missingColumn(e('42501', "the 'receipt' column")), isNull);
   });
 }
