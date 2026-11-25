@@ -19,6 +19,7 @@ import 'package:my_finance/state/statement.dart';
 import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/ui/accounts_screen.dart';
 import 'package:my_finance/ui/budgets_screen.dart';
+import 'package:my_finance/ui/plan_edit_screen.dart';
 import 'package:my_finance/ui/recurring_screen.dart';
 import 'package:my_finance/ui/wish_plan_screen.dart';
 import 'package:my_finance/ui/add_txn_screen.dart';
@@ -383,6 +384,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('شاشة، لابتوب'), findsOneWidget);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/budget_lines.png'));
+  });
+
+  testWidgets('expected page: each expense category has its limit beside the expected, saved together', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final cats = s.categoriesOf(TxnKind.expense);
+    await show(tester, s, PlanEditScreen(month: DateTime(DateTime.now().year, DateTime.now().month)));
+    final limits = find.widgetWithText(TextField, 'الحد');
+    expect(limits, findsNWidgets(cats.length));
+    // The first two categories: a limit each.
+    await tester.enterText(limits.at(0), '500');
+    await tester.enterText(limits.at(1), '300');
+    await tester.pump();
+    expect(find.text('حفظ (2)'), findsOneWidget);
+    await tester.tap(find.text('حفظ (2)'));
+    for (var i = 0; i < 10 && s.budgets.length < 2; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+    final set = {for (final b in s.budgets) b.amount};
+    expect(set, containsAll([50000, 30000]));
+    expect(s.budgets.length, 2);
   });
 
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
