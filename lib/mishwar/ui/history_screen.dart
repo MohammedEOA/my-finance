@@ -10,6 +10,7 @@ import '../finance.dart';
 import '../models.dart';
 import '../store.dart';
 import '../text.dart';
+import 'measure_screen.dart';
 import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes, minutesText;
 import 'widgets.dart';
 
@@ -80,15 +81,24 @@ class TripDetailScreen extends StatelessWidget {
       );
     }
     final at = t.doneAt ?? t.createdAt;
-    Widget row(String a, String b, {bool bold = false}) => Padding(
+    final red = Theme.of(context).colorScheme.error;
+    Widget row(String a, String b, {bool bold = false, Color? color}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Expanded(child: Text(a)),
-          Text(b, style: TextStyle(fontWeight: bold ? FontWeight.w700 : null)),
+          Expanded(
+            child: Text(a, style: TextStyle(color: color)),
+          ),
+          Text(
+            b,
+            style: TextStyle(fontWeight: bold || color != null ? FontWeight.w700 : null, color: color),
+          ),
         ],
       ),
     );
+    // Late past what is allowed: my arrival, or the session's length.
+    final lateArrive = (t.arriveCounted ?? 0) > arriveGrace;
+    final lateSession = (t.sessionLate ?? 0) > 0;
     final bad = app.tripMismatches([t]);
     return Scaffold(
       appBar: AppBar(title: Text(tripTitle(s, t))),
@@ -111,11 +121,32 @@ class TripDetailScreen extends StatelessWidget {
             title: 'الأوقات',
             children: [
               if (t.dueAt != null) row('موعد العميل', clockText(t.dueAt!)),
-              if (t.doneAt != null) row('وصلت (بدأت الجلسة)', clockText(t.doneAt!)),
+              if (t.doneAt != null)
+                row(
+                  lateArrive ? 'وصلت (بدأت الجلسة) · متأخر ${minutesText(t.arriveCounted!)}' : 'وصلت (بدأت الجلسة)',
+                  clockText(t.doneAt!),
+                  color: lateArrive ? red : null,
+                ),
               row('انتهت الجلسة', t.sessionEnd == null ? (t.inSession ? 'جارية' : '—') : clockText(t.sessionEnd!)),
               if (t.actualMinutes != null)
-                row('المدة', '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}'),
-              if (t.km > 0) row('المسافة', '${t.km.toStringAsFixed(1)} كم'),
+                row(
+                  lateSession ? 'المدة · زادت ${minutesText(t.overMinutes!)}' : 'المدة',
+                  '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}',
+                  color: lateSession ? red : null,
+                ),
+              row(
+                'المسافة',
+                t.km == 0
+                    ? 'لم تُحسب'
+                    : '${t.km.toStringAsFixed(1)} كم${MishwarStore.lacksDistance(t) ? ' (جزئية)' : ''}',
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => MissingDistanceScreen(tripIds: [t.id]))),
+                icon: const Icon(Icons.route_outlined, size: 18),
+                label: Text(MishwarStore.lacksDistance(t) ? 'أضف المواقع واحسب المسافة' : 'المواقع والمسافة'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => editSessionTimes(context, t),
                 icon: const Icon(Icons.edit_calendar_outlined, size: 18),

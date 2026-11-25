@@ -192,4 +192,17 @@ void main() {
     expect((p.amount, Freelance.isArrearsPayment(p)), (10000, true));
     expect(s.freelanceWeeks().first.left, 20000);
   });
+
+  test('an expense\'s time is set by hand and orders it among the week\'s expenses', () async {
+    final w = freelanceWeekOf(freelanceWorkDay(DateTime.now()));
+    await receive(w, 30000);
+    await s.addFreelanceCost('أ', 1000, bank, w.add(const Duration(days: 1, hours: 20)));
+    await s.addFreelanceCost('ب', 2000, bank, w.add(const Duration(days: 1, hours: 10)));
+    expect(s.freelanceWeekCostList(w).map(Freelance.costName), ['ب', 'أ']);
+    final b = s.freelanceWeekCostList(w).first;
+    expect(s.freelanceWeekCosts(w, before: w.add(const Duration(days: 1, hours: 12))), 2000);
+    await s.editFreelanceCost(b, 'ب', 2000, bank, at: w.add(const Duration(days: 2, hours: 9)));
+    expect(s.freelanceWeekCostList(w).map(Freelance.costName), ['أ', 'ب']);
+    expect(s.txns.firstWhere((t) => t.id == b.id).date, w.add(const Duration(days: 2)));
+  });
 }

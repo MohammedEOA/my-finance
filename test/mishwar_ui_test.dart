@@ -16,6 +16,7 @@ import 'package:my_finance/mishwar/parser.dart' show districtAt;
 import 'package:my_finance/mishwar/smart.dart' show SmartEngine;
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/mishwar/finance.dart';
+import 'package:my_finance/mishwar/ui/history_screen.dart';
 import 'package:my_finance/mishwar/ui/lessons_screen.dart';
 import 'package:my_finance/mishwar/ui/lists_screen.dart';
 import 'package:my_finance/mishwar/ui/report_screen.dart';
@@ -215,7 +216,11 @@ void main() {
     await settle(tester);
     expect(find.text('للعمل الحر'), findsWidgets);
     await shot(tester, 'trips-history');
-    await tester.scrollUntilVisible(find.text('إعادة فتح للتعديل'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(
+      find.text('إعادة فتح للتعديل'),
+      300,
+      scrollable: find.descendant(of: find.byType(TripDetailScreen), matching: find.byType(Scrollable)).first,
+    );
     await tester.tap(find.text('إعادة فتح للتعديل'));
     await settle(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'إعادة فتح'));
