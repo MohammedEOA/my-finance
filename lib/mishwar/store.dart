@@ -699,6 +699,21 @@ class MishwarStore extends ChangeNotifier {
     await save(now: true);
   }
 
+  /// Measures again (after places were added by hand): the drives there, and
+  /// the way back when the specialists were taken back. True when some distance came out.
+  Future<bool> remeasure(Trip t, {Future<Drive?> Function(List<LatLng>)? drive}) async {
+    await measure(t, drive: drive);
+    if (t.returned) {
+      final pts = returnPoints(t);
+      if (pts.length >= 2) {
+        final go = drive ?? (p) => driveInfo(p, googleKey: mapsKey);
+        t.kmReturn = (await go(pts))?.km ?? t.kmReturn;
+        await save(now: true);
+      }
+    }
+    return t.km > 0;
+  }
+
   /// The order to take the specialists back, from the last customer.
   List<LatLng> returnPoints(Trip t) {
     final from = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
