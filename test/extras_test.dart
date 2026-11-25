@@ -190,6 +190,13 @@ void main() {
     await s.unmarkWishBought(s.wishlist.single);
     expect(s.wishInstallments(s.wishlist.single), isNull);
     expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
+    // Deleted after buying by installments: the first expense and the bills go too, and come back with undo.
+    await s.buyWishInInstallments(s.wishlist.single, first: 25000, each: 25000, count: 3, accountId: acc);
+    await s.deleteWish('tv');
+    expect(s.recurring.any((r) => r.id == 'inst-tv'), isFalse);
+    expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
+    await s.restoreRow('recurring', 'inst-tv');
+    expect(s.recurring.any((r) => r.id == 'inst-tv'), isTrue);
   });
 
   test('excel export has the expected sheets and rows', () async {

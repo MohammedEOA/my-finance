@@ -269,12 +269,33 @@ class _WishFormState extends State<_WishForm> {
                     icon: const Icon(Icons.delete_outline),
                     tooltip: 'حذف',
                     onPressed: () async {
+                      final w = widget.w!;
+                      final id = w.id;
+                      final inst = s.wishInstallments(w);
+                      if (inst != null) {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text('حذف «${w.name}»؟'),
+                            content: Text(
+                              'اشتريته بالتقسيط: يُحذف معه القسط الأول من العمليات، '
+                              'وفاتورة الأقساط الباقية (${inst.timesLeft ?? 0} × ${formatMoney(inst.amount)}) من المجدولة والميزانية. '
+                              'الأقساط التي سجّلت سدادها تبقى في العمليات.',
+                            ),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('احذف')),
+                            ],
+                          ),
+                        );
+                        if (ok != true || !context.mounted) return;
+                      }
                       Navigator.pop(context);
-                      final id = widget.w!.id;
                       await s.deleteWish(id);
-                      showUndo('حُذف «${widget.w!.name}»', () async {
+                      showUndo('حُذف «${w.name}»', () async {
                         await s.restoreRow('wishlist', id);
                         await s.restoreTxn('wish-$id');
+                        if (inst != null) await s.restoreRow('recurring', inst.id);
                       });
                     },
                   ),

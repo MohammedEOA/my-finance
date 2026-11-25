@@ -657,6 +657,10 @@ class Trip {
   double kmCustomers;
   double kmReturn;
 
+  /// The last measure left out a stop with no place (or a leg failed): the
+  /// kilometres are only part of the way.
+  bool kmPartial;
+
   /// When «انتهت الجلسة» was pressed (the session starts at «وصلت», [doneAt]).
   DateTime? sessionEnd;
 
@@ -699,6 +703,7 @@ class Trip {
     this.kmSpecs = 0,
     this.kmCustomers = 0,
     this.kmReturn = 0,
+    this.kmPartial = false,
     this.sessionEnd,
     this.returned = false,
     this.dueAt,
@@ -788,6 +793,7 @@ class Trip {
     'kmSpecs': kmSpecs,
     'kmCustomers': kmCustomers,
     'kmReturn': kmReturn,
+    if (kmPartial) 'kmPartial': true,
     'sessionEnd': sessionEnd?.toIso8601String(),
     'returned': returned,
     'dueAt': dueAt?.toIso8601String(),
@@ -821,6 +827,7 @@ class Trip {
     kmSpecs: (j['kmSpecs'] as num?)?.toDouble() ?? 0,
     kmCustomers: (j['kmCustomers'] as num?)?.toDouble() ?? 0,
     kmReturn: (j['kmReturn'] as num?)?.toDouble() ?? 0,
+    kmPartial: j['kmPartial'] == true,
     sessionEnd: DateTime.tryParse('${j['sessionEnd']}'),
     returned: j['returned'] == true,
     dueAt: DateTime.tryParse('${j['dueAt']}'),

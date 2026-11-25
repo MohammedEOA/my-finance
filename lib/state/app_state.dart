@@ -1738,9 +1738,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
+  /// Deletes it with its purchase: the expense and the installments still to come.
   Future<void> deleteWish(String id) async {
     await _db.deleteRow('wishlist', id);
     if (txns.any((t) => t.id == 'wish-$id')) await _db.deleteTxn('wish-$id');
+    if (recurring.any((r) => r.id == 'inst-$id')) await _db.deleteRecurring('inst-$id');
     await _afterLocalChange();
   }
 

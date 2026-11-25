@@ -710,6 +710,7 @@ class MishwarStore extends ChangeNotifier {
     } else {
       whole = false;
     }
+    t.kmPartial = !whole;
     await save(now: true);
     return whole;
   }
@@ -735,8 +736,9 @@ class MishwarStore extends ChangeNotifier {
     }
   }
 
-  /// No distance yet, or only part of it (a leg not measured).
-  static bool lacksDistance(Trip t) => t.kmSpecs == 0 || t.kmCustomers == 0;
+  /// No distance yet, or only part of it (a leg not measured, or a stop left
+  /// out for want of its place).
+  static bool lacksDistance(Trip t) => t.kmSpecs == 0 || t.kmCustomers == 0 || t.kmPartial;
 
   /// Measures again (after places were added by hand): the drives there, and
   /// the way back when the specialists were taken back. True when every leg was measured.
