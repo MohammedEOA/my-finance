@@ -9,7 +9,7 @@ import '../models.dart';
 import '../store.dart';
 import '../text.dart' show clockText;
 import 'measure_screen.dart';
-import 'trip_screen.dart' show minutesText;
+import 'trip_screen.dart' show editSessionTimes, minutesText;
 import 'widgets.dart';
 
 enum _Period { week, month, custom, all }
@@ -89,9 +89,9 @@ class _TripReportScreenState extends State<TripReportScreen> {
     ];
     final ended = list.where((t) => t.actualMinutes != null).toList();
     int diff(Trip t) => t.actualMinutes! - t.plannedMinutes;
-    final onTime = ended.where((t) => diff(t).abs() <= 5).length;
-    final longer = ended.where((t) => diff(t) > 5).length;
-    final shorter = ended.where((t) => diff(t) < -5).length;
+    final onTime = ended.where((t) => diff(t).abs() <= sessionGrace).length;
+    final longer = ended.where((t) => diff(t) > sessionGrace).length;
+    final shorter = ended.where((t) => diff(t) < -sessionGrace).length;
     final unmeasuredTrips = list.where((t) => t.kmSpecs == 0 && t.kmCustomers == 0).toList();
     final unmeasured = unmeasuredTrips.length;
     final bad = app.tripMismatches(list);
@@ -260,17 +260,23 @@ class _TripReportScreenState extends State<TripReportScreen> {
                 if (ended.isEmpty)
                   const Text('لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.')
                 else ...[
-                  _row('في وقتها (±5 دقائق)', '$onTime'),
+                  _row('في وقتها (±$sessionGrace دقائق)', '$onTime'),
                   _row('أطول من المحدد', '$longer'),
                   _row('أقصر من المحدد', '$shorter'),
                   const Divider(height: 1),
                   for (final t in ended)
-                    _row(
-                      'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
-                      '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
-                      color: diff(t).abs() <= 5
-                          ? null
-                          : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                    InkWell(
+                      onTap: () => editSessionTimes(context, t),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: _row(
+                          'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
+                          '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
+                          color: diff(t).abs() <= sessionGrace
+                              ? null
+                              : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                        ),
+                      ),
                     ),
                 ],
               ],
@@ -346,8 +352,8 @@ class TimingView extends StatelessWidget {
         ],
         Text(
           arrivals
-              ? 'يُحسب من ضغطة «وصلت» مقابل موعد العميل، ولا يُعد تأخيراً ما كان خلال $arriveGrace دقائق.'
-              : 'يُحسب من «وصلت» إلى «انتهت الجلسة» مقابل المدة المحددة (+$decorMinutes دقائق للديكور)، ولا تُعد أول $sessionGrace دقائق زائدة تأخيراً.',
+              ? 'يُحسب من ضغطة «وصلت» مقابل موعد العميل، ولا يُعد تأخيراً ما كان خلال $arriveGrace دقائق؛ كل دقيقة بعدها تخصم $latePenalty% من نسبة ذلك المشوار، والنسبة متوسط كل المشاوير. اضغط مشواراً لتصحيح وقته.'
+              : 'يُحسب من «وصلت» إلى «انتهت الجلسة» مقابل المدة المحددة (+$decorMinutes دقائق للديكور)، ولا تُعد أول $sessionGrace دقائق زائدة تأخيراً؛ كل دقيقة بعدها تخصم $latePenalty% من نسبة تلك الجلسة، والنسبة متوسط كل الجلسات. اضغط جلسة لتصحيح وقتها.',
           style: theme.textTheme.bodySmall,
         ),
         if (t.late.isNotEmpty) ...[
@@ -357,17 +363,20 @@ class TimingView extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: row(
-                    [
-                      'مشوار ${trip.no}',
-                      formatShortDate(trip.doneAt ?? trip.createdAt),
-                      if (arrivals && trip.dueAt != null)
-                        'الموعد ${clockText(trip.dueAt!)} · وصلت ${clockText(trip.doneAt!)}'
-                      else
-                        'المحددة ${minutesText(trip.plannedMinutes)}',
-                    ].join(' · '),
-                    '+${minutesText(m)}',
-                    color: theme.colorScheme.error,
+                  child: InkWell(
+                    onTap: () => editSessionTimes(context, trip),
+                    child: row(
+                      [
+                        'مشوار ${trip.no}',
+                        formatShortDate(trip.doneAt ?? trip.createdAt),
+                        if (arrivals && trip.dueAt != null)
+                          'الموعد ${clockText(trip.dueAt!)} · وصلت ${clockText(trip.doneAt!)}'
+                        else
+                          'المحددة ${minutesText(trip.plannedMinutes)}',
+                      ].join(' · '),
+                      '+${minutesText(m)}',
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                 ),
                 IconButton(

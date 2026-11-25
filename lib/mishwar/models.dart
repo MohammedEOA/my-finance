@@ -574,6 +574,12 @@ const sessionGrace = 10;
 /// Minutes after the customer's time my arrival may be before it counts as late.
 const arriveGrace = 10;
 
+/// Points off a trip's 100 for each minute late past what is allowed.
+const latePenalty = 2;
+
+/// A trip's score out of 100: [over] minutes past what is allowed, [latePenalty] each.
+int timingScore(int over) => over <= 0 ? 100 : (100 - latePenalty * over).clamp(0, 100);
+
 /// Hours counted for the driver: up to one hour is one; more is rounded up.
 int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
 
@@ -920,10 +926,18 @@ class Timing {
 
   /// Late ones not counted (not their fault).
   final List<Trip> excused;
-  const Timing(this.count, this.late, this.lateMinutes, this.planned, {this.excused = const []});
 
-  /// On time, out of 100 (null: nothing measured).
-  int? get onTimePct => count == 0 ? null : ((count - late.length) * 100 / count).round();
+  /// The trips' scores added up (each out of 100: [timingScore]).
+  final int? scoreSum;
+  const Timing(this.count, this.late, this.lateMinutes, this.planned, {this.excused = const [], this.scoreSum});
+
+  /// Keeping to time out of 100 (null: nothing measured): the average of the
+  /// trips' scores, each losing [latePenalty] for every minute past what is allowed.
+  int? get onTimePct => count == 0
+      ? null
+      : scoreSum != null
+      ? (scoreSum! / count).round()
+      : ((count - late.length) * 100 / count).round();
 
   /// The minutes late as a share of the minutes set, out of 100.
   int get latePct => planned == 0 ? 0 : (lateMinutes * 100 / planned).round();
@@ -935,7 +949,7 @@ class Timing {
 /// The sessions of [trips] that [sid] was on and that were ended with «انتهت
 /// الجلسة»: late when over the set length by more than [sessionGrace].
 Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
-  var count = 0, minutes = 0, planned = 0;
+  var count = 0, minutes = 0, planned = 0, score = 0;
   final late = <(Trip, int)>[];
   final excused = <Trip>[];
   for (final t in trips) {
@@ -943,18 +957,19 @@ Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
     count++;
     if (t.excuseSession && t.overMinutes! > sessionGrace) excused.add(t);
     planned += t.plannedMinutes;
+    score += timingScore(t.sessionLate!);
     if (t.sessionLate! > 0) {
       late.add((t, t.sessionLate!));
       minutes += t.sessionLate!;
     }
   }
   late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
-  return Timing(count, late, minutes, planned, excused: excused);
+  return Timing(count, late, minutes, planned, excused: excused, scoreSum: score);
 }
 
 /// My arrivals at «وصلت» against the customers' times: late after [arriveGrace] minutes.
 Timing arriveTiming(Iterable<Trip> trips) {
-  var count = 0, minutes = 0, planned = 0;
+  var count = 0, minutes = 0, planned = 0, score = 0;
   final late = <(Trip, int)>[];
   final excused = <Trip>[];
   for (final t in trips) {
@@ -963,11 +978,12 @@ Timing arriveTiming(Iterable<Trip> trips) {
     count++;
     if (t.excuseArrive && (t.arriveLate ?? 0) > arriveGrace) excused.add(t);
     planned += t.plannedMinutes;
+    score += timingScore(m - arriveGrace);
     if (m > arriveGrace) {
       late.add((t, m));
       minutes += m;
     }
   }
   late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
-  return Timing(count, late, minutes, planned, excused: excused);
+  return Timing(count, late, minutes, planned, excused: excused, scoreSum: score);
 }
