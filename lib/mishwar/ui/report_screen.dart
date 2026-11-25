@@ -8,6 +8,7 @@ import '../finance.dart';
 import '../models.dart';
 import '../store.dart';
 import '../text.dart' show clockText;
+import 'measure_screen.dart';
 import 'trip_screen.dart' show minutesText;
 import 'widgets.dart';
 
@@ -91,7 +92,8 @@ class _TripReportScreenState extends State<TripReportScreen> {
     final onTime = ended.where((t) => diff(t).abs() <= 5).length;
     final longer = ended.where((t) => diff(t) > 5).length;
     final shorter = ended.where((t) => diff(t) < -5).length;
-    final unmeasured = list.where((t) => t.kmSpecs == 0 && t.kmCustomers == 0).length;
+    final unmeasuredTrips = list.where((t) => t.kmSpecs == 0 && t.kmCustomers == 0).toList();
+    final unmeasured = unmeasuredTrips.length;
     final bad = app.tripMismatches(list);
     double km(double Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
     String kmText(double v) => '${v.toStringAsFixed(1)} كم';
@@ -207,9 +209,29 @@ class _TripReportScreenState extends State<TripReportScreen> {
                 const Divider(height: 1),
                 _row('المجموع', kmText(km((t) => t.km)), bold: true),
                 if (unmeasured > 0)
-                  Text(
-                    '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت).',
-                    style: theme.textTheme.bodySmall,
+                  InkWell(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => MissingDistanceScreen(tripIds: [for (final t in unmeasuredTrips) t.id]),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت). اضغط لمراجعتها.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.primary,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                          Icon(Icons.chevron_left, size: 18, color: theme.colorScheme.primary),
+                        ],
+                      ),
+                    ),
                   ),
               ],
             ),

@@ -731,6 +731,23 @@ void main() {
     await shot(tester, 'trip-report-timing');
     await tester.scrollUntilVisible(find.text('أطول من المحدد'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('أطول من المحدد'), findsOneWidget);
+    // A trip with no distance: the line opens it, its places are shown, measured again.
+    t
+      ..kmSpecs = 0
+      ..kmCustomers = 0;
+    await show(tester, s, m, const TripReportScreen());
+    await tester.scrollUntilVisible(
+      find.textContaining('اضغط لمراجعتها'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.textContaining('اضغط لمراجعتها'));
+    await settle(tester);
+    expect(find.text('مشاوير بلا مسافة'), findsOneWidget);
+    expect(find.text('مكان الانطلاق'), findsOneWidget);
+    expect(find.text('احسب المسافة'), findsOneWidget);
+    expect(await tester.runAsync(() => m.remeasure(t, drive: (pts) async => (minutes: 10, km: 4.0))), isTrue);
+    expect(t.kmSpecs + t.kmCustomers, 8.0);
     // The freelance record is removed by hand: the report and the trips page say so.
     await tester.runAsync(() => s.deleteFreelance(key));
     await show(tester, s, m, const TripReportScreen());
