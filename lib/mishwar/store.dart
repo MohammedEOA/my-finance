@@ -726,6 +726,13 @@ class MishwarStore extends ChangeNotifier {
     await save(now: true);
   }
 
+  /// Corrects a session's times by hand (a «وصلت» or «انتهت الجلسة» pressed late or forgotten).
+  Future<void> setSessionTimes(Trip t, DateTime start, DateTime? end) async {
+    t.doneAt = start;
+    t.sessionEnd = end;
+    await save(now: true);
+  }
+
   /// Customers served before with this phone, one per place (newest first).
   List<Dest> placesOf(String phone) {
     final p = normPhone(phone);

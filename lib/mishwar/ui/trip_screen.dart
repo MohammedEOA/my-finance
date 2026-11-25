@@ -2378,9 +2378,98 @@ class SessionCard extends StatelessWidget {
           icon: const Icon(Icons.flag_outlined),
           label: const Text('انتهت الجلسة'),
         ),
+        TextButton.icon(
+          onPressed: () => editSessionTimes(context, t),
+          icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+          label: const Text('تصحيح الأوقات يدوياً'),
+        ),
       ],
     );
   }
+}
+
+/// The time [hm] on the day of [day].
+DateTime _onDay(DateTime day, TimeOfDay hm) => DateTime(day.year, day.month, day.day, hm.hour, hm.minute);
+
+/// Session times by hand: when it started (= «وصلت») and when it ended, for a
+/// button pressed late or forgotten.
+Future<void> editSessionTimes(BuildContext context, Trip t) async {
+  final s = context.read<MishwarStore>();
+  var start = t.doneAt ?? DateTime.now();
+  DateTime? end = t.sessionEnd;
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) {
+        Future<TimeOfDay?> pick(DateTime at, String help) =>
+            showTimePicker(context: c, initialTime: TimeOfDay.fromDateTime(at), helpText: help);
+        final len = end?.difference(start).inMinutes;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                Text('أوقات جلسة مشوار ${t.no}', style: Theme.of(c).textTheme.titleLarge),
+                const Text('إذا نسيت الضغط على «وصلت» أو «انتهت الجلسة» أو تأخرت فيه، صحّح الوقت هنا.'),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.play_circle_outline),
+                  title: const Text('بدأت الجلسة (الوصول)'),
+                  trailing: Text(clockText(start), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () async {
+                    final x = await pick(start, 'بدأت الجلسة');
+                    if (x == null) return;
+                    var v = _onDay(start, x);
+                    if (v.isAfter(DateTime.now())) v = v.subtract(const Duration(days: 1));
+                    set(() {
+                      start = v;
+                      if (end != null && !end!.isAfter(start)) end = end!.add(const Duration(days: 1));
+                      if (end != null && end!.difference(start).inHours >= 24) {
+                        end = end!.subtract(const Duration(days: 1));
+                      }
+                    });
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('انتهت الجلسة'),
+                  trailing: Text(
+                    end == null ? 'لم تنتهِ' : clockText(end!),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onTap: () async {
+                    final x = await pick(end ?? start.add(Duration(minutes: t.plannedMinutes)), 'انتهت الجلسة');
+                    if (x == null) return;
+                    var v = _onDay(start, x);
+                    if (!v.isAfter(start)) v = v.add(const Duration(days: 1));
+                    set(() => end = v);
+                  },
+                ),
+                if (end != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(onPressed: () => set(() => end = null), child: const Text('الجلسة لم تنتهِ بعد')),
+                  ),
+                Text(
+                  len == null
+                      ? 'المحددة ${minutesText(t.plannedMinutes)}'
+                      : 'المحددة ${minutesText(t.plannedMinutes)} · استغرقت ${minutesText(len)}',
+                ),
+                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ')),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  if (ok == true) await s.setSessionTimes(t, start, end);
 }
 
 /// «90 دقيقة» / «ساعة و10 د».

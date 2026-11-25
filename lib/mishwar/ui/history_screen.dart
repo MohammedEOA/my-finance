@@ -8,7 +8,7 @@ import '../../util/format.dart';
 import '../finance.dart';
 import '../store.dart';
 import '../text.dart';
-import 'trip_screen.dart' show GroupMessageBox, TripScreen;
+import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes;
 import 'widgets.dart';
 
 /// Finished trips with their group messages; reopen or delete one.
@@ -57,6 +57,8 @@ class TripHistoryScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${formatWhen(t.doneAt ?? t.createdAt)} · ${t.specs.map((e) => e.name).join('، ')}'),
+                    if (t.doneAt != null)
+                      Text('الجلسة ${clockText(t.doneAt!)} – ${t.sessionEnd == null ? '…' : clockText(t.sessionEnd!)}'),
                     const SizedBox(height: 4),
                     t.inSession
                         ? const Pill('● الجلسة جارية', Color(0xFF2E7D32))
@@ -94,6 +96,10 @@ class TripHistoryScreen extends StatelessWidget {
                           }
                         },
                         child: const Text('إعادة فتح للتعديل'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => editSessionTimes(context, t),
+                        child: const Text('تصحيح أوقات الجلسة'),
                       ),
                       TextButton(
                         style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
