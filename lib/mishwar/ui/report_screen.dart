@@ -290,6 +290,7 @@ class _TripReportScreenState extends State<TripReportScreen> {
                     series: [(name: 'الالتزام', color: blue, values: pct(arriveTiming))],
                     top: (v) => '${v.round()}%',
                     maxY: 115,
+                    colorOf: timingColor,
                   ),
                 HideableData(
                   id: 'arrive',
@@ -314,6 +315,7 @@ class _TripReportScreenState extends State<TripReportScreen> {
                     ],
                     top: (v) => '${v.round()}%',
                     maxY: 115,
+                    colorOf: timingColor,
                   ),
                 HideableData(
                   id: 'specs',
@@ -375,6 +377,10 @@ class _TripReportScreenState extends State<TripReportScreen> {
     );
   }
 
+  /// A keeping-to-time share's colour: 80% and up green, 60% to 80% orange, below red.
+  static Color timingColor(double v) =>
+      v >= 80 ? const Color(0xFF2E7D32) : (v >= 60 ? const Color(0xFFE08A00) : const Color(0xFFC62828));
+
   Widget _row(String a, String b, {bool bold = false, Color? color}) {
     final st = TextStyle(fontWeight: bold ? FontWeight.w700 : null, color: color);
     return Row(
@@ -423,7 +429,7 @@ class TimingView extends StatelessWidget {
     }
 
     final pct = t.onTimePct!;
-    final good = pct >= 90, ok = pct >= 70;
+    final good = pct >= 80, ok = pct >= 60;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -434,10 +440,7 @@ class TimingView extends StatelessWidget {
           color: good ? const Color(0xFF2E7D32) : (ok ? const Color(0xFF9A5F06) : theme.colorScheme.error),
         ),
         row(arrivals ? 'مرات تأخّري' : 'مرات التأخير', '${t.late.length}'),
-        if (t.late.isNotEmpty) ...[
-          row('متوسط التأخير', minutesText(t.avgLate)),
-          row(arrivals ? 'التأخير من مدة الجلسات' : 'التأخير من مدة الجلسات', '${t.latePct}%'),
-        ],
+        if (t.late.isNotEmpty) ...[row('متوسط التأخير', minutesText(t.avgLate))],
         Text(
           arrivals
               ? 'يُحسب من ضغطة «وصلت» مقابل موعد العميل، ولا يُعد تأخيراً ما كان خلال $arriveGrace دقائق؛ كل دقيقة بعدها تخصم $latePenalty% من نسبة ذلك المشوار، والنسبة متوسط كل المشاوير. اضغط مشواراً لتصحيح وقته.'
