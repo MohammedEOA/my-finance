@@ -36,7 +36,7 @@ void main() {
     final t = sessionTiming([ok, late, decor], sid: 'a');
     expect(t.count, 3);
     expect(t.late.length, 1);
-    expect(t.onTimePct, 67);
+    expect(t.onTimePct, 97, reason: '100, 90 (5 minutes × 2%), 100');
     expect(t.latePct, (5 * 100 / 190).round());
     expect(sessionTiming([ok], sid: 'b').count, 0);
     expect(specialistMessage(decor, decor.specs.first, const []), contains('with decoration'));
@@ -55,7 +55,7 @@ void main() {
     expect(t3.arriveLate, 50);
     final a = arriveTiming([t1, t2, t3]);
     expect(a.late.length, 2);
-    expect(a.onTimePct, 33);
+    expect(a.onTimePct, 72, reason: '96 (2 past the 10), 100, 20 (40 past)');
     expect(a.late.first.$1.no, 3, reason: 'newest first');
   });
 }
