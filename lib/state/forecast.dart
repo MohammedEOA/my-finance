@@ -330,10 +330,24 @@ extension Forecast on AppState {
   }
 
   /// What a category had in [month] (by hand only, as in [averageOf]).
-  int _doneIn(String categoryId, TxnKind kind, DateTime month) =>
-      txnsInMonth(month)
-          .where((t) => t.kind == kind && t.categoryId == categoryId && t.debtId == null && !t.id.startsWith('r-'))
-          .fold(0, (a, t) => a + t.amount);
+  /// Spent (or received) in a category in [month]. A bill's own payments
+  /// count only for a bill paid through its category (its «تم السداد» or a
+  /// part paid from the bill); other bills have their own line.
+  int _doneIn(String categoryId, TxnKind kind, DateTime month) {
+    final own = [
+      for (final r in recurring)
+        if (r.fromCategory && r.categoryId == categoryId) 'r-${r.id}-',
+    ];
+    return txnsInMonth(month)
+        .where(
+          (t) =>
+              t.kind == kind &&
+              t.categoryId == categoryId &&
+              t.debtId == null &&
+              (!t.id.startsWith('r-') || own.any(t.id.startsWith)),
+        )
+        .fold(0, (a, t) => a + t.amount);
+  }
 
   /// The plan of [month] (this month or a later one).
   MonthPlan planFor(DateTime month, {int? startBalance, DateTime? now}) {

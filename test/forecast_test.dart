@@ -215,6 +215,7 @@ void main() {
       ),
     );
     expect(line().left, 0, reason: 'the bill is paid in full by its category');
+    expect(line().expected, 100000);
     // Its next time next month: the whole bill.
     expect(s.planFor(DateTime(n.year, n.month + 1)).expenses.firstWhere((l) => l.categoryId == cat).expected, 100000);
   });
@@ -227,5 +228,32 @@ void main() {
     await s.saveTxn(Txn(id: 'x', kind: TxnKind.expense, amount: 15000, accountId: acc, categoryId: food.id, date: n));
     final l = s.planFor(n).expenses.firstWhere((l) => l.categoryId == food.id);
     expect((l.expected, l.done, l.over, l.actual, l.left), (10000, 15000, 5000, 15000, 0));
+  });
+
+  test('a part paid from a bill paid through its category stays in the category line', () async {
+    final n = DateTime.now();
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final due = DateTime(n.year, n.month, 1);
+    await s.saveRecurring(
+      Recurring(
+        id: 'b',
+        kind: TxnKind.expense,
+        amount: 100000,
+        accountId: acc,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+        fromCategory: true,
+        note: 'كهرباء',
+      ),
+    );
+    PlanLine line() => s.planFor(n).expenses.firstWhere((l) => l.categoryId == cat);
+    await s.payBillPartly(s.recurring.single, 30000, paidOn: due, accountId: acc);
+    expect((line().expected, line().done, line().left), (100000, 30000, 70000));
+    await s.saveTxn(Txn(id: 'x', kind: TxnKind.expense, amount: 70000, accountId: acc, categoryId: cat, date: due));
+    expect((line().expected, line().done, line().left), (100000, 100000, 0));
   });
 }
