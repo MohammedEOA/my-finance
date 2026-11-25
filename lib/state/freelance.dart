@@ -438,18 +438,34 @@ extension Freelance on AppState {
     final w = freelanceWeekOf(week);
     return txns
         .where(
-          (t) =>
-              isFreelanceCost(t) && _costWeek(t) == w && (before == null || (t.createdAt ?? t.date).isBefore(before)),
+          (t) => isFreelanceCost(t) && costWeek(t) == w && (before == null || (t.createdAt ?? t.date).isBefore(before)),
         )
         .toList()
       ..sort((a, b) => (a.createdAt ?? a.date).compareTo(b.createdAt ?? b.date));
   }
 
+  /// Changes a freelance expense: its item, amount and account (its week stays).
+  Future<void> editFreelanceCost(Txn c, String name, int amount, String accountId) => saveTxn(
+    Txn(
+      spaceId: c.spaceId,
+      id: c.id,
+      kind: c.kind,
+      amount: amount,
+      accountId: accountId,
+      categoryId: c.categoryId,
+      date: c.date,
+      note: 'منصرف العمل الحر · $name',
+      debtId: c.debtId,
+      createdAt: c.createdAt,
+      forMonth: c.forMonth,
+    ),
+  );
+
   /// The item name of a freelance expense (from its note).
   static String costName(Txn t) => t.note.replaceFirst('منصرف العمل الحر · ', '');
 
   /// The week a freelance expense is for: the one in its id, else its date's.
-  static DateTime _costWeek(Txn t) {
+  static DateTime costWeek(Txn t) {
     final m = RegExp(r'-(?:wk|ar)(\d{4})(\d{2})(\d{2})-cost').firstMatch(t.id);
     return m == null
         ? freelanceWeekOf(t.date)

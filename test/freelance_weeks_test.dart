@@ -163,6 +163,10 @@ void main() {
     final t = s.txns.firstWhere(Freelance.isFreelanceCost);
     expect((t.amount, t.accountId, t.note), (5000, bank, 'منصرف العمل الحر · أكياس'));
     expect(s.freelanceWeekCostList(freelanceWorkDay(now)).map(Freelance.costName), ['أكياس']);
+    await s.editFreelanceCost(t, 'أكياس كبيرة', 7000, bank);
+    final e = s.txns.firstWhere(Freelance.isFreelanceCost);
+    expect((e.id, Freelance.costName(e), e.amount), (t.id, 'أكياس كبيرة', 7000));
+    expect(s.freelanceWeeks().last.left, 23000);
     // Deleted (undone): the week is owed in full again.
     await s.deleteTxn(t.id);
     expect(s.freelanceWeeks().last.left, 30000);
