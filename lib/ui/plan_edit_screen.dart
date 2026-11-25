@@ -27,6 +27,9 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
   final _manual = <String>{};
   final _hints = <String, (int, int)>{};
   final _within = <String, List<String>>{};
+  // Monthly limits of the expense categories (the same in every month): category → field.
+  final _limits = <String, TextEditingController>{};
+  final _limitStart = <String, int>{};
   late final List<_Row> _income, _expense;
   bool _onlyThis = false;
 
@@ -69,6 +72,11 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
 
     _income = rows(p.income, TxnKind.income);
     _expense = rows(p.expenses, TxnKind.expense);
+    for (final c in s.categoriesOf(TxnKind.expense)) {
+      final v = s.budgetFor(c.id)?.amount ?? 0;
+      _limitStart[c.id] = v;
+      _limits[c.id] = TextEditingController(text: v == 0 ? '' : formatMoney(v, withCurrency: false, mask: false));
+    }
     for (final e in _start.entries) {
       _fields[e.key] = TextEditingController(
         text: e.value == 0 ? '' : formatMoney(e.value, withCurrency: false, mask: false),
@@ -78,7 +86,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
 
   @override
   void dispose() {
-    for (final f in _fields.values) {
+    for (final f in [..._fields.values, ..._limits.values]) {
       f.dispose();
     }
     super.dispose();
@@ -88,12 +96,27 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
 
   Iterable<String> get _changed => _fields.keys.where((k) => _value(k) != _start[k]);
 
+  int _limit(String id) => parseMoney(_limits[id]!.text) ?? 0;
+
+  Iterable<String> get _limitsChanged => _limits.keys.where((k) => _limit(k) != _limitStart[k]);
+
+  int get _changeCount => _changed.length + _limitsChanged.length;
+
   int _total(List<_Row> l) => l.fold(0, (a, r) => a + _value(r.key));
 
   Future<void> _save() async {
     final s = context.read<AppState>();
     for (final k in _changed.toList()) {
       await s.setPlanFixed(k, _value(k), month: widget.month, onlyThis: _onlyThis);
+    }
+    for (final c in _limitsChanged.toList()) {
+      final old = s.budgetFor(c);
+      final v = _limit(c);
+      if (v <= 0) {
+        if (old != null) await s.deleteBudget(old.id);
+      } else {
+        await s.saveBudget(Budget(id: old?.id ?? newId(), categoryId: c, amount: v));
+      }
     }
     if (mounted) Navigator.of(context).pop();
   }
@@ -142,15 +165,33 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
               ],
             ),
           ),
+          if (_limits[r.categoryId] case final lim?) ...[
+            SizedBox(
+              width: 84,
+              child: TextField(
+                controller: lim,
+                onTap: () => cursorToEnd(lim),
+                onChanged: (_) => setState(() {}),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(isDense: true, labelText: 'الحد', hintText: 'بلا حد'),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
           SizedBox(
-            width: 100,
+            width: 92,
             child: TextField(
               controller: _fields[r.key],
               onTap: () => cursorToEnd(_fields[r.key]!),
               onChanged: (_) => setState(() {}),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(isDense: true, hintText: '0'),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '0',
+                labelText: _limits.containsKey(r.categoryId) ? 'المتوقع' : null,
+              ),
             ),
           ),
         ],
@@ -221,12 +262,12 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dirty = _changed.isNotEmpty;
+    final dirty = _changeCount > 0;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (_changed.isEmpty) {
+        if (!dirty) {
           Navigator.of(context).pop();
           return;
         }
@@ -251,7 +292,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'اكتب المتوقع لكل بند بالريال، أو اضغط أحد المبلغين تحته ليُكتب: «المتوسط» منذ أول إدخال إلى اليوم، و«الشهر السابق». يُحفظ ما غيّرته فقط.',
+              'اكتب المتوقع لكل بند بالريال، أو اضغط أحد المبلغين تحته ليُكتب: «المتوسط» منذ أول إدخال إلى اليوم، و«الشهر السابق». يُحفظ ما غيّرته فقط.\n«الحد» للمصروفات سقف ثابت لكل الأشهر (التنبيه عند 80% و100%)، واتركه فارغاً بلا حد. و«المتوقع» لهذا الشهر أو القادمة حسب اختيارك أعلاه.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -263,10 +304,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: FilledButton(
-              onPressed: dirty ? _save : null,
-              child: Text(dirty ? 'حفظ (${_changed.length})' : 'حفظ'),
-            ),
+            child: FilledButton(onPressed: dirty ? _save : null, child: Text(dirty ? 'حفظ ($_changeCount)' : 'حفظ')),
           ),
         ),
       ),
