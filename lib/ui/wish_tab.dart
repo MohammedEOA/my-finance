@@ -9,6 +9,7 @@ import '../util/format.dart';
 import 'purchases_common.dart';
 import 'feedback.dart';
 import 'widgets.dart';
+import 'wish_installments.dart';
 import 'wish_plan_screen.dart';
 
 /// One-off purchases to remember (not recorded as spent until bought).
@@ -34,6 +35,8 @@ class WishTab extends StatelessWidget {
       groups.putIfAbsent(w.category.isEmpty ? 'أخرى' : w.category, () => []).add(w);
     }
     final theme = Theme.of(context);
+    final byPriority = open.length > 1 && s.prefs['wish_view'] == 'priority';
+    final ranked = byPriority ? s.wishesByPriority : const <WishItem>[];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
@@ -67,7 +70,41 @@ class WishTab extends StatelessWidget {
             ),
           ),
         ),
-        for (final e in groups.entries)
+        if (open.length > 1)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('حسب التصنيف'), icon: Icon(Icons.category_outlined)),
+                ButtonSegment(value: true, label: Text('حسب الأولوية'), icon: Icon(Icons.low_priority)),
+              ],
+              selected: {byPriority},
+              onSelectionChanged: (v) => s.setPref('wish_view', v.first ? 'priority' : null),
+            ),
+          ),
+        if (byPriority) ...[
+          Text(
+            'اسحب من المقبض ⠿ لترتيب الأهم أولاً، ولا يتغير تصنيفه. التوزيع التلقائي على الأشهر يتبع هذا الترتيب.',
+            style: theme.textTheme.bodySmall,
+          ),
+          Card(
+            child: ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorderItem: (from, to) {
+                final ids = [for (final w in ranked) w.id];
+                ids.insert(to, ids.removeAt(from));
+                s.setWishPriority(ids);
+              },
+              children: [
+                for (var k = 0; k < ranked.length; k++) _WishTile(ranked[k], key: ValueKey(ranked[k].id), rank: k + 1),
+              ],
+            ),
+          ),
+        ],
+        for (final e in byPriority ? const <MapEntry<String, List<WishItem>>>[] : groups.entries)
           Card(
             child: ExpansionTile(
               initiallyExpanded: true,
@@ -94,13 +131,17 @@ class WishTab extends StatelessWidget {
 
 class _WishTile extends StatelessWidget {
   final WishItem w;
-  const _WishTile(this.w);
+
+  /// Its place in «حسب الأولوية» (from 1; null: shown under its category).
+  final int? rank;
+  const _WishTile(this.w, {super.key, this.rank});
 
   @override
   Widget build(BuildContext context) {
     final st = context.read<AppState>();
     final me = st.me;
     final sub = [
+      if (rank != null && w.category.isNotEmpty) w.category,
       if (w.requestedBy.isNotEmpty && w.requestedBy != me && !w.bought) 'طلبه ${st.nameOf(w.requestedBy)}',
       if (!w.bought)
         if (st.wishMonth(w.id) != null) wishScheduleText(st, w),
@@ -110,13 +151,24 @@ class _WishTile extends StatelessWidget {
     return ListTile(
       leading: Checkbox(value: w.bought, onChanged: (v) => _toggle(context, v ?? false)),
       title: Text(
-        w.name,
+        rank == null ? w.name : '$rank. ${w.name}',
         style: w.bought
             ? TextStyle(decoration: TextDecoration.lineThrough, color: Theme.of(context).colorScheme.outline)
             : null,
       ),
       subtitle: sub.isEmpty ? null : Text(sub, maxLines: 3, overflow: TextOverflow.ellipsis),
-      trailing: w.price == null ? null : Text(formatMoney(w.price!)),
+      trailing: rank == null
+          ? (w.price == null ? null : Text(formatMoney(w.price!)))
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (w.price != null) Text(formatMoney(w.price!)),
+                ReorderableDragStartListener(
+                  index: rank! - 1,
+                  child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.drag_indicator)),
+                ),
+              ],
+            ),
       onTap: () => editWish(context, w),
       onLongPress: w.detail.isEmpty
           ? null
@@ -259,6 +311,18 @@ class _WishFormState extends State<_WishForm> {
                     subtitle: const Text('جدولة الدفع على الأشهر (تدخل الميزانية)'),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen())),
                   );
+                },
+              ),
+            if (widget.w != null && !widget.w!.bought)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.credit_score_outlined),
+                title: const Text('شراء بالتقسيط'),
+                subtitle: const Text('القسط الأول اليوم، والباقي شهرياً'),
+                onTap: () {
+                  final w = widget.w!;
+                  Navigator.pop(context);
+                  buyInInstallmentsSheet(context, w);
                 },
               ),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

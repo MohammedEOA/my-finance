@@ -271,16 +271,20 @@ class _WishRowState extends State<_WishRow> {
   }
 }
 
-/// «توزيع تلقائي»: the wishlist over a period, about the same amount each month.
+/// «توزيع تلقائي»: the wishlist over a period (about the same amount each
+/// month), or with a fixed amount a month; or every plan cleared.
 Future<void> spreadWishesSheet(BuildContext context) async {
   final s = context.read<AppState>();
   final now = DateTime.now();
   var months = 12;
+  var fixed = false;
+  final cap = TextEditingController();
   var fromNext = true;
   var all = false;
   List<WishItem> items() =>
-      s.wishlist.where((w) => !w.bought && (w.price ?? 0) > 0 && (all || s.wishPlan(w).isEmpty)).toList();
-  final ok = await showModalBottomSheet<bool>(
+      s.wishesByPriority.where((w) => (w.price ?? 0) > 0 && (all || s.wishPlan(w).isEmpty)).toList();
+  int capValue() => parseMoney(cap.text) ?? 0;
+  final ok = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
@@ -288,31 +292,64 @@ Future<void> spreadWishesSheet(BuildContext context) async {
         final theme = Theme.of(ctx);
         final list = items();
         final total = list.fold(0, (a, w) => a + (w.price ?? 0));
+        final planned = s.wishlist.where((w) => !w.bought && s.wishPlan(w).isNotEmpty).length;
+        final per = capValue();
+        final ready = list.isNotEmpty && (!fixed || per > 0);
         return SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('توزيع المقتنيات على الأشهر', style: theme.textTheme.titleMedium),
                 Text(
-                  'يوزّعها بالترتيب بمبلغ متقارب كل شهر، وقد يمتد الغرض على شهرين. تستطيع تعديل أي شهر بعدها.',
+                  'يوزّعها حسب الأولوية (الأهم أولاً)، وقد يمتد الغرض على شهرين. تستطيع تعديل أي شهر بعدها.',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
-                Text('خلال', style: theme.textTheme.titleSmall),
                 Wrap(
                   spacing: 8,
                   children: [
-                    for (final c in [6, 12, 18, 24])
-                      ChoiceChip(
-                        label: Text(c == 12 ? 'سنة' : (c == 24 ? 'سنتين' : '$c أشهر')),
-                        selected: months == c,
-                        onSelected: (_) => set(() => months = c),
-                      ),
+                    ChoiceChip(
+                      label: const Text('خلال مدة'),
+                      selected: !fixed,
+                      onSelected: (_) => set(() => fixed = false),
+                    ),
+                    ChoiceChip(
+                      label: const Text('مبلغ شهري ثابت'),
+                      selected: fixed,
+                      onSelected: (_) => set(() => fixed = true),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                if (fixed)
+                  TextField(
+                    controller: cap,
+                    autofocus: true,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => set(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'أقصى مبلغ كل شهر',
+                      helperText: 'إذا امتلأ الشهر انتقل الباقي للشهر التالي',
+                      suffixText: 'ر.س',
+                    ),
+                  )
+                else ...[
+                  Text('خلال', style: theme.textTheme.titleSmall),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final c in [6, 12, 18, 24])
+                        ChoiceChip(
+                          label: Text(c == 12 ? 'سنة' : (c == 24 ? 'سنتين' : '$c أشهر')),
+                          selected: months == c,
+                          onSelected: (_) => set(() => months = c),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text('تبدأ من', style: theme.textTheme.titleSmall),
                 Wrap(
@@ -338,13 +375,18 @@ Future<void> spreadWishesSheet(BuildContext context) async {
                   onChanged: (v) => set(() => all = v),
                 ),
                 Text(
-                  '${list.length} غرض · ${formatMoney(total)} · قرابة ${formatMoney(total ~/ months)} شهرياً',
+                  fixed
+                      ? '${list.length} غرض · ${formatMoney(total)}${per > 0 ? ' · ${(total + per - 1) ~/ per} شهر' : ''}'
+                      : '${list.length} غرض · ${formatMoney(total)} · قرابة ${formatMoney(total ~/ months)} شهرياً',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: list.isEmpty ? null : () => Navigator.pop(ctx, true),
-                  child: const Text('وزّع'),
+                FilledButton(onPressed: ready ? () => Navigator.pop(ctx, 'spread') : null, child: const Text('وزّع')),
+                TextButton.icon(
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  label: Text(planned == 0 ? 'لا توزيعات لمحوها' : 'امسح كل التوزيعات ($planned)'),
+                  style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+                  onPressed: planned == 0 ? null : () => Navigator.pop(ctx, 'clear'),
                 ),
               ],
             ),
@@ -353,6 +395,29 @@ Future<void> spreadWishesSheet(BuildContext context) async {
       },
     ),
   );
-  if (ok != true) return;
-  await s.spreadWishes(items(), from: DateTime(now.year, now.month + (fromNext ? 1 : 0)), months: months);
+  final per = capValue();
+  cap.dispose();
+  if (ok == 'clear') {
+    if (!context.mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('مسح كل التوزيعات؟'),
+        content: const Text('تُمسح أشهر كل المقتنيات غير المشتراة وتخرج من الميزانية. الأغراض نفسها تبقى.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('امسح')),
+        ],
+      ),
+    );
+    if (sure == true) await s.clearWishPlans();
+    return;
+  }
+  if (ok != 'spread') return;
+  await s.spreadWishes(
+    items(),
+    from: DateTime(now.year, now.month + (fromNext ? 1 : 0)),
+    months: months,
+    perMonth: fixed ? per : null,
+  );
 }

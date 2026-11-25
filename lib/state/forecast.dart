@@ -226,11 +226,12 @@ extension Forecast on AppState {
   /// Spreads [items] over [months] months from [from], the same amount each
   /// month: they are paid one after the other, an item running into the next
   /// month when the month is full. Their earlier plans are replaced.
-  Future<void> spreadWishes(List<WishItem> items, {required DateTime from, required int months}) async {
+  /// With [perMonth] each month takes that much at most (as many months as it needs).
+  Future<void> spreadWishes(List<WishItem> items, {required DateTime from, int months = 0, int? perMonth}) async {
     final list = items.where((w) => (w.price ?? 0) > 0).toList();
     final total = list.fold(0, (a, w) => a + w.price!);
-    if (total == 0 || months <= 0) return;
-    final perMonth = (total + months - 1) ~/ months;
+    if (total == 0 || (perMonth == null && months <= 0) || (perMonth != null && perMonth <= 0)) return;
+    perMonth ??= (total + months - 1) ~/ months;
     var k = 0, room = perMonth;
     for (final w in list) {
       final plan = <String, int>{};
@@ -247,6 +248,33 @@ extension Forecast on AppState {
         }
       }
       await _saveWishPlan(w.id, plan);
+    }
+  }
+
+  /// The items not bought yet, most wanted first: in the order dragged in
+  /// «حسب الأولوية» (kept in prefs wish_order), the others after them in the
+  /// order of their categories.
+  List<WishItem> get wishesByPriority {
+    List<String> order;
+    try {
+      order = (jsonDecode(prefs['wish_order'] ?? '[]') as List).cast<String>();
+    } catch (_) {
+      order = const [];
+    }
+    final open = wishlist.where((w) => !w.bought).toList();
+    final rank = {for (var k = 0; k < open.length; k++) open[k].id: order.length + k};
+    for (var k = 0; k < order.length; k++) {
+      if (rank.containsKey(order[k])) rank[order[k]] = k;
+    }
+    return open..sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
+  }
+
+  Future<void> setWishPriority(List<String> ids) => setPref('wish_order', jsonEncode(ids));
+
+  /// Clears the months plan of every item.
+  Future<void> clearWishPlans() async {
+    for (final k in prefs.keys.where((k) => k.startsWith('wish_plan_') || k.startsWith('wish_at_')).toList()) {
+      await setPref(k, null);
     }
   }
 

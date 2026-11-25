@@ -4,6 +4,7 @@ import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/util/bank_statement.dart';
 import 'package:my_finance/state/statement.dart';
 import 'package:my_finance/state/forecast.dart';
+import 'package:my_finance/ui/wish_installments.dart';
 
 import 'dart:convert';
 
@@ -151,6 +152,44 @@ void main() {
     expect(s2.wishMonth('w1'), next);
     expect(months(s2), before);
     expect(s2.statementOf(s2.accounts.first.id), isEmpty);
+  });
+
+  test('wishlist: fixed amount a month, priority order, clear all', () async {
+    await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
+    await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));
+    await s.setWishPriority(['b']);
+    expect([for (final w in s.wishesByPriority) w.id], ['b', 'a']);
+    final from = DateTime(2030, 1);
+    await s.spreadWishes(s.wishesByPriority, from: from, perMonth: 100000);
+    final b = s.wishlist.firstWhere((w) => w.id == 'b');
+    final a = s.wishlist.firstWhere((w) => w.id == 'a');
+    expect(s.wishPlan(b), {'2030-01': 100000, '2030-02': 100000, '2030-03': 100000});
+    expect(s.wishPlan(a), {'2030-04': 100000, '2030-05': 20000});
+    await s.clearWishPlans();
+    expect(s.wishPlan(a), isEmpty);
+    expect(s.wishPlan(b), isEmpty);
+  });
+
+  test('wish bought by installments: first today, the rest monthly on the same day', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final acc = s.accounts.first.id;
+    await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 100000));
+    final w = s.wishlist.single;
+    expect(splitInstallments(100000, 4), (25000, 25000));
+    expect(splitInstallments(100001, 3, first: 40000), (40001, 30000));
+    final day = DateTime(2026, 1, 31);
+    await s.buyWishInInstallments(w, first: 40000, each: 20000, count: 3, accountId: acc, categoryId: cat, date: day);
+    expect(s.wishlist.single.bought, isTrue);
+    final first = s.txns.firstWhere((t) => t.id == 'wish-tv');
+    expect((first.amount, first.date), (40000, day));
+    final r = s.wishInstallments(s.wishlist.single)!;
+    expect((r.amount, r.confirm, r.note), (20000, true, 'قسط شاشة'));
+    expect(r.startDate, day);
+    expect(r.lastOf(r.startDate, 2), DateTime(2026, 2, 28));
+    expect(r.endDate, DateTime(2026, 4, 30));
+    await s.unmarkWishBought(s.wishlist.single);
+    expect(s.wishInstallments(s.wishlist.single), isNull);
+    expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
   });
 
   test('excel export has the expected sheets and rows', () async {
