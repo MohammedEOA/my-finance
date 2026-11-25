@@ -253,9 +253,10 @@ void main() {
       trip(3, ['b'], 30000, 1),
     ]);
     await show(tester, s, m, const TripHistoryScreen());
-    await tester.tap(find.text('المختص'));
+    // Typing part of a name offers the specialist to pick (an exact filter, not letters anywhere).
+    await tester.enterText(find.byType(TextField).first, 'سا');
     await settle(tester);
-    await tester.tap(find.text('سارة').last);
+    await tester.tap(find.widgetWithText(ActionChip, 'سارة'));
     await settle(tester);
     expect(find.text('النتائج: 2 مشوار'), findsOneWidget);
     expect(find.textContaining('1 من هذه المشاوير مشتركة مع مختصين آخرين'), findsOneWidget);
