@@ -182,4 +182,14 @@ void main() {
     expect(s.freelanceWeekCosts(DateTime(2026, 11, 14)), 3000);
     expect(s.freelanceWeekCosts(DateTime(2026, 11, 21)), 0);
   });
+
+  test('a payment of arrears shows in the record of the week it was made in', () async {
+    final now = DateTime.now();
+    final week = freelanceWeekOf(freelanceWorkDay(now));
+    await receive(week.subtract(const Duration(days: 7)), 30000);
+    await s.payFreelanceWeek(10000, bank, now, arrearsBefore: week);
+    final p = s.freelanceWeekPayments(week).single;
+    expect((p.amount, Freelance.isArrearsPayment(p)), (10000, true));
+    expect(s.freelanceWeeks().first.left, 20000);
+  });
 }

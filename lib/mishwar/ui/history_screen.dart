@@ -40,7 +40,8 @@ class TripRow extends StatelessWidget {
           Text('${formatShortDate(at)} ${clockText(at)} · ${t.specs.map((e) => e.name).join('، ')}'),
           Text(
             [
-              t.transferred > 0 ? 'تحويل ${formatMoney(t.transferred)}' : 'كاش ${formatMoney(t.collected)}',
+              if (t.collected > 0 || t.transferred == 0) 'كاش ${formatMoney(t.collected)}',
+              if (t.transferred > 0) 'تحويل ${formatMoney(t.transferred)}',
               'حصتي ${formatMoney(tripMine(t))}',
             ].join(' · '),
           ),
@@ -239,7 +240,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   bool _hasState(AppState app, Trip t) => switch (_state) {
     null => true,
     _State.late => (t.sessionLate ?? 0) > 0 || (t.arriveCounted ?? 0) > arriveGrace,
-    _State.noDistance => t.kmSpecs == 0 && t.kmCustomers == 0,
+    _State.noDistance => MishwarStore.lacksDistance(t),
     _State.open => t.inSession,
     _State.mismatch => app.tripMismatches([t]).isNotEmpty,
   };
@@ -337,7 +338,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
       for (final t in s.finished)
         if (_inPeriod(t) &&
             (_sid == null || t.specs.any((x) => x.sid == _sid)) &&
-            (_transfer == null || (t.transferred > 0) == _transfer) &&
+            (_transfer == null || (_transfer! ? t.transferred > 0 : t.collected > 0)) &&
             _hasState(app, t) &&
             (_q.trim().isEmpty || matchesAr(_words(s, t), _q.trim())))
           t,

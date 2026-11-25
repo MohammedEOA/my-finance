@@ -1698,7 +1698,7 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
   // The kilometres for the reports, in the background.
-  unawaited(store.measure(t).catchError((Object _) {}));
+  unawaited(store.measure(t).catchError((Object _) => false));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
   return true;
 }

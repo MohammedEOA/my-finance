@@ -686,23 +686,41 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// The kilometres of [t] at «وصلت»: from where I set off past the
-  /// specialists, then on to the customers.
-  Future<void> measure(Trip t, {Future<Drive?> Function(List<LatLng>)? drive}) async {
+  /// specialists, then on to the customers. A leg that can't be measured
+  /// keeps what it had. True when both legs were measured.
+  Future<bool> measure(Trip t, {Future<Drive?> Function(List<LatLng>)? drive}) async {
     final go = drive ?? (pts) => driveInfo(pts, googleKey: mapsKey);
     final specs = [for (final x in t.specs) ?pickLoc(x)];
     final custs = [for (final d in t.dests) ?d.loc];
+    var whole = specs.length == t.specs.length && custs.length == t.dests.length && t.startLoc != null;
     final toSpecs = [?t.startLoc, ...specs];
-    if (toSpecs.length >= 2) t.kmSpecs = (await go(toSpecs))?.km ?? 0;
+    if (toSpecs.length >= 2) {
+      final d = await go(toSpecs);
+      if (d != null) t.kmSpecs = d.km;
+      whole &= d != null;
+    } else {
+      whole = false;
+    }
     final last = specs.isNotEmpty ? specs.last : t.startLoc;
     final toCusts = [?last, ...custs];
-    if (toCusts.length >= 2) t.kmCustomers = (await go(toCusts))?.km ?? 0;
+    if (toCusts.length >= 2) {
+      final d = await go(toCusts);
+      if (d != null) t.kmCustomers = d.km;
+      whole &= d != null;
+    } else {
+      whole = false;
+    }
     await save(now: true);
+    return whole;
   }
 
+  /// No distance yet, or only part of it (a leg not measured).
+  static bool lacksDistance(Trip t) => t.kmSpecs == 0 || t.kmCustomers == 0;
+
   /// Measures again (after places were added by hand): the drives there, and
-  /// the way back when the specialists were taken back. True when some distance came out.
+  /// the way back when the specialists were taken back. True when every leg was measured.
   Future<bool> remeasure(Trip t, {Future<Drive?> Function(List<LatLng>)? drive}) async {
-    await measure(t, drive: drive);
+    final whole = await measure(t, drive: drive);
     if (t.returned) {
       final pts = returnPoints(t);
       if (pts.length >= 2) {
@@ -711,7 +729,7 @@ class MishwarStore extends ChangeNotifier {
         await save(now: true);
       }
     }
-    return t.km > 0;
+    return whole;
   }
 
   /// The order to take the specialists back, from the last customer.
