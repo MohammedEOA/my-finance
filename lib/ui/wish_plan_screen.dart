@@ -159,10 +159,78 @@ class _WishPlanScreenState extends State<WishPlanScreen> {
   }
 }
 
+/// One item's schedule, like a debt's plan: a row per month.
+class WishPlanItemScreen extends StatelessWidget {
+  final String wishId;
+  const WishPlanItemScreen({super.key, required this.wishId});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final w = s.wishlist.where((x) => x.id == wishId).firstOrNull;
+    if (w == null) return const Scaffold(body: SizedBox());
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    var last = DateTime(now.year + 2, now.month - 1);
+    final end = s.wishLastMonth(w);
+    if (end != null && DateTime(end.year, end.month + 12).isAfter(last)) last = DateTime(end.year, end.month + 12);
+    final months = [for (var m = DateTime(now.year, now.month); !m.isAfter(last); m = DateTime(m.year, m.month + 1)) m];
+    final after = s.wishLeftAfterPlan(w);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('جدولة ${w.name}'),
+        actions: [
+          if (s.wishPlan(w).isNotEmpty)
+            IconButton(
+              tooltip: 'امسح جدولته',
+              icon: const Icon(Icons.delete_sweep_outlined),
+              onPressed: () => s.setWishMonth(w.id, null),
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 48),
+        children: [
+          Card(
+            margin: const EdgeInsets.all(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'السعر ${formatMoney(w.price ?? 0)}${w.category.isEmpty ? '' : ' · ${w.category}'}',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    after > 0
+                        ? 'بعد الجدولة يبقى ${formatMoney(after)}'
+                        : (after < 0 ? 'الجدولة أكثر من السعر بـ ${formatMoney(-after)}' : 'مجدول كاملاً ✓'),
+                    style: TextStyle(color: after == 0 ? incomeColor : expenseColor, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'اكتب كم ستدفع له في كل شهر. زر ⟳ يكرر المبلغ على الأشهر التالية حتى يكتمل سعره.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          for (final m in months)
+            _WishRow(key: ValueKey('${w.id}-m-${m.year}-${m.month}'), w: w, month: m, byMonth: true),
+        ],
+      ),
+    );
+  }
+}
+
 class _WishRow extends StatefulWidget {
   final WishItem w;
   final DateTime month;
-  const _WishRow({super.key, required this.w, required this.month});
+  final bool byMonth; // on an item's page: one row per month
+  const _WishRow({super.key, required this.w, required this.month, this.byMonth = false});
 
   @override
   State<_WishRow> createState() => _WishRowState();
@@ -219,8 +287,12 @@ class _WishRowState extends State<_WishRow> {
         if (mounted && !_focus.hasFocus) _c.text = want;
       });
     }
+    if (widget.byMonth) {
+      return ListTile(title: Text(formatMonth(widget.month)), trailing: _field(w));
+    }
     return ListTile(
       title: Text(w.name),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => WishPlanItemScreen(wishId: w.id))),
       subtitle: Text.rich(
         TextSpan(
           style: theme.textTheme.bodySmall,
@@ -236,39 +308,41 @@ class _WishRowState extends State<_WishRow> {
         ),
       ),
       isThreeLine: true,
-      trailing: SizedBox(
-        width: 150,
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _c,
-                focusNode: _focus,
-                textAlign: TextAlign.center,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                onSubmitted: (_) => _save(),
-                decoration: const InputDecoration(isDense: true, hintText: '0'),
-              ),
-            ),
-            IconButton(
-              tooltip: 'كرر على الأشهر التالية',
-              icon: const Icon(Icons.repeat),
-              onPressed: () async {
-                await _save();
-                final v = _value ?? 0;
-                if (v <= 0 || !context.mounted) return;
-                await context.read<AppState>().fillWishPlan(w, widget.month, v);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('كُرر ${formatMoney(v)} لـ«${w.name}» حتى يكتمل سعره')));
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+      trailing: _field(w),
     );
   }
+
+  Widget _field(WishItem w) => SizedBox(
+    width: 150,
+    child: Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _c,
+            focusNode: _focus,
+            textAlign: TextAlign.center,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onSubmitted: (_) => _save(),
+            decoration: const InputDecoration(isDense: true, hintText: '0'),
+          ),
+        ),
+        IconButton(
+          tooltip: 'كرر على الأشهر التالية',
+          icon: const Icon(Icons.repeat),
+          onPressed: () async {
+            await _save();
+            final v = _value ?? 0;
+            if (v <= 0 || !mounted) return;
+            await context.read<AppState>().fillWishPlan(w, widget.month, v);
+            if (mounted) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text('كُرر ${formatMoney(v)} لـ«${w.name}» حتى يكتمل سعره')));
+            }
+          },
+        ),
+      ],
+    ),
+  );
 }
 
 /// «توزيع تلقائي»: the wishlist over a period (about the same amount each
