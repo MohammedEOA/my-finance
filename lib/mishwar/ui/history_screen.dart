@@ -2,25 +2,360 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../state/app_state.dart';
-import '../../ui/freelance_screen.dart' show forName;
+import '../../ui/freelance_screen.dart' show forName, weekLabel;
 import '../../state/freelance.dart';
+import '../../ui/search_box.dart';
 import '../../util/format.dart';
 import '../finance.dart';
+import '../models.dart';
 import '../store.dart';
 import '../text.dart';
-import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes;
+import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes, minutesText;
 import 'widgets.dart';
 
-/// Finished trips with their group messages; reopen or delete one.
-class TripHistoryScreen extends StatelessWidget {
-  const TripHistoryScreen({super.key});
+/// What a trip brought me (the delivery and the fixed bonus).
+int tripMine(Trip t) => t.fees + t.rates.bonus;
+
+/// «مشوار 3 — الحمراء».
+String tripTitle(MishwarStore s, Trip t) =>
+    'مشوار ${t.no}${t.dests.map(s.districtName).where((e) => e.isNotEmpty).toSet().map((e) => ' — $e').join()}';
+
+/// One finished trip in a list: what it brought, and what of it is for the freelance party; a tap opens it.
+class TripRow extends StatelessWidget {
+  final Trip trip;
+  const TripRow({super.key, required this.trip});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final t = trip;
+    final theme = Theme.of(context);
+    final at = t.doneAt ?? t.createdAt;
+    return ListTile(
+      onTap: () => openTrip(context, t),
+      title: Text(tripTitle(s, t)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${formatShortDate(at)} ${clockText(at)} · ${t.specs.map((e) => e.name).join('، ')}'),
+          Text(
+            [
+              t.transferred > 0 ? 'تحويل ${formatMoney(t.transferred)}' : 'كاش ${formatMoney(t.collected)}',
+              'حصتي ${formatMoney(tripMine(t))}',
+            ].join(' · '),
+          ),
+          if (t.inSession) const Pill('● الجلسة جارية', Color(0xFF2E7D32)),
+        ],
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(formatMoney(t.remaining), style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text('للعمل الحر', style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> openTrip(BuildContext context, Trip t) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TripDetailScreen(tripId: t.id)));
+
+/// One finished trip: its money, its times, its messages; correct its times, reopen or delete it.
+class TripDetailScreen extends StatelessWidget {
+  final String tripId;
+  const TripDetailScreen({super.key, required this.tripId});
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<MishwarStore>();
     final app = context.watch<AppState>();
-    final done = s.finished;
-    const gold = Color(0xFF9A5F06);
+    final t = s.trips.where((x) => x.id == tripId).firstOrNull;
+    if (t == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('المشوار غير موجود')),
+      );
+    }
+    final at = t.doneAt ?? t.createdAt;
+    Widget row(String a, String b, {bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(a)),
+          Text(b, style: TextStyle(fontWeight: bold ? FontWeight.w700 : null)),
+        ],
+      ),
+    );
+    final bad = app.tripMismatches([t]);
+    return Scaffold(
+      appBar: AppBar(title: Text(tripTitle(s, t))),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 6, bottom: 32),
+        children: [
+          Section(
+            title: '${formatShortDate(at)} ${clockText(at)}',
+            children: [
+              row('المختصون', t.specs.map((e) => e.name).join('، ')),
+              if (t.collected > 0 || t.transferred == 0) row('كاش', formatMoney(t.collected)),
+              if (t.transferred > 0) row('تحويل', formatMoney(t.transferred)),
+              if (t.paidNow > 0) row('للمختصين الآن', '− ${formatMoney(t.paidNow)}'),
+              row('حصتي', formatMoney(tripMine(t))),
+              row('للعمل الحر', formatMoney(t.remaining), bold: true),
+              if (bad.isNotEmpty) Text(bad.single.$2, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+          ),
+          Section(
+            title: 'الأوقات',
+            children: [
+              if (t.dueAt != null) row('موعد العميل', clockText(t.dueAt!)),
+              if (t.doneAt != null) row('وصلت (بدأت الجلسة)', clockText(t.doneAt!)),
+              row('انتهت الجلسة', t.sessionEnd == null ? (t.inSession ? 'جارية' : '—') : clockText(t.sessionEnd!)),
+              if (t.actualMinutes != null)
+                row('المدة', '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}'),
+              if (t.km > 0) row('المسافة', '${t.km.toStringAsFixed(1)} كم'),
+              OutlinedButton.icon(
+                onPressed: () => editSessionTimes(context, t),
+                icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                label: const Text('تصحيح أوقات الجلسة'),
+              ),
+            ],
+          ),
+          Section(
+            title: 'الرسائل',
+            children: [
+              GroupMessageBox(label: 'الرسالة الأولى', text: t.groupMsg),
+              if (t.weekMsg.isNotEmpty) GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: t.weekMsg),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: () async {
+                    if (!await confirm(
+                      context,
+                      'إعادة فتح المشوار؟',
+                      'يُلغى ما سُجّل له في العمل الحر، وتسجّله من جديد عند «وصلت».',
+                      yes: 'إعادة فتح',
+                    )) {
+                      return;
+                    }
+                    await app.unrecordTrip(t);
+                    await s.reopen(t);
+                    if (context.mounted) {
+                      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
+                    }
+                  },
+                  child: const Text('إعادة فتح للتعديل'),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                  onPressed: () async {
+                    if (await confirm(
+                      context,
+                      'حذف المشوار؟',
+                      'يُحذف المشوار وما سُجّل له في العمل الحر. لا يمكن التراجع.',
+                      yes: 'حذف',
+                      danger: true,
+                    )) {
+                      await app.unrecordTrip(t);
+                      await s.deleteTrip(t);
+                      if (context.mounted) Navigator.of(context).pop();
+                    }
+                  },
+                  child: const Text('حذف'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A period to look in.
+enum _Period { all, thisWeek, lastWeek, thisMonth, custom }
+
+/// A state to look for.
+enum _State { late, noDistance, open, mismatch }
+
+/// All finished trips, week by week; searched by any word and narrowed by period,
+/// specialist, state and how it was paid, with the total of what is shown.
+class TripHistoryScreen extends StatefulWidget {
+  const TripHistoryScreen({super.key});
+
+  @override
+  State<TripHistoryScreen> createState() => _TripHistoryScreenState();
+}
+
+class _TripHistoryScreenState extends State<TripHistoryScreen> {
+  String _q = '';
+  _Period _period = _Period.all;
+  DateTimeRange? _range;
+  String? _sid;
+  _State? _state;
+  bool? _transfer;
+
+  bool get _filtered =>
+      _q.trim().isNotEmpty || _period != _Period.all || _sid != null || _state != null || _transfer != null;
+
+  /// Every word the trip can be found by.
+  String _words(MishwarStore s, Trip t) => [
+    'مشوار ${t.no}',
+    '${t.no}',
+    for (final d in t.dests) ...[s.districtName(d), d.phone, d.services, d.address, d.notes],
+    for (final x in t.specs) x.name,
+    t.groupMsg,
+  ].join(' ');
+
+  bool _inPeriod(Trip t) {
+    final at = t.doneAt ?? t.createdAt;
+    final now = DateTime.now();
+    final week = TripMoney.weekOfMoment(now);
+    switch (_period) {
+      case _Period.all:
+        return true;
+      case _Period.thisWeek:
+        return TripMoney.weekOfMoment(at) == week;
+      case _Period.lastWeek:
+        return TripMoney.weekOfMoment(at) == week.subtract(const Duration(days: 7));
+      case _Period.thisMonth:
+        final d = freelanceWorkDay(at);
+        return d.year == now.year && d.month == now.month;
+      case _Period.custom:
+        final r = _range;
+        if (r == null) return true;
+        final d = freelanceWorkDay(at);
+        return !d.isBefore(r.start) && !d.isAfter(r.end);
+    }
+  }
+
+  bool _hasState(AppState app, Trip t) => switch (_state) {
+    null => true,
+    _State.late => (t.sessionLate ?? 0) > 0 || (t.arriveCounted ?? 0) > arriveGrace,
+    _State.noDistance => t.kmSpecs == 0 && t.kmCustomers == 0,
+    _State.open => t.inSession,
+    _State.mismatch => app.tripMismatches([t]).isNotEmpty,
+  };
+
+  String get _periodLabel => switch (_period) {
+    _Period.all => 'كل الفترات',
+    _Period.thisWeek => 'هذا الأسبوع',
+    _Period.lastWeek => 'الأسبوع الماضي',
+    _Period.thisMonth => 'هذا الشهر',
+    _Period.custom =>
+      _range == null
+          ? 'تاريخ معيّن'
+          : _range!.start == _range!.end
+          ? formatShortDate(_range!.start)
+          : '${formatShortDate(_range!.start)} – ${formatShortDate(_range!.end)}',
+  };
+
+  Future<void> _pickPeriod() async {
+    final v = await showModalBottomSheet<_Period>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (p, l) in const [
+              (_Period.all, 'كل الفترات'),
+              (_Period.thisWeek, 'هذا الأسبوع'),
+              (_Period.lastWeek, 'الأسبوع الماضي'),
+              (_Period.thisMonth, 'هذا الشهر'),
+              (_Period.custom, 'تاريخ معيّن… (يوم أو من–إلى)'),
+            ])
+              ListTile(
+                title: Text(l),
+                trailing: _period == p ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(c, p),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (v == null || !mounted) return;
+    if (v == _Period.custom) {
+      final now = DateTime.now();
+      final r = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2025),
+        lastDate: DateTime(now.year, now.month, now.day),
+        initialDateRange: _range,
+        helpText: 'اختر يوماً أو من–إلى',
+      );
+      if (r == null) return;
+      setState(() {
+        _period = v;
+        _range = r;
+      });
+    } else {
+      setState(() => _period = v);
+    }
+  }
+
+  Future<void> _pickSpecialist(MishwarStore s) async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(title: const Text('كل المختصين'), onTap: () => Navigator.pop(c, '')),
+              for (final x in s.specialists.where((x) => x.name.isNotEmpty))
+                ListTile(
+                  title: Text(x.name),
+                  trailing: _sid == x.id ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(c, x.id),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (v == null) return;
+    setState(() => _sid = v.isEmpty ? null : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final app = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final shown = [
+      for (final t in s.finished)
+        if (_inPeriod(t) &&
+            (_sid == null || t.specs.any((x) => x.sid == _sid)) &&
+            (_transfer == null || (t.transferred > 0) == _transfer) &&
+            _hasState(app, t) &&
+            (_q.trim().isEmpty || matchesAr(_words(s, t), _q.trim())))
+          t,
+    ];
+    int sum(int Function(Trip) f) => shown.fold(0, (a, t) => a + f(t));
+    // Week by week, newest first.
+    final byWeek = <DateTime, List<Trip>>{};
+    for (final t in shown) {
+      (byWeek[TripMoney.weekOfMoment(t.doneAt ?? t.createdAt)] ??= []).add(t);
+    }
+    final weeks = {for (final w in app.freelanceWeeks()) w.start: w};
+    final spName = _sid == null ? null : s.specialist(_sid!)?.name;
+    Widget chip(String label, bool on, VoidCallback tap, {VoidCallback? clear}) => Padding(
+      padding: const EdgeInsetsDirectional.only(end: 6),
+      child: on && clear != null
+          ? InputChip(label: Text(label), selected: true, onPressed: tap, onDeleted: clear)
+          : FilterChip(label: Text(label), selected: on, onSelected: (_) => tap()),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('سجل المشاوير')),
       body: ListView(
@@ -31,99 +366,111 @@ class TripHistoryScreen extends StatelessWidget {
             children: [
               Text(
                 formatMoney(app.freelanceOwed),
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: gold, fontWeight: FontWeight.w700),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: const Color(0xFF9A5F06),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Text('يشمل كل المشاوير وكل ما في العمل الحر. السداد الأسبوعي من صفحة «العمل الحر».'),
             ],
           ),
-          if (done.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: SearchBox(
+              hint: 'ابحث: رقم المشوار، الحي، المختص، جوال العميل، الخدمة…',
+              onChanged: (v) => setState(() => _q = v),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Row(
+              children: [
+                chip(
+                  _periodLabel,
+                  _period != _Period.all,
+                  _pickPeriod,
+                  clear: () => setState(() {
+                    _period = _Period.all;
+                    _range = null;
+                  }),
+                ),
+                chip(
+                  spName ?? 'المختص',
+                  _sid != null,
+                  () => _pickSpecialist(s),
+                  clear: () => setState(() => _sid = null),
+                ),
+                for (final (st, l) in const [
+                  (_State.late, 'متأخرة'),
+                  (_State.noDistance, 'بلا مسافة'),
+                  (_State.open, 'جلسة لم تنتهِ'),
+                  (_State.mismatch, 'غير مطابقة'),
+                ])
+                  chip(l, _state == st, () => setState(() => _state = _state == st ? null : st)),
+                chip('كاش', _transfer == false, () => setState(() => _transfer = _transfer == false ? null : false)),
+                chip('تحويل', _transfer == true, () => setState(() => _transfer = _transfer == true ? null : true)),
+              ],
+            ),
+          ),
+          if (_filtered)
+            Section(
+              title: 'النتائج: ${shown.length} مشوار',
+              children: [
+                _line('الكاش', sum((t) => t.collected)),
+                if (sum((t) => t.transferred) > 0) _line('التحويل', sum((t) => t.transferred)),
+                _line('للعمل الحر', sum((t) => t.remaining), bold: true),
+                _line('حصتي', sum(tripMine)),
+              ],
+            ),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
               child: Text(
-                'لا توجد مشاوير منتهية بعد. عند الضغط على «وصلت» يُحفظ المشوار هنا.',
+                s.finished.isEmpty
+                    ? 'لا توجد مشاوير منتهية بعد. عند الضغط على «وصلت» يُحفظ المشوار هنا.'
+                    : 'لا مشاوير بهذا البحث.',
                 textAlign: TextAlign.center,
               ),
             ),
-          for (final t in done)
-            Card(
-              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: ExpansionTile(
-                key: ValueKey(t.id),
-                shape: const Border(),
-                title: Text(
-                  'مشوار ${t.no}${t.dests.map(s.districtName).where((e) => e.isNotEmpty).toSet().map((e) => ' — $e').join()}',
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${formatWhen(t.doneAt ?? t.createdAt)} · ${t.specs.map((e) => e.name).join('، ')}'),
-                    if (t.doneAt != null)
-                      Text('الجلسة ${clockText(t.doneAt!)} – ${t.sessionEnd == null ? '…' : clockText(t.sessionEnd!)}'),
-                    const SizedBox(height: 4),
-                    t.inSession
-                        ? const Pill('● الجلسة جارية', Color(0xFF2E7D32))
-                        : const Pill('انتهت', Color(0xFF5B6B7A)),
-                  ],
-                ),
-                trailing: Text(formatMoney(t.remaining), style: const TextStyle(fontWeight: FontWeight.w700)),
-                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          for (final e in byWeek.entries) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GroupMessageBox(label: 'الرسالة الأولى', text: t.groupMsg),
-                  if (t.weekMsg.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: t.weekMsg),
-                  ],
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () async {
-                          if (!await confirm(
-                            context,
-                            'إعادة فتح المشوار؟',
-                            'يُلغى ما سُجّل له في العمل الحر، وتسجّله من جديد عند «وصلت».',
-                            yes: 'إعادة فتح',
-                          )) {
-                            return;
-                          }
-                          await app.unrecordTrip(t);
-                          await s.reopen(t);
-                          if (context.mounted) {
-                            Navigator.of(context)
-                                .pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
-                          }
-                        },
-                        child: const Text('إعادة فتح للتعديل'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => editSessionTimes(context, t),
-                        child: const Text('تصحيح أوقات الجلسة'),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-                        onPressed: () async {
-                          if (await confirm(
-                            context,
-                            'حذف المشوار؟',
-                            'يُحذف المشوار وما سُجّل له في العمل الحر. لا يمكن التراجع.',
-                            yes: 'حذف',
-                            danger: true,
-                          )) {
-                            await app.unrecordTrip(t);
-                            await s.deleteTrip(t);
-                          }
-                        },
-                        child: const Text('حذف'),
-                      ),
-                    ],
+                  Text(weekLabel(e.key), style: theme.textTheme.titleSmall),
+                  Text(
+                    [
+                      '${e.value.length} مشوار',
+                      'للعمل الحر ${formatMoney(e.value.fold(0, (a, t) => a + t.remaining))}',
+                      if (!_filtered && weeks[e.key] != null) ...[
+                        'سددت ${formatMoney(weeks[e.key]!.covered - app.freelanceWeekCosts(e.key))}',
+                        'المتبقي ${formatMoney(weeks[e.key]!.left)}',
+                      ],
+                    ].join(' · '),
+                    style: theme.textTheme.bodySmall,
                   ),
                 ],
               ),
             ),
+            Card(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Column(children: [for (final t in e.value) TripRow(trip: t)]),
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _line(String a, int v, {bool bold = false}) {
+    final st = TextStyle(fontWeight: bold ? FontWeight.w700 : null);
+    return Row(
+      children: [
+        Expanded(child: Text(a, style: st)),
+        Text(formatMoney(v), style: st),
+      ],
     );
   }
 }

@@ -461,6 +461,13 @@ extension Freelance on AppState {
     ),
   );
 
+  /// Payments to the weekly party made for the week of [week] (not its expenses), newest first.
+  List<Txn> freelanceWeekPayments(DateTime week) {
+    final tag = '-wk${_ymd(freelanceWeekOf(week))}-';
+    return txns.where((t) => t.id.startsWith('pay-') && t.id.contains(tag) && !isFreelanceCost(t)).toList()
+      ..sort((a, b) => (b.createdAt ?? b.date).compareTo(a.createdAt ?? a.date));
+  }
+
   /// The item name of a freelance expense (from its note).
   static String costName(Txn t) => t.note.replaceFirst('منصرف العمل الحر · ', '');
 

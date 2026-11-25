@@ -199,11 +199,23 @@ void main() {
     // History: reopen takes the records back.
     Navigator.of(tester.element(find.byType(TripScreen))).pop();
     await settle(tester);
+    // The freelance page lists the trip with what of it is for the freelance party.
+    expect(find.text('مشوار 1 — الملقا'), findsOneWidget);
+    expect(find.text('للعمل الحر'), findsWidgets);
     await tester.tap(find.byTooltip('سجل المشاوير'));
     await settle(tester);
-    await tester.tap(find.text('مشوار 1 — الملقا'));
+    // Search: a word not in any trip, then the district.
+    await tester.enterText(find.byType(TextField).last, 'لاشيء');
     await settle(tester);
+    expect(find.text('لا مشاوير بهذا البحث.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'الملقا');
+    await settle(tester);
+    expect(find.text('النتائج: 1 مشوار'), findsOneWidget);
+    await tester.tap(find.text('مشوار 1 — الملقا').last);
+    await settle(tester);
+    expect(find.text('للعمل الحر'), findsWidgets);
     await shot(tester, 'trips-history');
+    await tester.scrollUntilVisible(find.text('إعادة فتح للتعديل'), 300, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('إعادة فتح للتعديل'));
     await settle(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'إعادة فتح'));
