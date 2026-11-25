@@ -111,6 +111,7 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
     );
     final next = probe.after(today);
     final n = _countV;
+    final valid = n >= 2 && n <= 60;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
@@ -161,7 +162,8 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
               onChanged: (v) => setState(() => _categoryId = v),
             ),
             const SizedBox(height: 12),
-            if (n >= 2 && each > 0)
+            if (n > 60) Text('عدد الأقساط من 2 إلى 60', style: TextStyle(color: theme.colorScheme.error)),
+            if (valid && each > 0)
               Text(
                 'اليوم ${formatMoney(first)}، ثم ${n - 1} ${n - 1 == 1 ? 'قسط' : 'أقساط'} × ${formatMoney(each)} '
                 'من ${formatShortDate(next)} إلى ${formatShortDate(probe.lastOf(next, n - 1))}',

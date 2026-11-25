@@ -740,7 +740,18 @@ void main() {
       () => m.measure(t, drive: (pts) async => pts.first == t.startLoc ? null : (minutes: 10, km: 3.0)),
     );
     expect((whole, t.kmSpecs, t.kmCustomers), (false, 10.0, 3.0));
-    t.kmCustomers = 10.0;
+    expect(MishwarStore.lacksDistance(t), isTrue, reason: 'partly measured stays in the missing list');
+    // A customer with no place: measured without it, still partial until its place is added.
+    final place = t.dests.single.loc;
+    t.dests.single.loc = null;
+    expect(await tester.runAsync(() => m.measure(t, drive: (pts) async => (minutes: 10, km: 5.0))), isFalse);
+    expect((t.kmSpecs > 0, t.kmCustomers > 0, MishwarStore.lacksDistance(t)), (true, true, true));
+    t.dests.single.loc = place;
+    expect(await tester.runAsync(() => m.measure(t, drive: (pts) async => (minutes: 10, km: 5.0))), isTrue);
+    expect(MishwarStore.lacksDistance(t), isFalse);
+    t
+      ..kmSpecs = 10.0
+      ..kmCustomers = 10.0;
     await show(tester, s, m, const TripScreen());
     expect(find.text('جلسة مشوار ${t.no}'), findsOneWidget);
     expect(find.byTooltip('الطريق إلى موقع الجلسة'), findsOneWidget, reason: 'a way back to the session place');
