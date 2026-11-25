@@ -73,7 +73,10 @@ class GroupedBars extends StatelessWidget {
   /// How a value is written above its bar (null: nothing written).
   final String Function(double)? top;
   final double? maxY;
-  const GroupedBars({super.key, required this.labels, required this.series, this.top, this.maxY});
+
+  /// A bar's colour by its value (instead of its series' colour).
+  final Color Function(double)? colorOf;
+  const GroupedBars({super.key, required this.labels, required this.series, this.top, this.maxY, this.colorOf});
 
   @override
   Widget build(BuildContext context) {
@@ -88,67 +91,75 @@ class GroupedBars extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 170,
-          child: BarChart(
-            BarChartData(
-              maxY: maxY ?? (hi <= 0 ? 1 : hi * 1.15),
-              minY: 0,
-              gridData: const FlGridData(show: false),
-              borderData: FlBorderData(show: false),
-              barTouchData: BarTouchData(enabled: false),
-              titlesData: FlTitlesData(
-                leftTitles: const AxisTitles(),
-                rightTitles: const AxisTitles(),
-                topTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: top != null && series.length == 1 && n <= 12,
-                    interval: 1,
-                    reservedSize: 22,
-                    getTitlesWidget: (v, meta) => SideTitleWidget(
-                      meta: meta,
-                      child: Text(
-                        series.first.values[at(v.toInt())] < 0 ? '' : top!(series.first.values[at(v.toInt())]),
-                        style: small,
+        // More bars than the screen holds: the chart scrolls sideways (from the right, the first ones).
+        LayoutBuilder(
+          builder: (context, box) {
+            final need = n * (series.length * width + 26);
+            final chart = SizedBox(
+              height: 170,
+              width: need > box.maxWidth ? need : box.maxWidth,
+              child: BarChart(
+                BarChartData(
+                  maxY: maxY ?? (hi <= 0 ? 1 : hi * 1.15),
+                  minY: 0,
+                  gridData: const FlGridData(show: false),
+                  borderData: FlBorderData(show: false),
+                  barTouchData: BarTouchData(enabled: false),
+                  titlesData: FlTitlesData(
+                    leftTitles: const AxisTitles(),
+                    rightTitles: const AxisTitles(),
+                    topTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: top != null && series.length == 1 && n <= 12,
+                        interval: 1,
+                        reservedSize: 22,
+                        getTitlesWidget: (v, meta) => SideTitleWidget(
+                          meta: meta,
+                          child: Text(
+                            series.first.values[at(v.toInt())] < 0 ? '' : top!(series.first.values[at(v.toInt())]),
+                            style: small,
+                          ),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        interval: 1,
+                        reservedSize: 26,
+                        getTitlesWidget: (v, meta) {
+                          final i = at(v.toInt());
+                          // Many days: every other one written.
+                          if (n > 16 && i.isOdd) return const SizedBox();
+                          return SideTitleWidget(
+                            meta: meta,
+                            child: Text(labels[i], style: small),
+                          );
+                        },
                       ),
                     ),
                   ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    interval: 1,
-                    reservedSize: 26,
-                    getTitlesWidget: (v, meta) {
-                      final i = at(v.toInt());
-                      // Many days: every other one written.
-                      if (n > 16 && i.isOdd) return const SizedBox();
-                      return SideTitleWidget(
-                        meta: meta,
-                        child: Text(labels[i], style: small),
-                      );
-                    },
-                  ),
+                  barGroups: [
+                    for (var x = 0; x < n; x++)
+                      BarChartGroupData(
+                        x: x,
+                        barsSpace: 2,
+                        barRods: [
+                          for (final s in series)
+                            BarChartRodData(
+                              toY: s.values[at(x)] < 0 ? 0 : s.values[at(x)],
+                              width: width,
+                              color: colorOf?.call(s.values[at(x)]) ?? s.color,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
-              barGroups: [
-                for (var x = 0; x < n; x++)
-                  BarChartGroupData(
-                    x: x,
-                    barsSpace: 2,
-                    barRods: [
-                      for (final s in series)
-                        BarChartRodData(
-                          toY: s.values[at(x)] < 0 ? 0 : s.values[at(x)],
-                          width: width,
-                          color: s.color,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
+            );
+            return need > box.maxWidth ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: chart) : chart;
+          },
         ),
         if (series.length > 1)
           Wrap(spacing: 12, alignment: WrapAlignment.center, children: [for (final s in series) _Key(s.name, s.color)]),
@@ -171,14 +182,14 @@ class ShareRing extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: 120,
-          height: 120,
+          width: 104,
+          height: 104,
           child: PieChart(
             PieChartData(
-              centerSpaceRadius: 30,
+              centerSpaceRadius: 24,
               sectionsSpace: 2,
               sections: [
-                for (final x in shown) PieChartSectionData(value: x.$2, color: x.$3, radius: 26, showTitle: false),
+                for (final x in shown) PieChartSectionData(value: x.$2, color: x.$3, radius: 24, showTitle: false),
               ],
             ),
           ),
@@ -191,12 +202,24 @@ class ShareRing extends StatelessWidget {
               for (final x in shown)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
+                  // The name on its line whole, its amount under it.
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Dot(x.$3),
+                      Padding(padding: const EdgeInsets.only(top: 5), child: _Dot(x.$3)),
                       const SizedBox(width: 6),
-                      Expanded(child: Text(x.$1)),
-                      Text('${format(x.$2)} (${(x.$2 * 100 / total).round()}%)'),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(x.$1, maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
+                            Text(
+                              '${format(x.$2)} (${(x.$2 * 100 / total).round()}%)',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
