@@ -714,6 +714,27 @@ class MishwarStore extends ChangeNotifier {
     return whole;
   }
 
+  /// Off in tests (no network there).
+  static bool autoMeasure = true;
+  static final _measureTried = <String>{};
+
+  /// Trips whose distance is missing though their places are there (no
+  /// network at «وصلت», the app closed too soon): measured again in the
+  /// background, each once while the app is open.
+  Future<void> measureMissing() async {
+    if (!autoMeasure) return;
+    for (final t in finished) {
+      if (!lacksDistance(t) || _measureTried.contains(t.id)) continue;
+      final placed =
+          t.startLoc != null && t.specs.every((x) => pickLoc(x) != null) && t.dests.every((d) => d.loc != null);
+      if (!placed) continue;
+      _measureTried.add(t.id);
+      try {
+        await remeasure(t);
+      } catch (_) {}
+    }
+  }
+
   /// No distance yet, or only part of it (a leg not measured).
   static bool lacksDistance(Trip t) => t.kmSpecs == 0 || t.kmCustomers == 0;
 

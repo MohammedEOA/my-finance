@@ -24,7 +24,10 @@ String tripTitle(MishwarStore s, Trip t) =>
 /// One finished trip in a list: what it brought, and what of it is for the freelance party; a tap opens it.
 class TripRow extends StatelessWidget {
   final Trip trip;
-  const TripRow({super.key, required this.trip});
+
+  /// Mark a trip with more than one specialist (when looking at one specialist's trips).
+  final bool shared;
+  const TripRow({super.key, required this.trip, this.shared = false});
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +49,14 @@ class TripRow extends StatelessWidget {
               'حصتي ${formatMoney(tripMine(t))}',
             ].join(' · '),
           ),
-          if (t.inSession) const Pill('● الجلسة جارية', Color(0xFF2E7D32)),
+          if (t.inSession || (shared && t.specs.length > 1))
+            Wrap(
+              spacing: 6,
+              children: [
+                if (t.inSession) const Pill('● الجلسة جارية', Color(0xFF2E7D32)),
+                if (shared && t.specs.length > 1) Pill('مشتركة · ${t.specs.length} مختصين', const Color(0xFF9A5F06)),
+              ],
+            ),
         ],
       ),
       trailing: Column(
@@ -227,6 +237,14 @@ class TripHistoryScreen extends StatefulWidget {
 }
 
 class _TripHistoryScreenState extends State<TripHistoryScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<MishwarStore>().measureMissing();
+    });
+  }
+
   String _q = '';
   _Period _period = _Period.all;
   DateTimeRange? _range;
@@ -453,6 +471,28 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
                 if (sum((t) => t.transferred) > 0) _line('التحويل', sum((t) => t.transferred)),
                 _line('للعمل الحر', sum((t) => t.remaining), bold: true),
                 _line('حصتي', sum(tripMine)),
+                // A specialist's filter: the amounts are of whole sessions, some shared with others.
+                if (shown.where((t) => t.specs.length > 1).length case final n when n > 0 && _sid != null)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF9A5F06).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.info_outline, size: 18, color: Color(0xFF9A5F06)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '$n من هذه المشاوير مشتركة مع مختصين آخرين (معلَّمة «مشتركة»)، والمبالغ أعلاه للجلسة كاملة لا لـ${spName ?? 'المختص'} وحده.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           if (shown.isEmpty)
@@ -488,7 +528,9 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             ),
             Card(
               margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Column(children: [for (final t in e.value) TripRow(trip: t)]),
+              child: Column(
+                children: [for (final t in e.value) TripRow(trip: t, shared: _sid != null)],
+              ),
             ),
           ],
         ],

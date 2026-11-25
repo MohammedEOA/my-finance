@@ -201,6 +201,7 @@ void main() {
     Navigator.of(tester.element(find.byType(TripScreen))).pop();
     await settle(tester);
     // The freelance page lists the trip with what of it is for the freelance party.
+    await tester.scrollUntilVisible(find.text('مشوار 1 — الملقا'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('مشوار 1 — الملقا'), findsOneWidget);
     expect(find.text('للعمل الحر'), findsWidgets);
     await tester.tap(find.byTooltip('سجل المشاوير'));
@@ -232,6 +233,34 @@ void main() {
     expect(s.freelanceReceipts, isEmpty);
     expect(s.freelanceOwed, 0);
     expect(find.text('المشاوير المفتوحة'), findsOneWidget);
+  });
+
+  testWidgets('trips history: one specialist\'s trips warn that some sessions were shared', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    Trip trip(int no, List<String> ids, int amount, int hoursAgo) => Trip(
+      id: 'h$no',
+      no: no,
+      createdAt: now.subtract(Duration(hours: hoursAgo)),
+      done: true,
+      doneAt: now.subtract(Duration(hours: hoursAgo)),
+      specs: [for (final id in ids) TripSpec(sid: id, name: m.specialist(id)!.name, amount: 10000)],
+      dests: [Dest(id: 'd$no', time: '9 م', amount: amount, districtId: 'd1')],
+    );
+    m.trips.addAll([
+      trip(1, ['a'], 30000, 3),
+      trip(2, ['a', 'b'], 50000, 2),
+      trip(3, ['b'], 30000, 1),
+    ]);
+    await show(tester, s, m, const TripHistoryScreen());
+    await tester.tap(find.text('المختص'));
+    await settle(tester);
+    await tester.tap(find.text('سارة').last);
+    await settle(tester);
+    expect(find.text('النتائج: 2 مشوار'), findsOneWidget);
+    expect(find.textContaining('1 من هذه المشاوير مشتركة مع مختصين آخرين'), findsOneWidget);
+    expect(find.text('مشتركة · 2 مختصين'), findsOneWidget);
+    await shot(tester, 'history-shared');
   });
 
   testWidgets('a place shared from Maps goes to the customer who has none', (tester) async {
