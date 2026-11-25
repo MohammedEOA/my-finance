@@ -63,6 +63,37 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
       trips = null;
     }
 
+    // The week's record, newest first: trips (or receipts by hand), expenses and payments.
+    final items = <(DateTime, Widget)>[
+      for (final r in list)
+        if (trips?.tripOfReceipt(r.id) case final t? when t.done)
+          (t.doneAt ?? r.date, TripRow(trip: t))
+        else
+          (r.income?.createdAt ?? r.date, _receiptTile(context, s, r)),
+      for (final c in s.freelanceWeekCostList(_week))
+        (
+          c.createdAt ?? c.date,
+          ListTile(
+            leading: const Icon(Icons.remove_circle_outline),
+            title: Text('منصرف: ${Freelance.costName(c)}'),
+            subtitle: Text('${formatShortDate(c.date)} · ${s.account(c.accountId)?.name ?? ''}'),
+            trailing: AmountText(c.amount),
+            onTap: () => freelanceCostSheet(context, trips, c),
+          ),
+        ),
+      for (final p in s.freelanceWeekPayments(_week))
+        (
+          p.createdAt ?? p.date,
+          ListTile(
+            leading: const Icon(Icons.payments_outlined),
+            title: Text('سداد لـ$weekly'),
+            subtitle: Text('${formatShortDate(p.date)} · ${s.account(p.accountId)?.name ?? ''}'),
+            trailing: AmountText(p.amount),
+            onTap: () => _paymentSheet(context, p),
+          ),
+        ),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('العمل الحر'),
@@ -242,28 +273,6 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (owedByHim != 0) _line('حقي من المبالغ التي استلمها هو (يُخصم)', owedByHim),
                     if (heldMine != 0 && owedByHim != 0)
                       _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
-                    // The week's expenses (a tap: edit, delete, copy its message); what was paid is the rest.
-                    if (s.freelanceWeekCostList(_week) case final costs when costs.isNotEmpty) ...[
-                      const Divider(height: 20),
-                      Text('منصرفات الأسبوع', style: theme.textTheme.labelLarge),
-                      for (final c in costs)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => freelanceCostSheet(context, trips, c),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(Freelance.costName(c))),
-                                AmountText(c.amount),
-                                const SizedBox(width: 4),
-                                Icon(Icons.chevron_left, size: 18, color: theme.colorScheme.outline),
-                              ],
-                            ),
-                          ),
-                        ),
-                      const Divider(height: 20),
-                    ],
                     _line('سددتُ له', shown.covered - s.freelanceWeekCosts(_week)),
                     _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),
                   ],
@@ -295,7 +304,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 ],
               ),
             ),
-          if (list.isEmpty)
+          if (items.isEmpty)
             Padding(
               padding: const EdgeInsets.all(24),
               child: EmptyHint(
@@ -305,34 +314,54 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 onAction: trips == null ? () => openFreelanceForm(context, null) : null,
               ),
             )
-          else
-            for (final r in list)
-              ListTile(
-                title: Row(
-                  children: [
-                    Expanded(child: Text(formatShortDate(r.date))),
-                    AmountText(r.total),
-                  ],
-                ),
-                subtitle: Text(
-                  [
-                    'حصتي ${formatMoney(r.mine)}',
-                    if (r.receivedByFirst) 'استلمه ${s.debt(r.firstDebtId)?.person ?? 'الجهة الأولى'}',
-                    if (r.firstPart > 0) '${s.debt(r.first!.debtId)?.person ?? 'الأولى'} ${formatMoney(r.firstPart)}',
-                    if (r.secondPart > 0)
-                      '${r.secondName.isEmpty ? 'الثانية' : r.secondName} ${formatMoney(r.secondPart)}'
-                          ' من ${s.account(r.secondAccountId)?.name ?? ''}',
-                    if (r.note.isNotEmpty) r.note,
-                  ].join(' · '),
-                ),
-                // A trip's receipt is changed from the trip (reopen it there).
-                onTap: trips?.tripOfReceipt(r.id) != null
-                    ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripHistoryScreen()))
-                    : () => openFreelanceForm(context, r),
-              ),
+          else ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('سجل الأسبوع', style: theme.textTheme.titleSmall),
+            ),
+            for (final (_, w) in items) w,
+          ],
         ],
       ),
     );
+  }
+
+  /// A receipt recorded by hand (not from a trip): tap to change it.
+  Widget _receiptTile(BuildContext context, AppState s, FreelanceReceipt r) => ListTile(
+    leading: const Icon(Icons.call_received),
+    title: Row(
+      children: [
+        Expanded(child: Text('استلام · ${formatShortDate(r.date)}')),
+        AmountText(r.total),
+      ],
+    ),
+    subtitle: Text(
+      [
+        'حصتي ${formatMoney(r.mine)}',
+        if (r.receivedByFirst) 'استلمه ${s.debt(r.firstDebtId)?.person ?? 'الجهة الأولى'}',
+        if (r.firstPart > 0) '${s.debt(r.first!.debtId)?.person ?? 'الأولى'} ${formatMoney(r.firstPart)}',
+        if (r.secondPart > 0)
+          '${r.secondName.isEmpty ? 'الثانية' : r.secondName} ${formatMoney(r.secondPart)}'
+              ' من ${s.account(r.secondAccountId)?.name ?? ''}',
+        if (r.note.isNotEmpty) r.note,
+      ].join(' · '),
+    ),
+    onTap: () => openFreelanceForm(context, r),
+  );
+
+  /// A payment to the weekly party: delete it (it goes back to what is owed).
+  Future<void> _paymentSheet(BuildContext context, Txn p) async {
+    final s = context.read<AppState>();
+    if (await confirm(
+      context,
+      'حذف هذا السداد؟',
+      '${formatMoney(p.amount)} بتاريخ ${formatShortDate(p.date)}: يُحذف ويرجع المبلغ إلى المستحق وإلى رصيد الحساب.',
+      yes: 'حذف',
+      danger: true,
+    )) {
+      await s.deleteTxn(p.id);
+      showMessage('حُذف السداد');
+    }
   }
 
   Widget _small(BuildContext context, String label, int v) => Row(
