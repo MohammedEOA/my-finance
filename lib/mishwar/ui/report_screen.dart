@@ -93,7 +93,7 @@ class _TripReportScreenState extends State<TripReportScreen> {
     final onTime = ended.where((t) => diff(t).abs() <= sessionGrace).length;
     final longer = ended.where((t) => diff(t) > sessionGrace).length;
     final shorter = ended.where((t) => diff(t) < -sessionGrace).length;
-    final unmeasuredTrips = list.where((t) => t.kmSpecs == 0 && t.kmCustomers == 0).toList();
+    final unmeasuredTrips = list.where(MishwarStore.lacksDistance).toList();
     final unmeasured = unmeasuredTrips.length;
     final bad = app.tripMismatches(list);
     double km(double Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
@@ -263,7 +263,7 @@ class _TripReportScreenState extends State<TripReportScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت). اضغط لمراجعتها.',
+                                  '$unmeasured مشوار بلا مسافة أو بمسافة جزئية (لا مواقع كافية أو لم يتصل بالإنترنت). اضغط لمراجعتها.',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: theme.colorScheme.primary,
                                     decoration: TextDecoration.underline,

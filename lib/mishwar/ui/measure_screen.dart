@@ -84,13 +84,21 @@ class _MissingDistanceScreenState extends State<MissingDistanceScreen> {
             if (raw.isNotEmpty) d.locRaw = raw;
             await s.save(now: true);
           }),
-        if (t.km > 0)
+        if (t.km > 0 && MishwarStore.lacksDistance(t))
+          Text(
+            'المسافة جزئية: ${t.km.toStringAsFixed(1)} كم (مقطع لم يُحسب بعد)',
+            style: const TextStyle(color: Color(0xFF9A5F06), fontWeight: FontWeight.w600),
+          )
+        else if (t.km > 0)
           Text(
             'المسافة: ${t.km.toStringAsFixed(1)} كم ✓',
             style: const TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.w600),
           ),
         if (_failed.contains(t.id))
-          Text('لم تُحسب: تحقق من الإنترنت أو أضف الموقع الناقص.', style: TextStyle(color: theme.colorScheme.error)),
+          Text(
+            'لم تكتمل: تحقق من الإنترنت أو أضف الموقع الناقص (ما حُسب قبل يبقى).',
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
         FilledButton.tonalIcon(
           onPressed: _busy.contains(t.id)
               ? null

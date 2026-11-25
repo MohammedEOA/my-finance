@@ -461,12 +461,23 @@ extension Freelance on AppState {
     ),
   );
 
-  /// Payments to the weekly party made for the week of [week] (not its expenses), newest first.
+  /// Payments to the weekly party recorded in the week of [week] (not its
+  /// expenses): for that week, or arrears of the weeks before it. Newest first.
   List<Txn> freelanceWeekPayments(DateTime week) {
-    final tag = '-wk${_ymd(freelanceWeekOf(week))}-';
-    return txns.where((t) => t.id.startsWith('pay-') && t.id.contains(tag) && !isFreelanceCost(t)).toList()
+    final ymd = _ymd(freelanceWeekOf(week));
+    return txns
+        .where(
+          (t) =>
+              t.id.startsWith('pay-') &&
+              (t.id.contains('-wk$ymd-') || t.id.contains('-ar$ymd-')) &&
+              !isFreelanceCost(t),
+        )
+        .toList()
       ..sort((a, b) => (b.createdAt ?? b.date).compareTo(a.createdAt ?? a.date));
   }
+
+  /// A payment of the arrears of the weeks before (not of one week).
+  static bool isArrearsPayment(Txn t) => RegExp(r'-ar\d{8}-').hasMatch(t.id);
 
   /// The item name of a freelance expense (from its note).
   static String costName(Txn t) => t.note.replaceFirst('منصرف العمل الحر · ', '');

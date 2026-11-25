@@ -700,6 +700,12 @@ void main() {
       ..doneAt = DateTime.now().subtract(const Duration(minutes: 70));
     await tester.runAsync(() => m.measure(t, drive: (pts) async => (minutes: 10, km: pts.length * 5.0)));
     expect((t.kmSpecs, t.kmCustomers), (10.0, 10.0));
+    // Measured again with one leg failing: not whole, and what it had stays.
+    final whole = await tester.runAsync(
+      () => m.measure(t, drive: (pts) async => pts.first == t.startLoc ? null : (minutes: 10, km: 3.0)),
+    );
+    expect((whole, t.kmSpecs, t.kmCustomers), (false, 10.0, 3.0));
+    t.kmCustomers = 10.0;
     await show(tester, s, m, const TripScreen());
     expect(find.text('جلسة مشوار ${t.no}'), findsOneWidget);
     expect(find.byTooltip('الطريق إلى موقع الجلسة'), findsOneWidget, reason: 'a way back to the session place');

@@ -86,7 +86,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
           p.createdAt ?? p.date,
           ListTile(
             leading: const Icon(Icons.payments_outlined),
-            title: Text('سداد لـ$weekly'),
+            title: Text(Freelance.isArrearsPayment(p) ? 'سداد متأخرات لـ$weekly' : 'سداد لـ$weekly'),
             subtitle: Text('${formatShortDate(p.date)} · ${s.account(p.accountId)?.name ?? ''}'),
             trailing: AmountText(p.amount),
             onTap: () => _paymentSheet(context, p),
