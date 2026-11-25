@@ -162,6 +162,11 @@ void main() {
     expect(s.freelanceWeekCosts(freelanceWorkDay(now)), 5000);
     final t = s.txns.firstWhere(Freelance.isFreelanceCost);
     expect((t.amount, t.accountId, t.note), (5000, bank, 'منصرف العمل الحر · أكياس'));
+    expect(s.freelanceWeekCostList(freelanceWorkDay(now)).map(Freelance.costName), ['أكياس']);
+    // Deleted (undone): the week is owed in full again.
+    await s.deleteTxn(t.id);
+    expect(s.freelanceWeeks().last.left, 30000);
+    expect(s.freelanceWeekCostList(freelanceWorkDay(now)), isEmpty);
   });
 
   test('an expense on Saturday before 4 am is of the week that ends then', () async {
