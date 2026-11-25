@@ -9,6 +9,7 @@ import '../models.dart';
 import '../store.dart';
 import '../text.dart' show clockText;
 import 'measure_screen.dart';
+import 'report_charts.dart';
 import 'trip_screen.dart' show editSessionTimes, minutesText;
 import 'widgets.dart';
 
@@ -99,6 +100,23 @@ class _TripReportScreenState extends State<TripReportScreen> {
     String kmText(double v) => '${v.toStringAsFixed(1)} كم';
     int sum(int Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
     final theme = Theme.of(context);
+    // A week shows all its seven days, even the ones still to come.
+    final buckets = tripBuckets(
+      list,
+      from,
+      _p == _Period.week ? from.add(const Duration(days: 7)) : to,
+      byWeek: _p == _Period.month,
+    );
+    final labels = [for (final b in buckets) b.label];
+    List<double> per(int Function(Trip) f) => [for (final b in buckets) b.trips.fold<double>(0, (a, t) => a + f(t))];
+    List<double> pct(Timing Function(List<Trip>) f) => [
+      for (final b in buckets) (f(b.trips).onTimePct ?? -1).toDouble(),
+    ];
+    const green = Color(0xFF2E7D32), gold = Color(0xFF9A5F06), blue = Color(0xFF1565C0), grey = Color(0xFF78909C);
+    final specTiming = [
+      for (final x in s.specialists)
+        if (sessionTiming(list, sid: x.id) case final st when st.count > 0) (x.name, st),
+    ];
     return Scaffold(
       appBar: AppBar(title: const Text('تقرير المشاوير')),
       // Swipe sideways to the week or month before or after (right = next, as in Arabic).
@@ -193,65 +211,120 @@ class _TripReportScreenState extends State<TripReportScreen> {
             Section(
               title: 'المال والجلسات',
               children: [
-                _row('عدد المشاوير', '${list.length}'),
-                _row('عدد الجلسات', '${list.fold(0, (a, t) => a + t.dests.length)}'),
-                _row('الكاش المستلم', formatMoney(sum((t) => t.collected))),
-                _row('دخلك (مندوب + الإضافي)', formatMoney(sum((t) => t.fees + t.rates.bonus)), bold: true),
-                _row('للمختصين', formatMoney(sum((t) => t.allSpecs))),
+                GroupedBars(
+                  labels: labels,
+                  series: [
+                    (name: 'الكاش', color: grey, values: per((t) => t.collected)),
+                    (name: 'للعمل الحر', color: gold, values: per((t) => t.remaining)),
+                    (name: 'دخلي', color: green, values: per((t) => t.fees + t.rates.bonus)),
+                  ],
+                ),
+                HideableData(
+                  id: 'money',
+                  children: [
+                    _row('عدد المشاوير', '${list.length}'),
+                    _row('عدد الجلسات', '${list.fold(0, (a, t) => a + t.dests.length)}'),
+                    _row('الكاش المستلم', formatMoney(sum((t) => t.collected))),
+                    _row('دخلك (مندوب + الإضافي)', formatMoney(sum((t) => t.fees + t.rates.bonus)), bold: true),
+                    _row('للمختصين', formatMoney(sum((t) => t.allSpecs))),
+                  ],
+                ),
               ],
             ),
             Section(
               title: 'الكيلومترات',
               children: [
-                _row('للوصول للمختصين', kmText(km((t) => t.kmSpecs))),
-                _row('من المختصين للعملاء', kmText(km((t) => t.kmCustomers))),
-                _row('إرجاع المختصين', kmText(km((t) => t.kmReturn))),
-                const Divider(height: 1),
-                _row('المجموع', kmText(km((t) => t.km)), bold: true),
-                if (unmeasured > 0)
-                  InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => MissingDistanceScreen(tripIds: [for (final t in unmeasuredTrips) t.id]),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت). اضغط لمراجعتها.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.primary,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
+                ShareRing(
+                  slices: [
+                    ('للوصول للمختصين', km((t) => t.kmSpecs), blue),
+                    ('من المختصين للعملاء', km((t) => t.kmCustomers), green),
+                    ('إرجاع المختصين', km((t) => t.kmReturn), gold),
+                  ],
+                  format: kmText,
+                ),
+                HideableData(
+                  id: 'km',
+                  children: [
+                    _row('للوصول للمختصين', kmText(km((t) => t.kmSpecs))),
+                    _row('من المختصين للعملاء', kmText(km((t) => t.kmCustomers))),
+                    _row('إرجاع المختصين', kmText(km((t) => t.kmReturn))),
+                    const Divider(height: 1),
+                    _row('المجموع', kmText(km((t) => t.km)), bold: true),
+                    if (unmeasured > 0)
+                      InkWell(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => MissingDistanceScreen(tripIds: [for (final t in unmeasuredTrips) t.id]),
                           ),
-                          Icon(Icons.chevron_left, size: 18, color: theme.colorScheme.primary),
-                        ],
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '$unmeasured مشوار بلا مسافة (لا مواقع كافية أو لم يتصل بالإنترنت). اضغط لمراجعتها.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.primary,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.chevron_left, size: 18, color: theme.colorScheme.primary),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                  ],
+                ),
               ],
             ),
             Section(
               title: 'التزامي بالمواعيد',
               children: [
-                TimingView(arriveTiming(list), arrivals: true, empty: 'لا مشاوير لها موعد محدد في هذه الفترة.'),
+                if (arriveTiming(list).count > 0)
+                  GroupedBars(
+                    labels: labels,
+                    series: [(name: 'الالتزام', color: blue, values: pct(arriveTiming))],
+                    top: (v) => '${v.round()}%',
+                    maxY: 115,
+                  ),
+                HideableData(
+                  id: 'arrive',
+                  children: [
+                    TimingView(arriveTiming(list), arrivals: true, empty: 'لا مشاوير لها موعد محدد في هذه الفترة.'),
+                  ],
+                ),
               ],
             ),
             Section(
               title: 'التزام المختصين بمدة الجلسة',
               children: [
-                TimingView(sessionTiming(list), empty: 'لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.'),
-                for (final x in s.specialists)
-                  if (sessionTiming(list, sid: x.id) case final st when st.count > 0)
-                    _row(
-                      x.name,
-                      '${st.onTimePct}% · تأخر ${st.late.length} من ${st.count}',
-                      color: st.late.isEmpty ? null : theme.colorScheme.error,
-                    ),
+                if (specTiming.isNotEmpty)
+                  GroupedBars(
+                    labels: [for (final x in specTiming) x.$1.split(' ').first],
+                    series: [
+                      (
+                        name: 'الالتزام',
+                        color: green,
+                        values: [for (final x in specTiming) x.$2.onTimePct!.toDouble()],
+                      ),
+                    ],
+                    top: (v) => '${v.round()}%',
+                    maxY: 115,
+                  ),
+                HideableData(
+                  id: 'specs',
+                  children: [
+                    TimingView(sessionTiming(list), empty: 'لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.'),
+                    for (final (name, st) in specTiming)
+                      _row(
+                        name,
+                        '${st.onTimePct}% · تأخر ${st.late.length} من ${st.count}',
+                        color: st.late.isEmpty ? null : theme.colorScheme.error,
+                      ),
+                  ],
+                ),
               ],
             ),
             Section(
@@ -260,24 +333,37 @@ class _TripReportScreenState extends State<TripReportScreen> {
                 if (ended.isEmpty)
                   const Text('لم تُنهَ أي جلسة بزر «انتهت الجلسة» في هذه الفترة.')
                 else ...[
-                  _row('في وقتها (±$sessionGrace دقائق)', '$onTime'),
-                  _row('أطول من المحدد', '$longer'),
-                  _row('أقصر من المحدد', '$shorter'),
-                  const Divider(height: 1),
-                  for (final t in ended)
-                    InkWell(
-                      onTap: () => editSessionTimes(context, t),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: _row(
-                          'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
-                          '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
-                          color: diff(t).abs() <= sessionGrace
-                              ? null
-                              : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                  ShareRing(
+                    slices: [
+                      ('في وقتها', onTime.toDouble(), green),
+                      ('أطول من المحدد', longer.toDouble(), theme.colorScheme.error),
+                      ('أقصر من المحدد', shorter.toDouble(), gold),
+                    ],
+                    format: (v) => '${v.round()}',
+                  ),
+                  HideableData(
+                    id: 'lengths',
+                    children: [
+                      _row('في وقتها (±$sessionGrace دقائق)', '$onTime'),
+                      _row('أطول من المحدد', '$longer'),
+                      _row('أقصر من المحدد', '$shorter'),
+                      const Divider(height: 1),
+                      for (final t in ended)
+                        InkWell(
+                          onTap: () => editSessionTimes(context, t),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: _row(
+                              'مشوار ${t.no} · المحددة ${minutesText(t.plannedMinutes)}',
+                              '${minutesText(t.actualMinutes!)} (${diff(t) > 0 ? '+' : ''}${diff(t)} د)',
+                              color: diff(t).abs() <= sessionGrace
+                                  ? null
+                                  : (diff(t) > 0 ? theme.colorScheme.error : const Color(0xFF9A5F06)),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
+                  ),
                 ],
               ],
             ),

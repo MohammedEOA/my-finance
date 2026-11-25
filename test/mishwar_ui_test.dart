@@ -753,6 +753,8 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.textContaining('اضغط لمراجعتها'));
+    await settle(tester);
     await tester.tap(find.textContaining('اضغط لمراجعتها'));
     await settle(tester);
     expect(find.text('مشاوير بلا مسافة'), findsOneWidget);
