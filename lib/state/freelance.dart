@@ -389,7 +389,7 @@ extension Freelance on AppState {
   /// Pays the weekly party: [week] pays that week (the rest, if any, goes to
   /// the weeks before it, the latest first); [arrearsBefore] pays the weeks
   /// before that week, the oldest first.
-  Future<void> payFreelanceWeek(
+  Future<String?> payFreelanceWeek(
     int amount,
     String accountId,
     DateTime date, {
@@ -398,15 +398,16 @@ extension Freelance on AppState {
     String? cost,
   }) async {
     final who = freelanceWeekly;
-    if (who.isEmpty || amount <= 0) return;
+    if (who.isEmpty || amount <= 0) return null;
     final d = _freelanceDebt() ?? personDebt(who);
-    if (d == null) return;
+    if (d == null) return null;
     final tag = arrearsBefore != null
         ? 'ar${_ymd(freelanceWeekOf(arrearsBefore))}'
         : 'wk${_ymd(freelanceWeekOf(week ?? date))}';
+    final txnId = 'pay-${d.id}-$tag-${cost != null ? 'cost' : ''}${newId().substring(0, 8)}';
     await saveTxn(
       Txn(
-        id: 'pay-${d.id}-$tag-${cost != null ? 'cost' : ''}${newId().substring(0, 8)}',
+        id: txnId,
         kind: d.paymentKind,
         amount: amount,
         accountId: accountId,
@@ -419,13 +420,20 @@ extension Freelance on AppState {
         debtId: d.id,
       ),
     );
+    return txnId;
   }
 
   /// A freelance expense of the week not tied to a session (a thing bought for
   /// the work): paid from [accountId], it comes off what the weekly party is owed for the week.
   /// It is written on the work day of [date] (a Saturday before 4 am is still the Friday before).
-  Future<void> addFreelanceCost(String name, int amount, String accountId, DateTime date) =>
-      payFreelanceWeek(amount, accountId, freelanceWorkDay(date), cost: name);
+  /// [date] with its hour is the expense's time (it places it among the trips).
+  Future<void> addFreelanceCost(String name, int amount, String accountId, DateTime date) async {
+    final id = await payFreelanceWeek(amount, accountId, freelanceWorkDay(date), cost: name);
+    if (id != null) await setPref('cost_at_$id', date.toIso8601String());
+  }
+
+  /// When a freelance expense was (set by hand, else when it was recorded).
+  DateTime costTime(Txn c) => DateTime.tryParse(prefs['cost_at_${c.id}'] ?? '') ?? c.createdAt ?? c.date;
 
   static bool isFreelanceCost(Txn t) => t.id.contains(RegExp(r'-(wk|ar)\d{8}-cost'));
 
@@ -437,29 +445,31 @@ extension Freelance on AppState {
   List<Txn> freelanceWeekCostList(DateTime week, {DateTime? before}) {
     final w = freelanceWeekOf(week);
     return txns
-        .where(
-          (t) => isFreelanceCost(t) && costWeek(t) == w && (before == null || (t.createdAt ?? t.date).isBefore(before)),
-        )
+        .where((t) => isFreelanceCost(t) && costWeek(t) == w && (before == null || costTime(t).isBefore(before)))
         .toList()
-      ..sort((a, b) => (a.createdAt ?? a.date).compareTo(b.createdAt ?? b.date));
+      ..sort((a, b) => costTime(a).compareTo(costTime(b)));
   }
 
-  /// Changes a freelance expense: its item, amount and account (its week stays).
-  Future<void> editFreelanceCost(Txn c, String name, int amount, String accountId) => saveTxn(
-    Txn(
-      spaceId: c.spaceId,
-      id: c.id,
-      kind: c.kind,
-      amount: amount,
-      accountId: accountId,
-      categoryId: c.categoryId,
-      date: c.date,
-      note: 'منصرف العمل الحر · $name',
-      debtId: c.debtId,
-      createdAt: c.createdAt,
-      forMonth: c.forMonth,
-    ),
-  );
+  /// Changes a freelance expense: its item, amount, account and time (its week stays).
+  Future<void> editFreelanceCost(Txn c, String name, int amount, String accountId, {DateTime? at}) async {
+    if (at != null) await setPref('cost_at_${c.id}', at.toIso8601String());
+    final day = at == null ? c.date : freelanceWorkDay(at);
+    await saveTxn(
+      Txn(
+        spaceId: c.spaceId,
+        id: c.id,
+        kind: c.kind,
+        amount: amount,
+        accountId: accountId,
+        categoryId: c.categoryId,
+        date: day,
+        note: 'منصرف العمل الحر · $name',
+        debtId: c.debtId,
+        createdAt: c.createdAt,
+        forMonth: c.forMonth,
+      ),
+    );
+  }
 
   /// Payments to the weekly party recorded in the week of [week] (not its
   /// expenses): for that week, or arrears of the weeks before it. Newest first.

@@ -10,6 +10,7 @@ import '../finance.dart';
 import '../models.dart';
 import '../store.dart';
 import '../text.dart';
+import 'measure_screen.dart';
 import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes, minutesText;
 import 'widgets.dart';
 
@@ -23,7 +24,10 @@ String tripTitle(MishwarStore s, Trip t) =>
 /// One finished trip in a list: what it brought, and what of it is for the freelance party; a tap opens it.
 class TripRow extends StatelessWidget {
   final Trip trip;
-  const TripRow({super.key, required this.trip});
+
+  /// Mark a trip with more than one specialist (when looking at one specialist's trips).
+  final bool shared;
+  const TripRow({super.key, required this.trip, this.shared = false});
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +49,14 @@ class TripRow extends StatelessWidget {
               'حصتي ${formatMoney(tripMine(t))}',
             ].join(' · '),
           ),
-          if (t.inSession) const Pill('● الجلسة جارية', Color(0xFF2E7D32)),
+          if (t.inSession || (shared && t.specs.length > 1))
+            Wrap(
+              spacing: 6,
+              children: [
+                if (t.inSession) const Pill('● الجلسة جارية', Color(0xFF2E7D32)),
+                if (shared && t.specs.length > 1) Pill('مشتركة · ${t.specs.length} مختصين', const Color(0xFF9A5F06)),
+              ],
+            ),
         ],
       ),
       trailing: Column(
@@ -80,15 +91,24 @@ class TripDetailScreen extends StatelessWidget {
       );
     }
     final at = t.doneAt ?? t.createdAt;
-    Widget row(String a, String b, {bool bold = false}) => Padding(
+    final red = Theme.of(context).colorScheme.error;
+    Widget row(String a, String b, {bool bold = false, Color? color}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Expanded(child: Text(a)),
-          Text(b, style: TextStyle(fontWeight: bold ? FontWeight.w700 : null)),
+          Expanded(
+            child: Text(a, style: TextStyle(color: color)),
+          ),
+          Text(
+            b,
+            style: TextStyle(fontWeight: bold || color != null ? FontWeight.w700 : null, color: color),
+          ),
         ],
       ),
     );
+    // Late past what is allowed: my arrival, or the session's length.
+    final lateArrive = (t.arriveCounted ?? 0) > arriveGrace;
+    final lateSession = (t.sessionLate ?? 0) > 0;
     final bad = app.tripMismatches([t]);
     return Scaffold(
       appBar: AppBar(title: Text(tripTitle(s, t))),
@@ -111,11 +131,32 @@ class TripDetailScreen extends StatelessWidget {
             title: 'الأوقات',
             children: [
               if (t.dueAt != null) row('موعد العميل', clockText(t.dueAt!)),
-              if (t.doneAt != null) row('وصلت (بدأت الجلسة)', clockText(t.doneAt!)),
+              if (t.doneAt != null)
+                row(
+                  lateArrive ? 'وصلت (بدأت الجلسة) · متأخر ${minutesText(t.arriveCounted!)}' : 'وصلت (بدأت الجلسة)',
+                  clockText(t.doneAt!),
+                  color: lateArrive ? red : null,
+                ),
               row('انتهت الجلسة', t.sessionEnd == null ? (t.inSession ? 'جارية' : '—') : clockText(t.sessionEnd!)),
               if (t.actualMinutes != null)
-                row('المدة', '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}'),
-              if (t.km > 0) row('المسافة', '${t.km.toStringAsFixed(1)} كم'),
+                row(
+                  lateSession ? 'المدة · زادت ${minutesText(t.overMinutes!)}' : 'المدة',
+                  '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}',
+                  color: lateSession ? red : null,
+                ),
+              row(
+                'المسافة',
+                t.km == 0
+                    ? 'لم تُحسب'
+                    : '${t.km.toStringAsFixed(1)} كم${MishwarStore.lacksDistance(t) ? ' (جزئية)' : ''}',
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => MissingDistanceScreen(tripIds: [t.id]))),
+                icon: const Icon(Icons.route_outlined, size: 18),
+                label: Text(MishwarStore.lacksDistance(t) ? 'أضف المواقع واحسب المسافة' : 'المواقع والمسافة'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => editSessionTimes(context, t),
                 icon: const Icon(Icons.edit_calendar_outlined, size: 18),
@@ -196,6 +237,14 @@ class TripHistoryScreen extends StatefulWidget {
 }
 
 class _TripHistoryScreenState extends State<TripHistoryScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<MishwarStore>().measureMissing();
+    });
+  }
+
   String _q = '';
   _Period _period = _Period.all;
   DateTimeRange? _range;
@@ -422,6 +471,28 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
                 if (sum((t) => t.transferred) > 0) _line('التحويل', sum((t) => t.transferred)),
                 _line('للعمل الحر', sum((t) => t.remaining), bold: true),
                 _line('حصتي', sum(tripMine)),
+                // A specialist's filter: the amounts are of whole sessions, some shared with others.
+                if (shown.where((t) => t.specs.length > 1).length case final n when n > 0 && _sid != null)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF9A5F06).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.info_outline, size: 18, color: Color(0xFF9A5F06)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '$n من هذه المشاوير مشتركة مع مختصين آخرين (معلَّمة «مشتركة»)، والمبالغ أعلاه للجلسة كاملة لا لـ${spName ?? 'المختص'} وحده.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           if (shown.isEmpty)
@@ -457,7 +528,9 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             ),
             Card(
               margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Column(children: [for (final t in e.value) TripRow(trip: t)]),
+              child: Column(
+                children: [for (final t in e.value) TripRow(trip: t, shared: _sid != null)],
+              ),
             ),
           ],
         ],

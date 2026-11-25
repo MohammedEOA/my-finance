@@ -72,11 +72,13 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
           (r.income?.createdAt ?? r.date, _receiptTile(context, s, r)),
       for (final c in s.freelanceWeekCostList(_week))
         (
-          c.createdAt ?? c.date,
+          s.costTime(c),
           ListTile(
             leading: const Icon(Icons.remove_circle_outline),
             title: Text('منصرف: ${Freelance.costName(c)}'),
-            subtitle: Text('${formatShortDate(c.date)} · ${s.account(c.accountId)?.name ?? ''}'),
+            subtitle: Text(
+              '${formatShortDate(s.costTime(c))} ${TimeOfDay.fromDateTime(s.costTime(c)).format(context)} · ${s.account(c.accountId)?.name ?? ''}',
+            ),
             trailing: AmountText(c.amount),
             onTap: () => freelanceCostSheet(context, trips, c),
           ),
@@ -968,12 +970,17 @@ class _TripsCard extends StatelessWidget {
 /// amount and account). It comes off the week's total, and the message to
 /// copy says so in numbers: «name 50 / 900 / -50 / = 850».
 /// The message of a freelance expense: the item and amount, the week's total
-/// before it (its sessions less the expenses recorded before it), and after it.
+/// before it (the sessions of the trips before [at] less the expenses before it), and after it.
 String freelanceCostMessage(AppState s, MishwarStore? trips, String name, int v, DateTime week, DateTime at) {
   final sessions = trips == null
       ? 0
       : trips.trips
-            .where((t) => t.done && TripMoney.weekOfMoment(t.doneAt ?? t.createdAt) == week)
+            .where(
+              (t) =>
+                  t.done &&
+                  TripMoney.weekOfMoment(t.doneAt ?? t.createdAt) == week &&
+                  (t.doneAt ?? t.createdAt).isBefore(at),
+            )
             .fold(0, (a, t) => a + t.remaining);
   final before = sessions - s.freelanceWeekCosts(week, before: at);
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
@@ -1021,7 +1028,7 @@ Future<void> freelanceCostSheet(BuildContext context, MishwarStore? trips, Txn c
   if (!context.mounted) return;
   switch (choice) {
     case 'copy':
-      final text = freelanceCostMessage(s, trips, name, c.amount, Freelance.costWeek(c), c.createdAt ?? c.date);
+      final text = freelanceCostMessage(s, trips, name, c.amount, Freelance.costWeek(c), s.costTime(c));
       await Clipboard.setData(ClipboardData(text: text));
       showMessage('نُسخت الرسالة');
     case 'edit':
@@ -1048,6 +1055,9 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
   );
   String? account = existing?.accountId;
   String? error;
+  // When it was: it places it among the week's trips (and so its message).
+  var at = existing == null ? DateTime.now() : s.costTime(existing);
+  final week = existing == null ? TripMoney.weekOfMoment(at) : Freelance.costWeek(existing);
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -1080,6 +1090,38 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
               items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
               onChanged: (v) => set(() => account = v),
             ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule),
+              title: const Text('الوقت'),
+              subtitle: const Text('يحدد مكانه بين المشاوير في رسالته'),
+              trailing: Text(
+                '${formatShortDate(at)} ${TimeOfDay.fromDateTime(at).format(c)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () async {
+                final today = DateTime.now();
+                final last = week.add(const Duration(days: 7));
+                final day = await showDatePicker(
+                  context: c,
+                  initialDate: at,
+                  firstDate: week,
+                  lastDate: last.isAfter(today) ? today : last,
+                );
+                if (day == null || !c.mounted) return;
+                final hm = await showTimePicker(context: c, initialTime: TimeOfDay.fromDateTime(at));
+                if (hm == null) return;
+                final v = DateTime(day.year, day.month, day.day, hm.hour, hm.minute);
+                set(() {
+                  if (TripMoney.weekOfMoment(v) != week) {
+                    error = 'الوقت خارج أسبوع المنصرف (السبت 4 فجراً إلى السبت التالي 4 فجراً)';
+                  } else {
+                    at = v;
+                    error = null;
+                  }
+                });
+              },
+            ),
             if (error != null) Text(error!, style: TextStyle(color: Theme.of(c).colorScheme.error)),
             FilledButton(
               onPressed: () {
@@ -1100,13 +1142,12 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
   if (ok != true) return;
   final v = parseMoney(amount.text)!;
   if (existing != null) {
-    await s.editFreelanceCost(existing, name.text.trim(), v, account!);
+    await s.editFreelanceCost(existing, name.text.trim(), v, account!, at: at);
     showMessage('عُدّل المنصرف');
     return;
   }
-  final now = DateTime.now();
-  final text = freelanceCostMessage(s, trips, name.text.trim(), v, TripMoney.weekOfMoment(now), now);
-  await s.addFreelanceCost(name.text.trim(), v, account!, now);
+  final text = freelanceCostMessage(s, trips, name.text.trim(), v, week, at);
+  await s.addFreelanceCost(name.text.trim(), v, account!, at);
   await Clipboard.setData(ClipboardData(text: text));
   showMessage('سُجّل ونُسخت الرسالة');
 }

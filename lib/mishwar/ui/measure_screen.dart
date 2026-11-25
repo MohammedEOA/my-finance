@@ -12,7 +12,8 @@ import 'widgets.dart';
 /// specialist, each customer), the missing ones added by hand, then measured again.
 class MissingDistanceScreen extends StatefulWidget {
   final List<String> tripIds;
-  const MissingDistanceScreen({super.key, required this.tripIds});
+  final String title;
+  const MissingDistanceScreen({super.key, required this.tripIds, this.title = 'مشاوير بلا مسافة'});
 
   @override
   State<MissingDistanceScreen> createState() => _MissingDistanceScreenState();
@@ -27,7 +28,7 @@ class _MissingDistanceScreenState extends State<MissingDistanceScreen> {
     final s = context.watch<MishwarStore>();
     final trips = [for (final id in widget.tripIds) ?s.trips.where((t) => t.id == id).firstOrNull];
     return Scaffold(
-      appBar: AppBar(title: const Text('مشاوير بلا مسافة')),
+      appBar: AppBar(title: Text(widget.title)),
       body: ListView(
         padding: const EdgeInsets.only(top: 6, bottom: 32),
         children: [

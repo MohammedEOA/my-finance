@@ -62,7 +62,9 @@ class _TripReportScreenState extends State<TripReportScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<AppState>().toPersonalSpace();
+      if (!mounted) return;
+      context.read<AppState>().toPersonalSpace();
+      context.read<MishwarStore>().measureMissing();
     });
   }
 

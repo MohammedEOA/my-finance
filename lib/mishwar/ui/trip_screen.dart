@@ -23,6 +23,7 @@ import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
 import 'report_screen.dart';
+import 'measure_screen.dart';
 import 'widgets.dart';
 
 /// The order text being typed or shared in, kept across tabs.
@@ -2368,6 +2369,36 @@ class SessionCard extends StatelessWidget {
             ),
       children: [
         Text('بدأت ${clockText(t.doneAt!)} · المحددة ${minutesText(t.plannedMinutes)}'),
+        // To check before ending it: my arrival against the customer's time, and the distance.
+        const Divider(height: 12),
+        Text('راجع قبل إنهاء الجلسة', style: Theme.of(context).textTheme.labelLarge),
+        if (t.dueAt != null)
+          Text(
+            'الوصول ${clockText(t.doneAt!)} · الموعد ${clockText(t.dueAt!)}'
+            '${(t.arriveLate ?? 0) > 0 ? ' (متأخر ${minutesText(t.arriveLate!)})' : ' ✓'}',
+            style: TextStyle(color: (t.arriveCounted ?? 0) > arriveGrace ? Theme.of(context).colorScheme.error : null),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                t.km == 0
+                    ? 'المسافة: لم تُحسب'
+                    : 'المسافة: ${t.km.toStringAsFixed(1)} كم${MishwarStore.lacksDistance(t) ? ' (جزئية)' : ' ✓'}',
+                style: TextStyle(color: MishwarStore.lacksDistance(t) ? const Color(0xFF9A5F06) : null),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => MissingDistanceScreen(tripIds: [t.id], title: 'مواقع المشوار ومسافته'),
+                ),
+              ),
+              child: Text(MishwarStore.lacksDistance(t) ? 'المواقع والمسافة' : 'راجع المواقع'),
+            ),
+          ],
+        ),
+        const Divider(height: 12),
         Text(
           over > 0 ? 'مضى ${minutesText(so)} (زادت ${minutesText(over)})' : 'مضى ${minutesText(so)}',
           style: TextStyle(fontWeight: FontWeight.w600, color: over > 0 ? Theme.of(context).colorScheme.error : null),
