@@ -430,15 +430,23 @@ extension Freelance on AppState {
   static bool isFreelanceCost(Txn t) => t.id.contains(RegExp(r'-(wk|ar)\d{8}-cost'));
 
   /// The week's freelance expenses (of the week of [week]) recorded before [before] (all of them when null).
-  int freelanceWeekCosts(DateTime week, {DateTime? before}) {
+  int freelanceWeekCosts(DateTime week, {DateTime? before}) =>
+      freelanceWeekCostList(week, before: before).fold(0, (a, t) => a + t.amount);
+
+  /// The expenses themselves, oldest first.
+  List<Txn> freelanceWeekCostList(DateTime week, {DateTime? before}) {
     final w = freelanceWeekOf(week);
     return txns
         .where(
           (t) =>
               isFreelanceCost(t) && _costWeek(t) == w && (before == null || (t.createdAt ?? t.date).isBefore(before)),
         )
-        .fold(0, (a, t) => a + t.amount);
+        .toList()
+      ..sort((a, b) => (a.createdAt ?? a.date).compareTo(b.createdAt ?? b.date));
   }
+
+  /// The item name of a freelance expense (from its note).
+  static String costName(Txn t) => t.note.replaceFirst('منصرف العمل الحر · ', '');
 
   /// The week a freelance expense is for: the one in its id, else its date's.
   static DateTime _costWeek(Txn t) {

@@ -12,6 +12,7 @@ import '../mishwar/ui/lessons_screen.dart';
 import '../mishwar/ui/lists_screen.dart';
 import '../mishwar/ui/report_screen.dart';
 import '../mishwar/ui/trip_screen.dart';
+import '../mishwar/ui/widgets.dart' show confirm;
 import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
@@ -90,11 +91,13 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
             onSelected: (v) => switch (v) {
               'pdf' => _statement(context),
               'lessons' => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LessonsScreen())),
+              'cost' => addFreelanceCostSheet(context, trips),
               _ => openFreelanceForm(context, null),
             },
             itemBuilder: (_) => [
               if (trips != null) const PopupMenuItem(value: 'lessons', child: Text('التصحيحات التلقائية')),
               const PopupMenuItem(value: 'add', child: Text('استلام مبلغ يدوي (بدون مشوار)')),
+              if (weekly.isNotEmpty) const PopupMenuItem(value: 'cost', child: Text('منصرف للعمل الحر')),
               if (weekly.isNotEmpty) PopupMenuItem(value: 'pdf', child: Text('كشف حساب $weekly (PDF)')),
             ],
           ),
@@ -216,12 +219,6 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     Row(
                       children: [
                         Expanded(child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall)),
-                        IconButton(
-                          tooltip: 'منصرف للعمل الحر',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.remove_circle_outline, size: 20),
-                          onPressed: () => addFreelanceCostSheet(context, trips),
-                        ),
                         if (trips != null)
                           IconButton(
                             tooltip: 'انسخ «تمام الأسبوع»',
@@ -245,7 +242,32 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (owedByHim != 0) _line('حقي من المبالغ التي استلمها هو (يُخصم)', owedByHim),
                     if (heldMine != 0 && owedByHim != 0)
                       _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
-                    _line('سددتُ له', shown.covered),
+                    // The week's expenses (each can be deleted); what was paid is the rest.
+                    for (final c in s.freelanceWeekCostList(_week))
+                      Row(
+                        children: [
+                          Expanded(child: Text('منصرف: ${Freelance.costName(c)}')),
+                          AmountText(c.amount),
+                          IconButton(
+                            tooltip: 'حذف المنصرف',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(Icons.delete_outline, size: 20, color: theme.colorScheme.error),
+                            onPressed: () async {
+                              if (await confirm(
+                                context,
+                                'حذف المنصرف؟',
+                                '«${Freelance.costName(c)}» ${formatMoney(c.amount)} يُحذف ويرجع المبلغ إلى مستحق الأسبوع وإلى رصيد الحساب.',
+                                yes: 'حذف',
+                                danger: true,
+                              )) {
+                                await s.deleteTxn(c.id);
+                                showMessage('حُذف المنصرف');
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    _line('سددتُ له', shown.covered - s.freelanceWeekCosts(_week)),
                     _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),
                   ],
                 ],
