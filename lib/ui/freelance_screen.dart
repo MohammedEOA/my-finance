@@ -242,31 +242,28 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (owedByHim != 0) _line('حقي من المبالغ التي استلمها هو (يُخصم)', owedByHim),
                     if (heldMine != 0 && owedByHim != 0)
                       _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
-                    // The week's expenses (each can be deleted); what was paid is the rest.
-                    for (final c in s.freelanceWeekCostList(_week))
-                      Row(
-                        children: [
-                          Expanded(child: Text('منصرف: ${Freelance.costName(c)}')),
-                          AmountText(c.amount),
-                          IconButton(
-                            tooltip: 'حذف المنصرف',
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(Icons.delete_outline, size: 20, color: theme.colorScheme.error),
-                            onPressed: () async {
-                              if (await confirm(
-                                context,
-                                'حذف المنصرف؟',
-                                '«${Freelance.costName(c)}» ${formatMoney(c.amount)} يُحذف ويرجع المبلغ إلى مستحق الأسبوع وإلى رصيد الحساب.',
-                                yes: 'حذف',
-                                danger: true,
-                              )) {
-                                await s.deleteTxn(c.id);
-                                showMessage('حُذف المنصرف');
-                              }
-                            },
+                    // The week's expenses (a tap: edit, delete, copy its message); what was paid is the rest.
+                    if (s.freelanceWeekCostList(_week) case final costs when costs.isNotEmpty) ...[
+                      const Divider(height: 20),
+                      Text('منصرفات الأسبوع', style: theme.textTheme.labelLarge),
+                      for (final c in costs)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => freelanceCostSheet(context, trips, c),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(Freelance.costName(c))),
+                                AmountText(c.amount),
+                                const SizedBox(width: 4),
+                                Icon(Icons.chevron_left, size: 18, color: theme.colorScheme.outline),
+                              ],
+                            ),
                           ),
-                        ],
-                      ),
+                        ),
+                      const Divider(height: 20),
+                    ],
                     _line('سددتُ له', shown.covered - s.freelanceWeekCosts(_week)),
                     _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),
                   ],
@@ -941,11 +938,86 @@ class _TripsCard extends StatelessWidget {
 /// «منصرف للعمل الحر»: an expense of the week not tied to a session (its name,
 /// amount and account). It comes off the week's total, and the message to
 /// copy says so in numbers: «name 50 / 900 / -50 / = 850».
-Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips) async {
+/// The message of a freelance expense: the item and amount, the week's total
+/// before it (its sessions less the expenses recorded before it), and after it.
+String freelanceCostMessage(AppState s, MishwarStore? trips, String name, int v, DateTime week, DateTime at) {
+  final sessions = trips == null
+      ? 0
+      : trips.trips
+            .where((t) => t.done && TripMoney.weekOfMoment(t.doneAt ?? t.createdAt) == week)
+            .fold(0, (a, t) => a + t.remaining);
+  final before = sessions - s.freelanceWeekCosts(week, before: at);
+  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
+  return '$name ${n(v)}\n${n(before)}\n-${n(v)}\n= ${n(before - v)}';
+}
+
+/// One expense of the week: copy its message, edit it, or delete it.
+Future<void> freelanceCostSheet(BuildContext context, MishwarStore? trips, Txn c) async {
   final s = context.read<AppState>();
-  final name = TextEditingController();
-  final amount = TextEditingController();
-  String? account;
+  final name = Freelance.costName(c);
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (b) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Text('منصرف: $name', style: Theme.of(b).textTheme.titleMedium),
+            Text('${formatMoney(c.amount)} · ${s.account(c.accountId)?.name ?? ''} · ${formatShortDate(c.date)}'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.pop(b, 'copy'),
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('نسخ الرسالة'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(b, 'edit'),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('تعديل'),
+            ),
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Theme.of(b).colorScheme.error),
+              onPressed: () => Navigator.pop(b, 'delete'),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('حذف'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  switch (choice) {
+    case 'copy':
+      final text = freelanceCostMessage(s, trips, name, c.amount, Freelance.costWeek(c), c.createdAt ?? c.date);
+      await Clipboard.setData(ClipboardData(text: text));
+      showMessage('نُسخت الرسالة');
+    case 'edit':
+      await addFreelanceCostSheet(context, trips, existing: c);
+    case 'delete':
+      if (await confirm(
+        context,
+        'حذف المنصرف؟',
+        '«$name» ${formatMoney(c.amount)} يُحذف ويرجع المبلغ إلى مستحق الأسبوع وإلى رصيد الحساب.',
+        yes: 'حذف',
+        danger: true,
+      )) {
+        await s.deleteTxn(c.id);
+        showMessage('حُذف المنصرف');
+      }
+  }
+}
+
+Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {Txn? existing}) async {
+  final s = context.read<AppState>();
+  final name = TextEditingController(text: existing == null ? '' : Freelance.costName(existing));
+  final amount = TextEditingController(
+    text: existing == null ? '' : formatMoney(existing.amount, withCurrency: false, mask: false),
+  );
+  String? account = existing?.accountId;
   String? error;
   final ok = await showModalBottomSheet<bool>(
     context: context,
@@ -959,7 +1031,10 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips) as
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 10,
           children: [
-            Text('منصرف للعمل الحر هذا الأسبوع', style: Theme.of(c).textTheme.titleMedium),
+            Text(
+              existing == null ? 'منصرف للعمل الحر هذا الأسبوع' : 'تعديل المنصرف',
+              style: Theme.of(c).textTheme.titleMedium,
+            ),
             TextField(
               controller: name,
               autofocus: true,
@@ -986,7 +1061,7 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips) as
                 }
                 Navigator.pop(c, true);
               },
-              child: const Text('حفظ ونسخ الرسالة'),
+              child: Text(existing == null ? 'حفظ ونسخ الرسالة' : 'حفظ'),
             ),
           ],
         ),
@@ -995,18 +1070,14 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips) as
   );
   if (ok != true) return;
   final v = parseMoney(amount.text)!;
+  if (existing != null) {
+    await s.editFreelanceCost(existing, name.text.trim(), v, account!);
+    showMessage('عُدّل المنصرف');
+    return;
+  }
   final now = DateTime.now();
-  // The week's total so far: its sessions less its expenses already recorded.
-  final week = TripMoney.weekOfMoment(now);
-  final sessions = trips == null
-      ? 0
-      : trips.trips
-            .where((t) => t.done && TripMoney.weekOfMoment(t.doneAt ?? t.createdAt) == week)
-            .fold(0, (a, t) => a + t.remaining);
-  final before = sessions - s.freelanceWeekCosts(week, before: now);
+  final text = freelanceCostMessage(s, trips, name.text.trim(), v, TripMoney.weekOfMoment(now), now);
   await s.addFreelanceCost(name.text.trim(), v, account!, now);
-  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
-  final text = '${name.text.trim()} ${n(v)}\n${n(before)}\n-${n(v)}\n= ${n(before - v)}';
   await Clipboard.setData(ClipboardData(text: text));
   showMessage('سُجّل ونُسخت الرسالة');
 }
