@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -472,7 +471,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
         for (var tries = 0; rows == null && tries < 3; tries++) {
           try {
             final pw = password;
-            final read = await Isolate.run(() => readStatementPdf(bytes, password: pw));
+            final read = await readStatementPdfInBackground(bytes, password: pw);
             rows = read.rows;
             skipped += read.skipped;
           } on StatementLocked {
