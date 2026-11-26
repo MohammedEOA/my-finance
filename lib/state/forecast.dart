@@ -143,11 +143,24 @@ extension Forecast on AppState {
     };
   }
 
-  Future<void> _saveWishPlan(String id, Map<String, int> plan) async {
+  /// Saves an item's months; [auto] when «توزيع تلقائي» made them. Months
+  /// written by hand are fixed: a new spread leaves them as they are.
+  Future<void> _saveWishPlan(String id, Map<String, int> plan, {bool auto = false}) async {
     final keys = plan.keys.toList()..sort();
     await setPref('wish_plan_$id', plan.isEmpty ? null : jsonEncode({for (final k in keys) k: plan[k]}));
     if (prefs.containsKey('wish_at_$id')) await setPref('wish_at_$id', null);
+    if (auto && plan.isNotEmpty) {
+      await setPref('wish_auto_$id', '1');
+    } else if (prefs.containsKey('wish_auto_$id')) {
+      await setPref('wish_auto_$id', null);
+    }
   }
+
+  /// Planned by «توزيع تلقائي» (not written by hand).
+  bool wishAuto(WishItem w) => prefs['wish_auto_${w.id}'] == '1' && wishPlan(w).isNotEmpty;
+
+  /// Planned by hand: fixed when spreading.
+  bool wishPinned(WishItem w) => !wishAuto(w) && wishPlan(w).isNotEmpty;
 
   /// The amount for [month]; 0 clears it.
   Future<void> setWishPlan(WishItem w, DateTime month, int amount) {
@@ -231,23 +244,41 @@ extension Forecast on AppState {
     final list = items.where((w) => (w.price ?? 0) > 0).toList();
     final total = list.fold(0, (a, w) => a + w.price!);
     if (total == 0 || (perMonth == null && months <= 0) || (perMonth != null && perMonth <= 0)) return;
-    perMonth ??= (total + months - 1) ~/ months;
-    var k = 0, room = perMonth;
+    // What the items written by hand already take in each month.
+    final ids = {for (final w in list) w.id};
+    final fixed = <String, int>{};
+    for (final w in wishlist) {
+      if (w.bought || ids.contains(w.id) || !wishPinned(w)) continue;
+      for (final e in wishPlan(w).entries) {
+        fixed[e.key] = (fixed[e.key] ?? 0) + e.value;
+      }
+    }
+    if (perMonth == null) {
+      var inRange = 0;
+      for (var k = 0; k < months; k++) {
+        inRange += fixed[_monthKey(DateTime(from.year, from.month + k))] ?? 0;
+      }
+      perMonth = (total + inRange + months - 1) ~/ months;
+    }
+    final cap = perMonth;
+    var k = 0;
+    int roomOf(int k) => cap - (fixed[_monthKey(DateTime(from.year, from.month + k))] ?? 0);
+    var room = roomOf(0);
     for (final w in list) {
       final plan = <String, int>{};
       var left = w.price!;
       while (left > 0) {
+        // A month already full with what was written by hand is skipped.
+        while (room <= 0 && k < 1200) {
+          room = roomOf(++k);
+        }
         final v = left < room ? left : room;
         final key = _monthKey(DateTime(from.year, from.month + k));
         plan[key] = (plan[key] ?? 0) + v;
         left -= v;
         room -= v;
-        if (room == 0) {
-          k++;
-          room = perMonth;
-        }
       }
-      await _saveWishPlan(w.id, plan);
+      await _saveWishPlan(w.id, plan, auto: true);
     }
   }
 
@@ -271,9 +302,18 @@ extension Forecast on AppState {
 
   Future<void> setWishPriority(List<String> ids) => setPref('wish_order', jsonEncode(ids));
 
-  /// Clears the months plan of every item.
-  Future<void> clearWishPlans() async {
-    for (final k in prefs.keys.where((k) => k.startsWith('wish_plan_') || k.startsWith('wish_at_')).toList()) {
+  /// Clears the months plan of every item ([onlyAuto]: of those «توزيع تلقائي» made).
+  Future<void> clearWishPlans({bool onlyAuto = false}) async {
+    if (onlyAuto) {
+      for (final w in wishlist.where(wishAuto).toList()) {
+        await _saveWishPlan(w.id, const {});
+      }
+      return;
+    }
+    for (final k
+        in prefs.keys
+            .where((k) => k.startsWith('wish_plan_') || k.startsWith('wish_at_') || k.startsWith('wish_auto_'))
+            .toList()) {
       await setPref(k, null);
     }
   }

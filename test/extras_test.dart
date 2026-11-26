@@ -170,6 +170,27 @@ void main() {
     expect(s.wishPlan(b), isEmpty);
   });
 
+  test('wishlist: months written by hand stay fixed, the spread fits around them; clear only the spread', () async {
+    await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
+    await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));
+    WishItem w(String id) => s.wishlist.firstWhere((x) => x.id == id);
+    final from = DateTime(2030, 1);
+    await s.setWishPlan(w('a'), from, 60000); // by hand
+    expect(s.wishPinned(w('a')), isTrue);
+    final list = s.wishesByPriority.where((x) => !s.wishPinned(x)).toList();
+    await s.spreadWishes(list, from: from, perMonth: 100000);
+    expect(s.wishPlan(w('a')), {'2030-01': 60000});
+    expect(s.wishPlan(w('b')), {'2030-01': 40000, '2030-02': 100000, '2030-03': 100000, '2030-04': 60000});
+    expect((s.wishAuto(w('b')), s.wishPinned(w('b'))), (true, false));
+    await s.clearWishPlans(onlyAuto: true);
+    expect(s.wishPlan(w('b')), isEmpty);
+    expect(s.wishPlan(w('a')), {'2030-01': 60000});
+    // Written by hand after a spread: fixed from then on.
+    await s.spreadWishes([w('b')], from: from, months: 3);
+    await s.setWishPlan(w('b'), from, 1000);
+    expect(s.wishPinned(w('b')), isTrue);
+  });
+
   test('wish bought by installments: first today, the rest monthly on the same day', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final acc = s.accounts.first.id;
@@ -190,6 +211,19 @@ void main() {
     await s.unmarkWishBought(s.wishlist.single);
     expect(s.wishInstallments(s.wishlist.single), isNull);
     expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
+    // Deleting the first payment (or the bill) deletes the whole purchase; «تراجع» brings it back.
+    await s.buyWishInInstallments(s.wishlist.single, first: 25000, each: 25000, count: 3, accountId: acc);
+    await s.deleteTxn('wish-tv');
+    expect((s.wishlist.single.bought, s.wishInstallments(s.wishlist.single)), (false, null));
+    await s.restoreTxn('wish-tv');
+    expect(s.wishlist.single.bought, isTrue);
+    expect(s.wishInstallments(s.wishlist.single), isNotNull);
+    await s.deleteRecurring('inst-tv');
+    expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
+    expect(s.wishlist.single.bought, isFalse);
+    await s.restoreRow('recurring', 'inst-tv');
+    expect((s.wishlist.single.bought, s.txns.any((t) => t.id == 'wish-tv')), (true, true));
+    await s.unmarkWishBought(s.wishlist.single);
     // Deleted after buying by installments: the first expense and the bills go too, and come back with undo.
     await s.buyWishInInstallments(s.wishlist.single, first: 25000, each: 25000, count: 3, accountId: acc);
     await s.deleteWish('tv');
@@ -569,11 +603,11 @@ void main() {
     expect(s.recurring.single.nextDate, r.after(due));
     expect(s.billLeft(s.recurring.single), 90000, reason: '100 of the extra was kept for this time');
     // Spent more in the time before after moving on: its extra can still be decided.
-    expect(s.billPrevExtra(s.recurring.single), 0);
+    expect(s.billPrevExtra(s.recurring.single), 5000, reason: 'the 50 left undecided from before');
     await s.saveTxn(Txn(id: 'e4', kind: TxnKind.expense, amount: 95000, accountId: acc, categoryId: cat, date: due));
     expect(s.billExtra(s.recurring.single), 0);
-    expect(s.billPrevExtra(s.recurring.single), 10000, reason: '300 + 950 against 1000, 150 decided before');
-    await s.settleBillExtra(s.recurring.single, next: 10000, previous: true);
+    expect(s.billPrevExtra(s.recurring.single), 100000, reason: '300 + 900 + 950 against 1000, 150 decided before');
+    await s.settleBillExtra(s.recurring.single, next: 10000, ignore: 90000, previous: true);
     expect(s.billPrevExtra(s.recurring.single), 0);
     expect(s.billLeft(s.recurring.single), 80000, reason: 'taken off this time');
   });

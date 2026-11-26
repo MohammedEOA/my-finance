@@ -771,6 +771,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> deleteRecurring(String id) async {
+    if (id.startsWith('inst-')) return _dropInstallmentPurchase(id.substring(5));
     await _db.deleteRecurring(id);
     await _afterLocalChange();
   }
@@ -2056,19 +2057,51 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> deleteTxn(String id) async {
+    if (id.startsWith('wish-') && recurring.any((r) => r.id == 'inst-${id.substring(5)}')) {
+      return _dropInstallmentPurchase(id.substring(5));
+    }
     await _db.deleteTxn(id);
     if (_allTxns.any((x) => x.id == 'fee-$id')) await _db.deleteTxn('fee-$id');
     await _afterLocalChange();
   }
 
+  /// A purchase by installments is one thing: deleting its first payment or
+  /// its installments bill deletes both, and the item is not bought any more.
+  Future<void> _dropInstallmentPurchase(String wishId) async {
+    final w = wishlist.where((x) => x.id == wishId).firstOrNull;
+    if (w != null && w.bought) {
+      await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
+    }
+    if (txns.any((t) => t.id == 'wish-$wishId')) await _db.deleteTxn('wish-$wishId');
+    if (recurring.any((r) => r.id == 'inst-$wishId')) await _db.deleteRecurring('inst-$wishId');
+    await _afterLocalChange();
+  }
+
+  /// «تراجع» after [_dropInstallmentPurchase]: both back, the item bought again.
+  Future<void> _restoreInstallmentPurchase(String wishId) async {
+    await _db.restoreTxn('wish-$wishId');
+    await _db.restoreRow('recurring', 'inst-$wishId');
+    await _afterLocalChange();
+    final w = wishlist.where((x) => x.id == wishId).firstOrNull;
+    final t = txns.where((x) => x.id == 'wish-$wishId').firstOrNull;
+    if (w != null && !w.bought && t != null) {
+      await _db.saveRow('wishlist', w.copyWith(bought: true, boughtDate: t.date).toMap(), wishSpaceId);
+      await _afterLocalChange();
+    }
+  }
+
   /// Brings back a deleted row of [table] (the «تراجع» button).
   Future<void> restoreRow(String table, String id) async {
+    if (table == 'recurring' && id.startsWith('inst-')) return _restoreInstallmentPurchase(id.substring(5));
     await _db.restoreRow(table, id);
     await _afterLocalChange();
   }
 
   /// Brings back a deleted transaction (and its transfer fee) as it was.
   Future<void> restoreTxn(String id) async {
+    if (id.startsWith('wish-') && await _db.isDeleted('recurring', 'inst-${id.substring(5)}')) {
+      return _restoreInstallmentPurchase(id.substring(5));
+    }
     await _db.restoreTxn(id);
     await _db.restoreTxn('fee-$id');
     await _afterLocalChange();

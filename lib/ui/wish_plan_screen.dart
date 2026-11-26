@@ -12,7 +12,8 @@ import 'widgets.dart';
 String wishScheduleText(AppState s, WishItem w) {
   final first = s.wishMonth(w.id), last = s.wishLastMonth(w);
   if (first == null || last == null) return 'غير مجدول';
-  return first == last ? 'مجدول: ${formatMonth(first)}' : 'مجدول: ${formatMonth(first)} – ${formatMonth(last)}';
+  final how = s.wishAuto(w) ? ' (آلي)' : ' (بيدك)';
+  return first == last ? 'مجدول: ${formatMonth(first)}$how' : 'مجدول: ${formatMonth(first)} – ${formatMonth(last)}$how';
 }
 
 /// «جدولة المقتنيات», like the debts' payment plan: pick a month on top, type
@@ -350,13 +351,17 @@ class _WishRowState extends State<_WishRow> {
 Future<void> spreadWishesSheet(BuildContext context) async {
   final s = context.read<AppState>();
   final now = DateTime.now();
-  var months = 12;
+  const maxMonths = 37;
+  final monthsC = TextEditingController(text: '12');
+  int monthsValue() => int.tryParse(monthsC.text.trim()) ?? 0;
   var fixed = false;
   final cap = TextEditingController();
   var fromNext = true;
   var all = false;
-  List<WishItem> items() =>
-      s.wishesByPriority.where((w) => (w.price ?? 0) > 0 && (all || s.wishPlan(w).isEmpty)).toList();
+  // Written by hand: fixed, never spread again. The others: unplanned, and (with [all]) those spread before.
+  List<WishItem> items() => s.wishesByPriority
+      .where((w) => (w.price ?? 0) > 0 && !s.wishPinned(w) && (all || s.wishPlan(w).isEmpty))
+      .toList();
   int capValue() => parseMoney(cap.text) ?? 0;
   final ok = await showModalBottomSheet<String>(
     context: context,
@@ -367,8 +372,12 @@ Future<void> spreadWishesSheet(BuildContext context) async {
         final list = items();
         final total = list.fold(0, (a, w) => a + (w.price ?? 0));
         final planned = s.wishlist.where((w) => !w.bought && s.wishPlan(w).isNotEmpty).length;
+        final autoCount = s.wishlist.where((w) => !w.bought && s.wishAuto(w)).length;
+        final pinned = s.wishlist.where((w) => !w.bought && s.wishPinned(w)).length;
         final per = capValue();
-        final ready = list.isNotEmpty && (!fixed || per > 0);
+        final months = monthsValue();
+        final monthsOk = months >= 1 && months <= maxMonths;
+        final ready = list.isNotEmpty && (fixed ? per > 0 : monthsOk);
         return SafeArea(
           child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
@@ -378,7 +387,8 @@ Future<void> spreadWishesSheet(BuildContext context) async {
               children: [
                 Text('توزيع المقتنيات على الأشهر', style: theme.textTheme.titleMedium),
                 Text(
-                  'يوزّعها حسب الأولوية (الأهم أولاً)، وقد يمتد الغرض على شهرين. تستطيع تعديل أي شهر بعدها.',
+                  'يوزّعها حسب الأولوية (الأهم أولاً)، وقد يمتد الغرض على شهرين. '
+                  'ما جدولته بيدك ثابت لا يُعاد توزيعه، ويُحسب من مبلغ شهره.',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
@@ -411,17 +421,16 @@ Future<void> spreadWishesSheet(BuildContext context) async {
                     ),
                   )
                 else ...[
-                  Text('خلال', style: theme.textTheme.titleSmall),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final c in [6, 12, 18, 24])
-                        ChoiceChip(
-                          label: Text(c == 12 ? 'سنة' : (c == 24 ? 'سنتين' : '$c أشهر')),
-                          selected: months == c,
-                          onSelected: (_) => set(() => months = c),
-                        ),
-                    ],
+                  TextField(
+                    controller: monthsC,
+                    keyboardType: TextInputType.number,
+                    onTap: () => monthsC.selection = TextSelection(baseOffset: 0, extentOffset: monthsC.text.length),
+                    onChanged: (_) => set(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'خلال كم شهر',
+                      suffixText: 'شهر',
+                      errorText: monthsOk || monthsC.text.trim().isEmpty ? null : 'من 1 إلى $maxMonths شهراً',
+                    ),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -443,19 +452,29 @@ Future<void> spreadWishesSheet(BuildContext context) async {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('أعد توزيع المجدول أيضاً'),
-                  subtitle: Text(all ? 'كل ما لم يُشترَ' : 'غير المجدول فقط'),
+                  title: const Text('أعد توزيع الموزّع آلياً أيضاً'),
+                  subtitle: Text(
+                    '${all ? 'غير المجدول والموزّع آلياً' : 'غير المجدول فقط'}'
+                    '${pinned > 0 ? ' · $pinned مثبّت بيدك لا يتغير' : ''}',
+                  ),
                   value: all,
                   onChanged: (v) => set(() => all = v),
                 ),
                 Text(
                   fixed
                       ? '${list.length} غرض · ${formatMoney(total)}${per > 0 ? ' · ${(total + per - 1) ~/ per} شهر' : ''}'
-                      : '${list.length} غرض · ${formatMoney(total)} · قرابة ${formatMoney(total ~/ months)} شهرياً',
+                      : '${list.length} غرض · ${formatMoney(total)}${monthsOk ? ' · قرابة ${formatMoney(total ~/ months)} شهرياً' : ''}',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(onPressed: ready ? () => Navigator.pop(ctx, 'spread') : null, child: const Text('وزّع')),
+                if (autoCount > 0)
+                  TextButton.icon(
+                    icon: const Icon(Icons.auto_delete_outlined),
+                    label: Text('امسح الموزّع آلياً فقط ($autoCount)'),
+                    style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+                    onPressed: () => Navigator.pop(ctx, 'clear-auto'),
+                  ),
                 TextButton.icon(
                   icon: const Icon(Icons.delete_sweep_outlined),
                   label: Text(planned == 0 ? 'لا توزيعات لمحوها' : 'امسح كل التوزيعات ($planned)'),
@@ -470,14 +489,21 @@ Future<void> spreadWishesSheet(BuildContext context) async {
     ),
   );
   final per = capValue();
-  cap.dispose();
+  final months = monthsValue();
+  // Not disposed here: the sheet still shows them while it slides away.
+  if (ok == 'clear-auto') {
+    await s.clearWishPlans(onlyAuto: true);
+    return;
+  }
   if (ok == 'clear') {
     if (!context.mounted) return;
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('مسح كل التوزيعات؟'),
-        content: const Text('تُمسح أشهر كل المقتنيات غير المشتراة وتخرج من الميزانية. الأغراض نفسها تبقى.'),
+        content: const Text(
+          'تُمسح أشهر كل المقتنيات، الموزّعة آلياً والمجدولة بيدك، وتخرج من الميزانية. الأغراض نفسها تبقى.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('امسح')),

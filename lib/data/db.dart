@@ -418,12 +418,21 @@ class AppDatabase {
   /// New rows go into [spaceId]; existing rows keep their space.
   Future<void> _upsert(String table, Map<String, Object?> row, String spaceId) async {
     final now = nowIso();
-    final updated = await db.update(
+    var updated = await db.update(
       table,
       {...row, 'updated_at': now, 'dirty': 1},
-      where: 'id = ?',
+      where: 'id = ? AND deleted = 0',
       whereArgs: [row['id']],
     );
+    // Saved again after being deleted (an item bought again with the same id): alive and new.
+    if (updated == 0) {
+      updated = await db.update(
+        table,
+        {...row, 'deleted': 0, 'created_at': row['created_at'] ?? now, 'updated_at': now, 'dirty': 1},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
     if (updated == 0) {
       await db.insert(table, {
         ...row,
@@ -437,6 +446,10 @@ class AppDatabase {
 
   Future<void> _softDelete(String table, String id) =>
       db.update(table, {'deleted': 1, 'updated_at': nowIso(), 'dirty': 1}, where: 'id = ?', whereArgs: [id]);
+
+  /// Whether [id] of [table] is there and deleted (so «تراجع» can bring it back).
+  Future<bool> isDeleted(String table, String id) async =>
+      (await db.query(table, columns: ['id'], where: 'id = ? AND deleted = 1', whereArgs: [id])).isNotEmpty;
 
   /// Undoes [_softDelete].
   Future<void> restoreRow(String table, String id) => db.update(
@@ -777,7 +790,12 @@ class AppDatabase {
     };
   }
 
-  static bool _isPlanPref(String k) => k.startsWith('plan_') || k.startsWith('wish_at_') || k.startsWith('wish_plan_');
+  static bool _isPlanPref(String k) =>
+      k.startsWith('plan_') ||
+      k.startsWith('wish_at_') ||
+      k.startsWith('wish_plan_') ||
+      k.startsWith('wish_auto_') ||
+      k == 'wish_order';
 
   Future<Map<String, String>> _planPrefs() async {
     final raw = await getMeta('prefs');
