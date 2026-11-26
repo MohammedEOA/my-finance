@@ -47,7 +47,7 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
     if (all.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final spaces = s.listSpaces;
-    final late = s.allRequests.where(s.isLate).length;
+    final late = all.where(s.isLate).length;
     bool fromFamily(ShopItem i) => i.requestedBy.isNotEmpty && i.requestedBy != s.me;
 
     /// «افتح القائمة» goes to the purchases tab, on that space's shopping list.
@@ -59,7 +59,7 @@ class _FamilyRequestsCardState extends State<FamilyRequestsCard> {
 
     Widget item(ShopItem i) {
       final since = s.requestedSince(i.id);
-      final isLate = fromFamily(i) && s.isLate(i);
+      final isLate = s.isLate(i); // mine too, once late
       return ListTile(
         dense: true,
         leading: Icon(
