@@ -477,7 +477,9 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             if (!mounted) return;
             password = await _askPassword(f.name);
             if (password == null) break;
-          } catch (_) {
+          } catch (e, st) {
+            // Kept in «سجل الأخطاء» (on the phone) to see why a statement was not read.
+            logError('statement ${f.name}', e is StatementUnread ? e : 'PDF: $e', e is StatementUnread ? null : st);
             break;
           }
         }
@@ -495,7 +497,8 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     showMessage(
       [
         if (added + had > 0) 'قُرئت ${added + had} عملية: جديدة $added${had > 0 ? '، وموجودة من قبل $had' : ''}',
-        if (empty.isNotEmpty) 'لم أجد جدول عمليات في ${empty.join('، ')} (قد يكون صورة ممسوحة أو بكلمة مرور)',
+        if (empty.isNotEmpty)
+          'لم أجد جدول عمليات في ${empty.join('، ')}. أرسل لي ما في «سجل الأخطاء» (بلا مبالغ) لأعرف السبب',
       ].join('\n'),
     );
   }

@@ -7,6 +7,14 @@ import '../util/bank_statement.dart';
 /// Thrown when the statement is locked with a password (or the one given is wrong).
 class StatementLocked implements Exception {}
 
+/// Nothing read; [shape] says what was seen (no amounts or descriptions).
+class StatementUnread implements Exception {
+  final String shape;
+  StatementUnread(this.shape);
+  @override
+  String toString() => 'statement not read: $shape';
+}
+
 /// The operations of a bank statement PDF, read on the phone (nothing leaves it).
 /// Pure Dart: run it with `Isolate.run` so a long statement doesn't freeze the screen.
 List<StmtRow> readStatementPdf(Uint8List bytes, {String? password}) {
@@ -25,7 +33,9 @@ List<StmtRow> readStatementPdf(Uint8List bytes, {String? password}) {
         words.add(StmtWord(w.text, b.left, b.top, b.right, b.bottom, page: line.pageIndex));
       }
     }
-    return parseStatement(words);
+    final rows = parseStatement(words);
+    if (rows.isEmpty) throw StatementUnread(statementShape(words));
+    return rows;
   } finally {
     doc.dispose();
   }
