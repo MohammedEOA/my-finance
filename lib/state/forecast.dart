@@ -521,7 +521,7 @@ extension Forecast on AppState {
         PlanLine(d.person, due + done, done: done, basis: 'دين', debtId: d.id, key: 'd:${d.id}'),
       );
     }
-    if (current && freelanceOwed > 0) {
+    if (current && freelanceVisible && freelanceOwed > 0) {
       out.add(
         PlanLine(
           '${freelanceWeekly.isEmpty ? 'العمل الحر' : freelanceWeekly} (الأسبوعي)',
