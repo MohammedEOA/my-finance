@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
@@ -355,7 +356,10 @@ class _ZakatScreenState extends State<ZakatScreen> {
 /// Compares one account with the bank's statement and helps find what differs.
 class ReconcileScreen extends StatefulWidget {
   final String? accountId;
-  const ReconcileScreen({super.key, this.accountId});
+
+  /// Statement PDFs shared from the bank's app, read once the account is known.
+  final List<String>? sharedPdfs;
+  const ReconcileScreen({super.key, this.accountId, this.sharedPdfs});
 
   @override
   State<ReconcileScreen> createState() => _ReconcileScreenState();
@@ -391,6 +395,27 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   void initState() {
     super.initState();
     _load();
+    _pending = widget.sharedPdfs;
+    if (_pending != null && _accountId != null) WidgetsBinding.instance.addPostFrameCallback((_) => _readShared());
+  }
+
+  /// Shared PDFs waiting for the account to be chosen.
+  List<String>? _pending;
+
+  Future<void> _readShared() async {
+    final paths = _pending;
+    if (paths == null || _accountId == null) return;
+    setState(() => _pending = null);
+    try {
+      await _read([for (final p in paths) (name: p.split('/').last, bytes: () => File(p).readAsBytes())]);
+    } finally {
+      // The copies leave the phone's cache once read: statements stay only in the app.
+      for (final p in paths) {
+        try {
+          File(p).deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   // What was ticked and typed is kept per account, so leaving and coming back loses nothing.
@@ -424,17 +449,24 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
 
   /// Reads one or more statement PDFs of this account (on the phone).
   Future<void> _attach() async {
-    final s = context.read<AppState>();
     final id = _accountId;
     if (id == null) return;
     final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf']);
     if (files.isEmpty || !mounted) return;
+    await _read([for (final f in files) (name: f.name, bytes: f.readAsBytes)]);
+  }
+
+  /// Reads statement PDFs into the chosen account.
+  Future<void> _read(List<({String name, Future<Uint8List> Function() bytes})> files) async {
+    final s = context.read<AppState>();
+    final id = _accountId;
+    if (id == null || !mounted) return;
     setState(() => _reading = true);
     var added = 0, had = 0;
     final empty = <String>[];
     try {
       for (final f in files) {
-        final bytes = await f.readAsBytes();
+        final bytes = await f.bytes();
         String? password;
         List<StmtRow>? rows;
         for (var tries = 0; rows == null && tries < 3; tries++) {
@@ -445,7 +477,9 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             if (!mounted) return;
             password = await _askPassword(f.name);
             if (password == null) break;
-          } catch (_) {
+          } catch (e, st) {
+            // Kept in «سجل الأخطاء» (on the phone) to see why a statement was not read.
+            logError('statement ${f.name}', e is StatementUnread ? e : 'PDF: $e', e is StatementUnread ? null : st);
             break;
           }
         }
@@ -463,7 +497,8 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     showMessage(
       [
         if (added + had > 0) 'قُرئت ${added + had} عملية: جديدة $added${had > 0 ? '، وموجودة من قبل $had' : ''}',
-        if (empty.isNotEmpty) 'لم أجد جدول عمليات في ${empty.join('، ')} (قد يكون صورة ممسوحة أو بكلمة مرور)',
+        if (empty.isNotEmpty)
+          'لم أجد جدول عمليات في ${empty.join('، ')}. أرسل لي ما في «سجل الأخطاء» (بلا مبالغ) لأعرف السبب',
       ].join('\n'),
     );
   }
@@ -700,6 +735,12 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   @override
   void dispose() {
     _actual.dispose();
+    // Left without choosing the account: the shared copies are not kept.
+    for (final p in _pending ?? const <String>[]) {
+      try {
+        File(p).deleteSync();
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -755,11 +796,26 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             initialValue: _accountId,
             decoration: const InputDecoration(labelText: 'الحساب'),
             items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-            onChanged: (v) => setState(() {
-              _accountId = v;
-              _load();
-            }),
+            onChanged: (v) {
+              setState(() {
+                _accountId = v;
+                _load();
+              });
+              if (_pending != null) _readShared();
+            },
           ),
+          if (_pending != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card(
+                color: theme.colorScheme.primaryContainer,
+                child: ListTile(
+                  leading: const Icon(Icons.picture_as_pdf_outlined),
+                  title: Text(_pending!.map((p) => p.split('/').last).join('، ')),
+                  subtitle: const Text('اختر حساب هذا الكشف أعلاه ليُقرأ.'),
+                ),
+              ),
+            ),
           const SizedBox(height: 12),
           Row(
             children: [

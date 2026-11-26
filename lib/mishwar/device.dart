@@ -147,13 +147,19 @@ class SharedIn {
   static const _ch = MethodChannel('mali/share');
   static final text = ValueNotifier<String?>(null);
 
+  /// Statement PDFs shared to the app (copies in its cache, deleted once read).
+  static final files = ValueNotifier<List<String>?>(null);
+
   static Future<void> init() async {
     _ch.setMethodCallHandler((c) async {
       if (c.method == 'shared' && c.arguments is String) text.value = c.arguments as String;
+      if (c.method == 'files' && c.arguments is List) files.value = [for (final f in c.arguments as List) '$f'];
     });
     try {
       final first = await _ch.invokeMethod<String>('initial');
       if (first != null && first.isNotEmpty) text.value = first;
+      final pdfs = await _ch.invokeMethod<List>('initialFiles');
+      if (pdfs != null && pdfs.isNotEmpty) files.value = [for (final f in pdfs) '$f'];
     } catch (_) {}
   }
 }
