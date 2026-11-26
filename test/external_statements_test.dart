@@ -23,6 +23,7 @@ void main() {
       'mixed-footer',
       'mixed-printed',
       'mixed-longfooter',
+      'mixed-watermark',
       'terms',
     ]) {
       test('$dir: $name', () async {
