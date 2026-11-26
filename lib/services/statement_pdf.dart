@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:syncfusion_flutter_pdf/pdf.dart';
@@ -43,3 +44,9 @@ class StatementUnread implements Exception {
     doc.dispose();
   }
 }
+
+/// [readStatementPdf] in another isolate, so a long statement doesn't freeze
+/// the screen. Top-level on purpose: a closure made inside a screen's method
+/// carries the screen with it, which can't be sent («object is unsendable»).
+Future<({List<StmtRow> rows, int skipped})> readStatementPdfInBackground(Uint8List bytes, {String? password}) =>
+    Isolate.run(() => readStatementPdf(bytes, password: password));

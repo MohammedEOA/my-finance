@@ -113,6 +113,19 @@ void main() {
     });
   }
 
+  test('read in the background isolate', () async {
+    final r = await readStatementPdfInBackground(
+      await pdf(
+        ['Balance', 'Credit', 'Debit', 'Description', 'Date'],
+        [
+          ['500.00', '', '50.00', 'POS', '22/11/2026'],
+          ['550.00', '100.00', '', 'TRF', '21/11/2026'],
+        ],
+      ),
+    );
+    expect(r.rows.map((x) => x.amount), [-5000, 10000]);
+  });
+
   test('one amount column: whole riyals with a sign', () async {
     final r = readStatementPdf(
       await pdf(
