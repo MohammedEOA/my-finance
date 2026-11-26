@@ -179,6 +179,9 @@ class Txn {
     'to_account_id': toAccountId,
     'category_id': categoryId,
     'date': dayString(date),
+    // The day is kept without its hour; an hour given (picked by hand, a bank
+    // message) is kept as the time it was recorded.
+    if (date.hour != 0 || date.minute != 0) 'created_at': date.toUtc().toIso8601String(),
     'debt_id': debtId,
     'note': note,
     'for_month': forMonth,

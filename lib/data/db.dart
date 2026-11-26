@@ -425,7 +425,13 @@ class AppDatabase {
       whereArgs: [row['id']],
     );
     if (updated == 0) {
-      await db.insert(table, {...row, 'space_id': spaceId, 'created_at': now, 'updated_at': now, 'dirty': 1});
+      await db.insert(table, {
+        ...row,
+        'space_id': spaceId,
+        'created_at': row['created_at'] ?? now,
+        'updated_at': now,
+        'dirty': 1,
+      });
     }
   }
 
