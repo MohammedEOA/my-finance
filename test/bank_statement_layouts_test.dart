@@ -143,6 +143,22 @@ void main() {
     expect(r.skipped, 1);
   });
 
+  test('unreadable lines at both ends of the table are counted too', () async {
+    final r = readStatementPdf(
+      await pdf(
+        ['Balance', 'Credit', 'Debit', 'Description', 'Date'],
+        [
+          ['', '', 'n/a', 'POS', '23/11/2026'],
+          ['550.00', '100.00', '', 'TRF', '22/11/2026'],
+          ['', 'n/a', '', 'TRF', '21/11/2026'],
+          ['450.00', '', '', 'Opening balance', '20/11/2026'],
+        ],
+      ),
+    );
+    expect(r.rows.map((x) => x.amount), [10000]);
+    expect(r.skipped, 2);
+  });
+
   test('a dated line in the table without a readable amount is counted', () async {
     final r = readStatementPdf(
       await pdf(
