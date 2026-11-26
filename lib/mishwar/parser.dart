@@ -10,6 +10,9 @@ class ParsedOrder {
   String services = '';
   int amount = 0; // halalas
   bool prepaid = false;
+
+  /// Decorating and setting up asked for (ديكور / تزيين / زينة).
+  bool decor = false;
   bool old = false;
   String time = '';
 
@@ -51,6 +54,7 @@ class ParsedOrder {
     'services': services,
     'amount': amount,
     'prepaid': prepaid,
+    'decor': decor,
     'old': old,
     'time': time,
     'districtId': districtId,
@@ -77,6 +81,7 @@ class ParsedOrder {
       ..services = str('services')
       ..amount = (j['amount'] as num?)?.toInt() ?? 0
       ..prepaid = j['prepaid'] == true
+      ..decor = j['decor'] == true
       ..old = j['old'] == true
       ..time = str('time')
       ..districtId = str('districtId')
@@ -104,6 +109,7 @@ class ParsedOrder {
     if (services.isNotEmpty) 'الخدمة',
     if (specIds.isNotEmpty) '${specIds.length} مختص',
     if (loc != null) 'الموقع',
+    if (decor) 'الديكور',
   ];
 }
 
@@ -235,6 +241,7 @@ ParsedOrder parseOrder(
 
   // Flags
   r.prepaid = RegExp('مدفوع|مسبق|تم الدفع|تم التحويل|محول|دفعت').hasMatch(all);
+  r.decor = RegExp('ديكور|ديكوره|تزيين|تزين|زينه|زينة').hasMatch(all);
   r.old = RegExp(r'(زبونه|زبون|عميله|عميل)\s*قديم').hasMatch(all);
 
   // Amount: a number with ريال / ر.س / the riyal sign, else a bare number line.

@@ -61,6 +61,12 @@ void main() {
     expect(p('0551234567\nسارة\n300 ريال مدفوع مسبقاً').prepaid, isTrue);
   });
 
+  test('decorating is read from the message', () {
+    expect(p('0551234567\nمساج ساعة مع ديكور وتزيين\n300 ريال').decor, isTrue);
+    expect(p('0551234567\nمساج مع زينة\n300 ريال').decor, isTrue);
+    expect(p('0551234567\nمساج ساعة\n300 ريال').decor, isFalse);
+  });
+
   test('locations from links', () {
     expect(parseLoc('https://maps.google.com/?q=24.77%2C46.60'), const LatLng(24.77, 46.60));
     expect(parseLoc('https://www.google.com/maps/place/A/data=!3d24.1234!4d46.5678'), const LatLng(24.1234, 46.5678));

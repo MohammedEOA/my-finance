@@ -901,6 +901,7 @@ class MishwarStore extends ChangeNotifier {
       time: p.time,
       amount: p.amount,
       prepaid: p.prepaid,
+      decor: p.decor,
       old: p.old,
       districtId: p.districtId,
       districtGuess: p.districtGuess,
@@ -1061,6 +1062,7 @@ class MishwarStore extends ChangeNotifier {
       ..services = d.services
       ..amount = d.amount
       ..prepaid = d.prepaid
+      ..decor = d.decor
       ..old = d.old
       ..time = d.time
       ..districtId = d.districtId
@@ -1087,6 +1089,7 @@ class MishwarStore extends ChangeNotifier {
       ..services = p.services
       ..amount = p.amount
       ..prepaid = p.prepaid
+      ..decor = p.decor
       ..old = p.old
       ..districtGuess = p.districtGuess
       ..address = p.address
