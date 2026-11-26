@@ -12,7 +12,10 @@ import 'more_screen.dart' show appVersion;
 
 /// Checks for a newer version and installs it from inside the app.
 class UpdateScreen extends StatefulWidget {
-  const UpdateScreen({super.key, this.required = false});
+  const UpdateScreen({super.key, this.required = false, this.start = false});
+
+  /// Starts the download as soon as the newer build is found («حدّث الآن»).
+  final bool start;
 
   /// Opened by itself for a newer build: no way back until it is installed.
   final bool required;
@@ -37,14 +40,20 @@ class _UpdateScreenState extends State<UpdateScreen> {
 
   Future<void> _check() async {
     setState(() => _checking = true);
-    await Updater.check(context.read<AppState>().db, force: true);
+    final u = await Updater.check(context.read<AppState>().db, force: true);
     if (mounted) {
       setState(() {
         _checking = false;
         _checked = true;
       });
+      if (widget.start && !_started && u != null) {
+        _started = true;
+        _install(u);
+      }
     }
   }
+
+  bool _started = false;
 
   void _install(UpdateInfo u) {
     setState(() {
@@ -185,6 +194,40 @@ class _UpdateScreenState extends State<UpdateScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A newer optional build: «حدّث الآن» (true) or «لاحقاً» (false).
+class UpdateDialog extends StatelessWidget {
+  const UpdateDialog(this.u, {super.key});
+  final UpdateInfo u;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      icon: Icon(Icons.system_update, color: theme.colorScheme.primary),
+      title: Text('تحديث جديد${u.version.isEmpty ? '' : ' ${u.version}'}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (u.shownNotes.isNotEmpty) ...[
+              Text('ما الجديد', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Text(u.shownNotes),
+              const SizedBox(height: 12),
+            ],
+            Text('بياناتك تبقى كما هي بعد التحديث.', style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لاحقاً')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حدّث الآن')),
+      ],
     );
   }
 }

@@ -92,13 +92,27 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final s = context.read<AppState>();
     final u = await Updater.check(s.db, force: true);
     if (u == null || !Updater.reached || _updateShown || !mounted) return;
-    // Only a required build holds the app; others show in «المزيد» as before.
-    if (await Updater.currentBuild() >= u.minBuild || !mounted) return;
+    if (await Updater.currentBuild() < u.minBuild) {
+      if (!mounted) return;
+      _updateShown = true;
+      await Navigator.of(context)
+          .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const UpdateScreen(required: true)));
+      _updateShown = false;
+      return;
+    }
+    // Optional: asked once per build until the app is closed («لاحقاً»).
+    if (_laterBuild == u.build || !mounted) return;
     _updateShown = true;
-    await Navigator.of(context)
-        .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const UpdateScreen(required: true)));
+    final now = await showDialog<bool>(context: context, builder: (_) => UpdateDialog(u));
     _updateShown = false;
+    _laterBuild = u.build;
+    if (now == true && mounted) {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const UpdateScreen(start: true)));
+    }
   }
+
+  /// The optional build put off with «لاحقاً» (asked again on the next start).
+  static int? _laterBuild;
 
   void _openTab() {
     final t = openTab.value;
