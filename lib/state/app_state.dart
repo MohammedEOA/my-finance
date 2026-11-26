@@ -566,8 +566,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
     shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
     wishlist = _allWish.where((x) => x.spaceId == wishSpaceId).toList();
     shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId).toList();
-    carParts = _allParts.where((x) => x.spaceId == currentSpaceId).toList();
-    carLogs = _allCarLogs.where((x) => x.spaceId == currentSpaceId).toList();
+    carParts = _allParts.where((x) => x.spaceId == wishSpaceId).toList(); // personal, like the wishlist
+    carLogs = _allCarLogs.where((x) => x.spaceId == wishSpaceId).toList();
   }
 
   /// Where the shopping list and wishlist are kept: the family space picked
@@ -1698,7 +1698,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     ];
     await _db.insertRows('shop_items', shop, listSpaceId);
     await _db.insertRows('wishlist', wish, wishSpaceId);
-    await _db.insertRows('car_parts', parts, currentSpaceId);
+    await _db.insertRows('car_parts', parts, wishSpaceId);
     await _afterLocalChange();
     return shop.length + wish.length + parts.length;
   }
@@ -1947,7 +1947,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> saveCarPart(CarPart p) async {
     final old = carPart(p.id);
     final pos = old?.pos ?? carParts.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
-    await _db.saveRow('car_parts', {...p.toMap(), 'pos': pos}, currentSpaceId);
+    await _db.saveRow('car_parts', {...p.toMap(), 'pos': pos}, wishSpaceId);
     await _afterLocalChange();
   }
 
@@ -1967,7 +1967,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _db.saveRow(
       'car_logs',
       CarLog(id: newId(), kind: CarLogKind.km, km: km, date: date, title: 'قراءة العداد').toMap(),
-      currentSpaceId,
+      wishSpaceId,
     );
     await _afterLocalChange();
   }
@@ -1991,7 +1991,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         for (final p in parts) {
           final v = costs[p.id];
           if (v != null && v > 0 && v != p.price) {
-            await _db.saveRow('car_parts', {...p.toMap(), 'price': v, 'pos': p.pos}, currentSpaceId);
+            await _db.saveRow('car_parts', {...p.toMap(), 'price': v, 'pos': p.pos}, wishSpaceId);
           }
         }
       }
@@ -2029,7 +2029,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
           note: note,
           txnId: txnId,
         ).toMap(),
-        currentSpaceId,
+        wishSpaceId,
       );
       first = false;
     }
@@ -2072,7 +2072,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         note: note,
         txnId: txnId,
       ).toMap(),
-      currentSpaceId,
+      wishSpaceId,
     );
     await _afterLocalChange();
   }
