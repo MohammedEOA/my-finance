@@ -17,27 +17,23 @@ jobs:
       - run: python -m pip install PyMuPDF==1.26.5
       - name: Check out reviewed reader, fixtures and assertions
         run: |
-          git fetch --depth=1 origin 844c9ac2ff362ff78d8eaee8eb1cb482eb560a72
+          git fetch --depth=1 origin 6bcc6016c9858d6fd98fe69ab72caec6a8ab3151
           git checkout FETCH_HEAD -- lib tool/generate_external_statements.py test/external_statements_test.dart test/bank_statement_layouts_test.dart
           python tool/generate_external_statements.py
           python tool/generate_external_statements.py period
       - name: Run original controls
         run: flutter pub get && flutter test --reporter expanded test/external_statements_test.dart
-      - name: Exercise a dated footer and a longer undated notice independently
+      - name: Overlay a realistic digital watermark on a scanned table
         run: |
           python - <<'PY'
           import pymupdf as pdf
           from pathlib import Path
-          for folder, footer in [
-              ('statement_samples', 'Printed on 27/11/2026'),
-              ('statement_samples_period', 'This account statement is issued electronically by the bank for the customer and does not require a stamp or signature.'),
-          ]:
-              p = Path(folder)/'mixed.pdf'
-              d = pdf.open(p)
-              d[1].insert_text((30,807), footer, fontsize=8)
-              d.save(p.with_name('extra-footer.pdf'))
-              d.close()
-              p.with_name('extra-footer.pdf').replace(p)
+          p = Path("statement_samples/mixed.pdf")
+          d = pdf.open(p)
+          d[1].insert_text((130,360), "CONFIDENTIAL CUSTOMER COPY", fontsize=16)
+          d.save(p.with_name("watermarked.pdf"))
+          d.close()
+          p.with_name("watermarked.pdf").replace(p)
           PY
       - uses: actions/upload-artifact@v4
         with:
