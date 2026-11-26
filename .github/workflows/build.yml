@@ -99,8 +99,22 @@ jobs:
           [ -n "$notes" ] || notes="نسخة $ver من تطبيق مالي"
           # A required update: the commit says «[إلزامي]». The last required build is
           # carried to later releases, so whoever skipped it still has to update.
-          min=$(gh release view --repo MohammedEOA/my-finance-releases --json body --jq .body 2>/dev/null | grep -oE 'min_build: *[0-9]+' | grep -oE '[0-9]+' || true)
-          if printf '%s' "$COMMIT_MSG" | grep -q 'إلزامي'; then min=${{ github.run_number }}; fi
+          # Reading the previous release must succeed (a failed read would lose the
+          # carried min_build); with no release at all yet, there is nothing to carry.
+          body=""; ok=""
+          for i in 1 2 3; do
+            if out=$(gh release view --repo MohammedEOA/my-finance-releases --json body --jq .body 2>&1); then
+              body="$out"; ok=1; break
+            elif printf '%s' "$out" | grep -qi 'release not found'; then ok=1; break
+            fi
+            sleep 15
+          done
+          [ -n "$ok" ] || { echo "Could not read the previous release: $out"; exit 1; }
+          min=$(printf '%s' "$body" | grep -oE 'min_build: *[0-9]+' | grep -oE '[0-9]+' | tail -1 || true)
+          # «إلزامي» as its own word, not «غير إلزامي».
+          if printf '%s' "$COMMIT_MSG" | perl -CSA -Mutf8 -0ne 's/غير\s+إلزامي//g; exit(/(?<!\p{L})إلزامي(?!\p{L})/ ? 0 : 1)'; then
+            min=${{ github.run_number }}
+          fi
           [ -z "$min" ] || notes="$notes"$'\n\n'"min_build: $min"
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \
