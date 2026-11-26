@@ -65,7 +65,11 @@ class RecurringList extends StatelessWidget {
               title: Text(billName(s, r)),
               subtitle: Text(
                 r.active
-                    ? '${r.frequencyLabel} · القادم ${formatShortDate(r.nextDate)}'
+                    ? '${r.frequencyLabel} · القادم ${formatShortDate(r.nextDate)}${s.billWaitsSalary(r)
+                              ? ' · بانتظار الراتب'
+                              : s.billAfterSalary(r)
+                              ? ' · بعد الراتب'
+                              : ''}'
                           '${r.kind == TxnKind.expense && r.frequency != Frequency.yearly ? '\nفي السنة ${formatMoney(s.yearlyCost(r))}' : ''}'
                           '${r.timesLeft != null ? ' · متبقي ${r.timesLeft} من المرات' : ''}'
                     : '${r.frequencyLabel} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
@@ -567,7 +571,11 @@ class BillTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${r.frequencyLabel} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}'
+                  '${r.frequencyLabel} · $when${r.snoozeDate != null ? ' (مؤجلة)' : ''}${s.billWaitsSalary(r)
+                      ? ' · بانتظار الراتب'
+                      : s.billAfterSalary(r)
+                      ? ' · بعد الراتب'
+                      : ''}'
                   '${r.timesLeft == 1
                       ? ' · الأخيرة'
                       : r.timesLeft != null
