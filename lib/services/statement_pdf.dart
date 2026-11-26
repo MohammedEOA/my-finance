@@ -20,7 +20,8 @@ class StatementUnread implements Exception {
 /// Pure Dart: run it with `Isolate.run` so a long statement doesn't freeze the screen.
 ///
 /// [skipped]: dated lines inside the table whose amount could not be read.
-({List<StmtRow> rows, int skipped}) readStatementPdf(Uint8List bytes, {String? password}) {
+/// [blankPages]: pages (from 1) with no text, likely a scanned picture, so not read.
+({List<StmtRow> rows, int skipped, List<int> blankPages}) readStatementPdf(Uint8List bytes, {String? password}) {
   final PdfDocument doc;
   try {
     doc = PdfDocument(inputBytes: bytes, password: password);
@@ -33,13 +34,23 @@ class StatementUnread implements Exception {
     for (final line in PdfTextExtractor(doc).extractTextLines()) {
       for (final w in line.wordCollection) {
         final b = w.bounds;
-        words.add(StmtWord(w.text, b.left, b.top, b.right, b.bottom, page: line.pageIndex));
+        // Some right-to-left words come with their right edge as «left» and their width as «right».
+        final (l, r) = b.right < b.left ? (b.left - b.right, b.left) : (b.left, b.right);
+        words.add(StmtWord(w.text, l, b.top, r, b.bottom, page: line.pageIndex));
       }
     }
     var skipped = 0;
     final rows = parseStatement(words, skipped: (n) => skipped = n);
     if (rows.isEmpty) throw StatementUnread(statementShape(words));
-    return (rows: rows, skipped: skipped);
+    final withText = {
+      for (final w in words)
+        if (w.text.trim().isNotEmpty) w.page,
+    };
+    final blank = [
+      for (var p = 0; p < doc.pages.count; p++)
+        if (!withText.contains(p)) p + 1,
+    ];
+    return (rows: rows, skipped: skipped, blankPages: blank);
   } finally {
     doc.dispose();
   }
@@ -48,5 +59,7 @@ class StatementUnread implements Exception {
 /// [readStatementPdf] in another isolate, so a long statement doesn't freeze
 /// the screen. Top-level on purpose: a closure made inside a screen's method
 /// carries the screen with it, which can't be sent («object is unsendable»).
-Future<({List<StmtRow> rows, int skipped})> readStatementPdfInBackground(Uint8List bytes, {String? password}) =>
-    Isolate.run(() => readStatementPdf(bytes, password: password));
+Future<({List<StmtRow> rows, int skipped, List<int> blankPages})> readStatementPdfInBackground(
+  Uint8List bytes, {
+  String? password,
+}) => Isolate.run(() => readStatementPdf(bytes, password: password));
