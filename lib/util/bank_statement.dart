@@ -354,10 +354,10 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
     pendingUnread = 0;
     rows.add((date: f.date!, nums: nums, cols: f.cols));
   }
-  skipped?.call(unread);
 
   // Each number to its column (the nearest header), else guessed below.
   final out = <({DateTime date, int? amount, int? balance, List<int> raw})>[];
+  pendingUnread = 0; // dated lines after the last operation (a footer) are not counted
   for (final r in rows) {
     int? amount, balance;
     if (r.cols.length >= 2) {
@@ -384,8 +384,18 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
         }
       }
     }
+    // Under known columns, a row with only its balance read has no amount to
+    // guess: the balance is never taken for the operation.
+    if (r.cols.length >= 2 && amount == null) {
+      // Counted only between operations (not an opening or closing balance line).
+      if (balance != null && out.isNotEmpty) pendingUnread++;
+      continue;
+    }
+    unread += pendingUnread;
+    pendingUnread = 0;
     out.add((date: r.date, amount: amount, balance: balance, raw: [for (final n in r.nums) n.$2]));
   }
+  skipped?.call(unread);
 
   // Rows the columns could not explain: [amount, balance] in one order or the other.
   final unknown = out.where((r) => r.amount == null).length;

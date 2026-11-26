@@ -118,13 +118,29 @@ void main() {
       await pdf(
         ['الرصيد', 'المبلغ', 'الوصف', 'التاريخ'],
         [
-          ['1,025', '-50', 'شراء', '22/11/2026'],
-          ['1,075', '+75', 'حوالة', '21/11/2026'],
+          ['950', '-50', 'شراء', '22/11/2026'],
+          ['1,000', '+75', 'حوالة', '21/11/2026'],
+          ['925', '', 'رصيد افتتاحي', '20/11/2026'],
         ],
       ),
     );
-    expect(r.rows.map((x) => x.toString()), ['2026-11-22 -50.0 (1025.0)', '2026-11-21 75.0 (1075.0)']);
+    expect(r.rows.map((x) => x.toString()), ['2026-11-22 -50.0 (950.0)', '2026-11-21 75.0 (1000.0)']);
     expect(r.skipped, 0);
+  });
+
+  test('a balance is never taken for the operation', () async {
+    final r = readStatementPdf(
+      await pdf(
+        ['Balance', 'Credit', 'Debit', 'Description', 'Date'],
+        [
+          ['500.00', '', '50.00', 'POS', '23/11/2026'],
+          ['550.00', '', 'n/a', 'unknown', '22/11/2026'],
+          ['550.00', '100.00', '', 'TRF', '21/11/2026'],
+        ],
+      ),
+    );
+    expect(r.rows.map((x) => x.amount), [-5000, 10000]);
+    expect(r.skipped, 1);
   });
 
   test('a dated line in the table without a readable amount is counted', () async {
