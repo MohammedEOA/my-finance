@@ -15,5 +15,32 @@ jobs:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
+      - name: Use reviewed reader and tests
+        run: |
+          git fetch --depth=1 origin d333d2cd9b4e6a7af2b08431e89ce10bec084a98
+          git checkout FETCH_HEAD -- lib test/bank_statement_test.dart test/bank_statement_layouts_test.dart test/ci_scripts_test.dart .github/scripts
+          sed -i 's/readStatementPdf(b).map/readStatementPdf(b).rows.map/' test/synthetic_signed_pdf_test.dart
+          sed -i '$d' test/synthetic_signed_pdf_test.dart
+          cat >> test/synthetic_signed_pdf_test.dart <<'DART'
+            test('first and last dated transactions with unreadable amounts are flagged', () async {
+              final read = readStatementPdf(await pdf(['Date','Description','Amount','Balance'], [
+                ['18/11/2026','POS','???',''],
+                ['19/11/2026','POS','-50.00','950.00'],
+                ['20/11/2026','POS','???',''],
+              ]));
+              expect(read.rows.length, 1);
+              expect(read.skipped, 2);
+            });
+            test('unreadable amount with readable balance is not a transaction', () async {
+              final read = readStatementPdf(await pdf(['Date','Description','Amount','Balance'], [
+                ['19/11/2026','POS','-50.00','950.00'],
+                ['20/11/2026','POS','???','925.00'],
+                ['21/11/2026','POS','+75.00','1000.00'],
+              ]));
+              expect(read.rows.map((r) => r.amount).toList(), [-5000,7500]);
+              expect(read.skipped, 1);
+            });
+          }
+          DART
       - run: flutter pub get
-      - run: flutter test --reporter expanded test/bank_statement_test.dart test/synthetic_signed_pdf_test.dart
+      - run: flutter test --reporter expanded test/bank_statement_test.dart test/synthetic_signed_pdf_test.dart test/bank_statement_layouts_test.dart test/ci_scripts_test.dart
