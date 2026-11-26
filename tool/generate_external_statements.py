@@ -68,3 +68,9 @@ for name, pages in [("scan",{0,1,2}),("mixed",{1})]:
         else:
             dst.insert_pdf(src,from_page=i,to_page=i)
     dst.save(out/(name+".pdf"),deflate=True)
+# The scanned middle page with a text page number; a statement with a page of terms.
+m=pdf.open(out/"mixed.pdf"); m[1].insert_text((40,800),"Page 2 of 3",fontsize=8); m.save(out/"mixed-footer.pdf")
+t=pdf.open(out/"standard.pdf"); p=t.new_page(width=595,height=842)
+for i in range(30):
+    p.insert_text((40,60+22*i),f"Term {i+1}: The bank may change fees and conditions with notice to the customer.",fontsize=9)
+t.save(out/"terms.pdf")

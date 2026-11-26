@@ -500,7 +500,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     showMessage(
       [
         if (added + had > 0) 'قُرئت ${added + had} عملية: جديدة $added${had > 0 ? '، وموجودة من قبل $had' : ''}',
-        if (blank.isNotEmpty) '⚠ صفحات بلا نص (صورة ممسوحة؟) لم أقرأها، فالمطابقة ناقصة: ${blank.join(' · ')}',
+        if (blank.isNotEmpty) '⚠ صفحات جدولها صورة على الأغلب فلم أقرأها، والمطابقة ناقصة: ${blank.join(' · ')}',
         if (skipped > 0)
           '⚠ $skipped ${skipped == 1 ? 'سطر بتاريخ' : 'أسطر بتاريخ'} في الكشف لم أقرأ مبلغه، فقد تكون المطابقة ناقصة',
         if (empty.isNotEmpty)
