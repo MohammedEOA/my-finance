@@ -17,7 +17,7 @@ jobs:
           cache: true
       - name: Use reviewed reader and tests
         run: |
-          git fetch --depth=1 origin d333d2cd9b4e6a7af2b08431e89ce10bec084a98
+          git fetch --depth=1 origin ef10821454c1f7a37673dbc40b40d7dda04b9260
           git checkout FETCH_HEAD -- lib test/bank_statement_test.dart test/bank_statement_layouts_test.dart test/ci_scripts_test.dart .github/scripts
           sed -i 's/readStatementPdf(b).map/readStatementPdf(b).rows.map/' test/synthetic_signed_pdf_test.dart
           sed -i '$d' test/synthetic_signed_pdf_test.dart
