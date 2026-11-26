@@ -1827,6 +1827,8 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   String? _asking;
   bool _finding = false;
   String _q = '';
+  // Kept with the field, so what is typed never disappears while the list stays filtered.
+  final _search = TextEditingController();
   int _picked = 0;
 
   /// The specialists named in the message: kept on top while others are ticked.
@@ -1879,6 +1881,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   @override
   void dispose() {
     if (OrderReviewSheet.takePlace == _shared) OrderReviewSheet.takePlace = null;
+    _search.dispose();
     super.dispose();
   }
 
@@ -1924,6 +1927,11 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
   /// A specialist ticked or unticked: with several services, the first one
   /// without anyone gets them (a guess to put right in the boxes above).
   void _toggle(ParsedOrder p, String id, bool on) => setState(() {
+    // Picked from a search: the search is done, the whole list comes back.
+    if (on && _q.isNotEmpty) {
+      _q = '';
+      _search.clear();
+    }
     if (on) {
       // One service, one specialist: taking another lets the first go.
       if (p.jobs.length <= 1) {
@@ -2291,6 +2299,8 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 const Text('لا يوجد مختصون مسجّلون بعد.')
               else ...[
                 TextField(
+                  key: const ValueKey('spec-search'),
+                  controller: _search,
                   decoration: const InputDecoration(
                     hintText: 'ابحث باسم المختص أو جنسيته',
                     prefixIcon: Icon(Icons.search),
