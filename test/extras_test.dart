@@ -475,6 +475,41 @@ void main() {
     expect(s.billsDue().map((r) => r.id), ['ins']);
   });
 
+  test('an unpaid salary-linked bill comes back with a later salary', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final salary = s.categoriesOf(TxnKind.income).firstWhere((c) => c.name.contains('راتب')).id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month - 1, 26);
+    await s.saveRecurring(
+      Recurring(
+        id: 'ins',
+        kind: TxnKind.expense,
+        amount: 200000,
+        accountId: s.accounts.first.id,
+        categoryId: cat,
+        frequency: Frequency.yearly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+      ),
+    );
+    await s.setBillAfterSalary('ins', true);
+    expect(s.billsDue(), isEmpty);
+    // Only next month's salary, recorded after the due day: the late bill shows again.
+    await s.saveTxn(
+      Txn(
+        id: 'next',
+        kind: TxnKind.income,
+        amount: 900000,
+        accountId: s.accounts.first.id,
+        categoryId: salary,
+        date: DateTime(now.year, now.month, 10),
+        forMonth: '${now.year}-${now.month.toString().padLeft(2, '0')}',
+      ),
+    );
+    expect(s.billsDue().map((r) => r.id), ['ins']);
+  });
+
   test('a bill paid this month stays in the month budget as paid', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final now = DateTime.now();

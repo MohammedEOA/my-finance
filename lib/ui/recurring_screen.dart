@@ -489,7 +489,9 @@ class _RecurringFormState extends State<RecurringForm> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('أسددها من الراتب'),
-                subtitle: const Text('لا يصلك تذكير بها حتى تسجّل راتب شهرها'),
+                subtitle: const Text(
+                  'لا يصلك تذكير بها حتى تسجّل راتب شهرها، وإن تأخر سدادها يعود تذكيرها مع راتب لاحق',
+                ),
                 value: _afterSalary,
                 onChanged: (v) => setState(() => _afterSalary = v),
               ),
