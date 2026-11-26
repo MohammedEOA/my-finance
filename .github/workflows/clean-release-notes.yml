@@ -1,0 +1,33 @@
+# One-off (run by hand): rewrites the notes of every public release from
+# assets/whats_new.json and assets/history.json without the freelance («§») lines,
+# keeping each release's «min_build: N». Old releases were published before
+# freelance notes were marked and hidden.
+name: Clean public release notes
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rewrite release notes
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set"; exit 1; fi
+          repo=MohammedEOA/my-finance-releases
+          gh api "repos/$repo/releases" --paginate --jq '.[] | [.id, .name, .body] | @json' | while read -r row; do
+            id=$(jq -r '.[0]' <<<"$row"); name=$(jq -r '.[1]' <<<"$row"); body=$(jq -r '.[2] // ""' <<<"$row")
+            ver=$(sed -E 's/^([0-9.]+).*/\1/' <<<"$name")
+            notes=$(jq -r --arg v "$ver" -s '(.[0][$v] // .[1].older[$v] // []) | map(select(startswith("§") | not)) | map("• " + .) | join("\n")' assets/whats_new.json assets/history.json)
+            [ -n "$notes" ] || notes="نسخة $ver من تطبيق مالي"
+            min=$(printf '%s\n' "$body" | grep -oE 'min_build: *[0-9]+' | tail -n 1 || true)
+            [ -z "$min" ] || notes="$notes"$'\n\n'"$min"
+            if [ "$notes" != "$body" ]; then
+              echo "cleaning $name"
+              gh api -X PATCH "repos/$repo/releases/$id" -f body="$notes" >/dev/null
+            fi
+          done
