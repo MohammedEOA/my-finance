@@ -74,3 +74,9 @@ t=pdf.open(out/"standard.pdf"); p=t.new_page(width=595,height=842)
 for i in range(30):
     p.insert_text((40,60+22*i),f"Term {i+1}: The bank may change fees and conditions with notice to the customer.",fontsize=9)
 t.save(out/"terms.pdf")
+# The scanned page with a printed-on date, and with a long bank footer in text.
+m=pdf.open(out/"mixed.pdf"); m[1].insert_text((40,800),"Printed on 27/11/2026",fontsize=8); m.save(out/"mixed-printed.pdf")
+m=pdf.open(out/"mixed.pdf")
+m[1].insert_text((40,790),"This statement is issued electronically by Test Bank and does not need a signature or a stamp to be valid.",fontsize=7)
+m[1].insert_text((40,802),"Please review it and tell the bank within thirty days of any difference, otherwise it is considered correct.",fontsize=7)
+m.save(out/"mixed-longfooter.pdf")

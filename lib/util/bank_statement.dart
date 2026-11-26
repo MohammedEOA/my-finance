@@ -286,7 +286,17 @@ List<StmtWord> _joinSigns(List<StmtWord> words) {
 ///
 /// [skipped] gets how many dated lines between the first and the last
 /// operation had no amount that could be read (a statement read only in part).
-List<StmtRow> parseStatement(List<StmtWord> words0, {void Function(int skipped)? skipped}) {
+///
+/// [missingPages] gets the pages (from 1, of [pageCount]) with no operation
+/// read and no text where the table sits on the other pages: only a header or
+/// a footer is text there, so the table is likely a picture. A page of terms
+/// (text across the page) is not one.
+List<StmtRow> parseStatement(
+  List<StmtWord> words0, {
+  void Function(int skipped)? skipped,
+  int pageCount = 0,
+  void Function(List<int> pages)? missingPages,
+}) {
   if (words0.isEmpty) return const [];
   final words = _joinSigns(words0);
   // Lines: words whose middles are at the same height on the same page.
@@ -483,6 +493,21 @@ List<StmtRow> parseStatement(List<StmtWord> words0, {void Function(int skipped)?
     readSeq.add(r.seq);
     out.add((date: r.date, amount: amount, balance: balance, raw: [for (final n in r.nums) n.$2]));
   }
+  if (missingPages != null) {
+    final readPages = {for (final k in readSeq) found[k].page};
+    final ys = [for (final k in readSeq) found[k].y];
+    final out = <int>[];
+    if (ys.isNotEmpty) {
+      final h = found[readSeq.first].h;
+      final top = ys.reduce((a, b) => a < b ? a : b) - h * 2, bottom = ys.reduce((a, b) => a > b ? a : b) + h * 2;
+      for (var p = 0; p < pageCount; p++) {
+        if (readPages.contains(p)) continue;
+        final inTable = words.where((w) => w.page == p && w.text.trim().isNotEmpty && w.y >= top && w.y <= bottom);
+        if (inTable.length < 3) out.add(p + 1);
+      }
+    }
+    missingPages(out);
+  }
   if (skipped != null) {
     // A missed line counts between two operations; at either end of the table
     // only an empty one with its date in the date column (not the opening or
@@ -498,8 +523,10 @@ List<StmtRow> parseStatement(List<StmtWord> words0, {void Function(int skipped)?
       final between = readSeq.isNotEmpty && readSeq.first < m.seq && readSeq.last > m.seq;
       final f = found[m.seq];
       // At an end: an empty line whose date is in the table's date column.
-      final inColumn = m.empty && dateX != null && f.dx != null && (f.dx! - dateX).abs() < f.dw / 2;
-      if (between || inColumn) n++;
+      final inColumn = dateX != null && f.dx != null && (f.dx! - dateX).abs() < f.dw / 2;
+      // A line with only its balance, between two operations; an empty one only
+      // with its date in the date column (not a «printed on» day in a footer).
+      if (m.empty ? inColumn : between) n++;
     }
     skipped(n);
   }
