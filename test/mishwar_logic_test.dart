@@ -61,6 +61,15 @@ void main() {
     expect(p('0551234567\nسارة\n300 ريال مدفوع مسبقاً').prepaid, isTrue);
   });
 
+  test('a service line keeps only the service: no amount, no «رجالي», its registered spelling', () {
+    final svc = [Service(id: 's1', name: 'مساج استرخائي')];
+    final r = parseOrder('0551234567\nمساج إسترخائي رجالي ساعة 200 ⃁\nالساعة 9', '', services: svc);
+    expect(
+      (r.amount, r.services, r.serviceIds.join(), r.notes, r.male, r.time),
+      (20000, 'مساج استرخائي', 's1', 'رجالي', true, '9 مساءً'),
+    );
+  });
+
   test('decorating is read from the message', () {
     expect(p('0551234567\nمساج ساعة مع ديكور وتزيين\n300 ريال').decor, isTrue);
     expect(p('0551234567\nمساج مع زينة\n300 ريال').decor, isTrue);
@@ -134,7 +143,7 @@ void main() {
     expect(m, contains('عندكم موعد لخدمة: مساج'));
     expect(m, contains('⏰ الساعة: 6 مساءً بإذن الله'));
     expect(m, contains('📍الموقع: حي الملقا'));
-    expect(m, contains('💵 المبلغ: 500 ريال'));
+    expect(m, contains('💵 المبلغ: 500 ⃁'));
     d.prepaid = true;
     final m2 = customerMessage(defaultCustomerTemplate, d, 'الملقا');
     expect(m2, contains('مدفوع مسبقاً'));

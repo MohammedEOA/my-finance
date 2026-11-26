@@ -285,7 +285,7 @@ ParsedOrder parseOrder(
     final n = nl[i];
     final m =
         RegExp(
-          '(?:الساعه|ساعه|(?:زمن|وقت|موعد)\\s*(?:ال)?وصول|الموعد)\\s*:?\\s*(?:الساعه\\s*)?(\\d{1,2}(?:[:.]\\d{2})?)\\s*($period)?(?![\\u0621-\\u064A])',
+          '(?:الساعه|ساعه|(?:زمن|وقت|موعد)\\s*(?:ال)?وصول|الموعد)\\s*:?\\s*(?:الساعه\\s*)?(\\d{1,2}(?:[:.]\\d{2})?)(?!\\d)\\s*($period)?(?![\\u0621-\\u064A])',
         ).firstMatch(n) ??
         RegExp(
           '(?:^|\\s)(\\d{1,2}(?:[:.]\\d{2})?)\\s*(صباحا|مساء|مساءا|عصرا|ظهرا|الظهر|العصر|المغرب|العشاء)(?![\\u0621-\\u064A])',
@@ -363,6 +363,7 @@ ParsedOrder parseOrder(
   }
   if (RegExp('(?:مختص|معالج|مدلك)(?![$_letters])|(?:^|\\s)رجل(?![$_letters])').hasMatch(all)) r.male = true;
   if (RegExp('مختصه|معالجه|مدلكه|امراه|بنت|نسائي').hasMatch(all)) r.male = false;
+  if (RegExp('رجالي').hasMatch(all)) r.male = true;
 
   // Specialists: longest names first so "أم خالد" wins over "خالد".
   final specs = List.of(specialists)..sort((a, b) => b.name.length.compareTo(a.name.length));
@@ -379,7 +380,7 @@ ParsedOrder parseOrder(
   }
 
   // Services: registered names, or common service words.
-  final svc = <String>[];
+  final svc = <String>[], genderNotes = <String>[];
   for (var i = 0; i < lines.length; i++) {
     if (used[i] && !RegExp('مساج|بدكير|منكير').hasMatch(nl[i])) continue;
     final hits = services.where((s) => s.names.any((n) => nl[i].contains(norm(n))));
@@ -389,7 +390,20 @@ ParsedOrder parseOrder(
     final reg = hits.isNotEmpty;
     final word = _serviceWords.any((w) => nl[i].contains(w));
     if (reg || word) {
-      svc.add(lines[i].replaceAll(RegExp('[🌹🌸💅]'), '').trim());
+      var line = lines[i].replaceAll(RegExp('[🌹🌸💅]'), '').replaceAll(_amountRe, ' ');
+      // «رجالي / نسائي» is for the notes, not the service's name.
+      for (final g in _genderRe.allMatches(line)) {
+        genderNotes.add(g[0]!.trim());
+      }
+      line = line.replaceAll(_genderRe, ' ');
+      // A registered service written another way («إسترخائي») takes its own name.
+      for (final s in hits) {
+        for (final n in s.names) {
+          line = line.replaceAll(looseRe(n), s.name);
+        }
+      }
+      line = line.replaceAll(RegExp(r'\s{2,}'), ' ').replaceAll(RegExp(r'^[\s\-–:،,]+|[\s\-–:،,]+$'), '');
+      if (line.isNotEmpty) svc.add(line);
       used[i] = true;
     }
   }
@@ -421,8 +435,34 @@ ParsedOrder parseOrder(
     (_addressRe.hasMatch(lines[i]) ? addr : notes).add(lines[i]);
   }
   r.address = addr.join(' – ');
-  r.notes = notes.join(' • ');
+  r.notes = [...genderNotes, ...notes].join(' • ');
   return r;
+}
+
+/// An amount written with its currency («200 ⃁», «200 ريال»), kept out of a service's name.
+final _amountRe = RegExp(
+  r'[\d٠-٩]{2,5}(?:[.,][\d٠-٩]+)?\s*(?:ريالاً|ريالا|ريال|ر\.?\s?س|sar|⃁|﷼)',
+  caseSensitive: false,
+);
+
+/// «رجالي», «نسائي» and the like.
+final _genderRe = RegExp(r'(?:^|\s)(?:لل)?(?:رجالي|رجالى|نسائي|نسائى|رجال|نساء)(?=\s|$|[،,.])');
+
+/// [name] matched however its alef, ta marbuta, ya and hamza are written.
+RegExp looseRe(String name) {
+  final b = StringBuffer();
+  for (final ch in norm(name).split('')) {
+    b.write(switch (ch) {
+      'ا' => '[اأإآٱ]',
+      'ه' => '[هة]',
+      'ي' => '[يىئ]',
+      'و' => '[وؤ]',
+      ' ' => r'\s+',
+      _ => RegExp.escape(ch),
+    });
+    b.write('[ً-ْـ]*');
+  }
+  return RegExp(b.toString(), caseSensitive: false);
 }
 
 /// «حسب مسافة الطريق»: the time follows the drive (on normalised text).

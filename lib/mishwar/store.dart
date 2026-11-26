@@ -111,7 +111,11 @@ class MishwarStore extends ChangeNotifier {
     for (final t in trips) {
       if (t.doneAt != null && t.dueAt == null) t.dueAt = dueOf(t, t.doneAt!);
     }
-    customerTemplate = (j['tpl_customer'] as String?) ?? defaultCustomerTemplate;
+    // The riyal sign instead of the word (asked on 2026-11-26).
+    customerTemplate = ((j['tpl_customer'] as String?) ?? defaultCustomerTemplate).replaceAll(
+      '{المبلغ} ريال',
+      '{المبلغ} ⃁',
+    );
     arrivedTemplate = (j['tpl_arrived'] as String?) ?? defaultArrivedTemplate;
     _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
     lastDoneId = j['last_done'] as String?;
