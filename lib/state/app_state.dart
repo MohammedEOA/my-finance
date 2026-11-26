@@ -1017,13 +1017,44 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// bills paid through their category, the expenses recorded there.
   int billLeft(Recurring r) => (r.remaining - coveredByCategory(r)).clamp(0, r.amount);
 
+  /// Paid from the salary: no reminder until the salary of its month is recorded.
+  bool billAfterSalary(Recurring r) => prefs['bill_salary_${r.id}'] == '1';
+
+  Future<void> setBillAfterSalary(String id, bool on) => setPref('bill_salary_$id', on ? '1' : null);
+
+  /// A salary (any space) counted for the month of the bill's current
+  /// occurrence, or recorded since its previous occurrence.
+  bool salaryCameFor(Recurring r) {
+    final d = r.nextDate;
+    final due = DateTime(d.year, d.month);
+    final prev = switch (r.frequency) {
+      Frequency.weekly => DateTime(d.year, d.month - 1, d.day),
+      Frequency.monthly => DateTime(d.year, d.month - 1, d.day),
+      Frequency.yearly => DateTime(d.year - 1, d.month, d.day),
+    };
+    final salaryCats = {
+      for (final c in _allCategories)
+        if (c.kind == TxnKind.income && c.name.contains('راتب')) c.id,
+    };
+    return _allTxns.any(
+      (t) => t.kind == TxnKind.income && salaryCats.contains(t.categoryId) && (t.month == due || t.date.isAfter(prev)),
+    );
+  }
+
+  /// Its reminder is held: paid from a salary not recorded yet.
+  bool billWaitsSalary(Recurring r) => billAfterSalary(r) && !salaryCameFor(r);
+
   /// Bills waiting for the owner's confirmation: with arrears, overdue, or due
-  /// within [days]. Most urgent first.
+  /// within [days]. Most urgent first. A bill paid from the salary waits for it.
   List<Recurring> billsDue({int days = 3}) {
     final now = DateTime.now();
     final limit = DateTime(now.year, now.month, now.day + days);
     return recurring
-        .where((r) => r.confirm && ((r.active && !r.dueDate.isAfter(limit) && billLeft(r) > 0) || r.arrears > 0))
+        .where(
+          (r) =>
+              r.confirm &&
+              ((r.active && !r.dueDate.isAfter(limit) && billLeft(r) > 0 && !billWaitsSalary(r)) || r.arrears > 0),
+        )
         .toList()
       ..sort(compareBills);
   }

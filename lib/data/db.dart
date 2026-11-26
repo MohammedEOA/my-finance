@@ -791,6 +791,7 @@ class AppDatabase {
       k.startsWith('wish_at_') ||
       k.startsWith('wish_plan_') ||
       k.startsWith('wish_auto_') ||
+      k.startsWith('bill_salary_') ||
       k == 'wish_order';
 
   Future<Map<String, String>> _planPrefs() async {

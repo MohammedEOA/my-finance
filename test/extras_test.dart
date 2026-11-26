@@ -394,6 +394,74 @@ void main() {
     expect(book.tables['العمليات']!.maxRows, 2);
   });
 
+  test('a bill paid from the salary waits for that salary', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final salary = s.categoriesOf(TxnKind.income).firstWhere((c) => c.name.contains('راتب')).id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, now.day - 2);
+    final bill = Recurring(
+      id: 'rent',
+      kind: TxnKind.expense,
+      amount: 100000,
+      accountId: s.accounts.first.id,
+      categoryId: cat,
+      frequency: Frequency.monthly,
+      startDate: due,
+      nextDate: due,
+      confirm: true,
+    );
+    await s.saveRecurring(bill);
+    await s.setBillAfterSalary('rent', true);
+    expect(s.billsDue(), isEmpty);
+    // An older salary (before the previous occurrence) doesn't count.
+    await s.saveTxn(
+      Txn(
+        id: 'old',
+        kind: TxnKind.income,
+        amount: 900000,
+        accountId: s.accounts.first.id,
+        categoryId: salary,
+        date: DateTime(due.year, due.month - 2, 10),
+      ),
+    );
+    expect(s.billsDue(), isEmpty);
+    await s.saveTxn(
+      Txn(
+        id: 'sal',
+        kind: TxnKind.income,
+        amount: 900000,
+        accountId: s.accounts.first.id,
+        categoryId: salary,
+        date: DateTime(now.year, now.month, now.day),
+      ),
+    );
+    expect(s.billsDue().map((r) => r.id), ['rent']);
+    await s.setBillAfterSalary('rent', false);
+    expect(s.prefs.containsKey('bill_salary_rent'), isFalse);
+  });
+
+  test('a bill paid this month stays in the month budget as paid', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, 1);
+    await s.saveRecurring(
+      Recurring(
+        id: 'net',
+        kind: TxnKind.expense,
+        amount: 30000,
+        accountId: s.accounts.first.id,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+      ),
+    );
+    await s.markBillPaid(s.recurring.first);
+    final line = s.planFor(DateTime(now.year, now.month)).expenses.firstWhere((l) => l.key == 'r:net');
+    expect((line.expected, line.done), (30000, 30000));
+  });
+
   test('confirmed bills wait for "paid", can be postponed, and keep their schedule', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final now = DateTime.now();
