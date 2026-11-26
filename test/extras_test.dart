@@ -241,6 +241,18 @@ void main() {
     expect([for (final r in s.recurring) (r.id, r.nextDate, r.endDate)], bills);
   });
 
+  test('the car is personal: the same parts and services whichever space is open', () async {
+    final home = s.currentSpaceId;
+    await s.db.addSpace(const Space(id: 'f-1', name: 'بيتنا', kind: 'family'));
+    await s.load();
+    await s.saveCarPart(const CarPart(id: 'oil', name: 'زيت مكينة', intervalKm: 10000));
+    await s.switchSpace('f-1');
+    expect(s.carParts.map((p) => p.id), ['oil']);
+    await s.saveCarPart(const CarPart(id: 'air', name: 'فلتر هواء', intervalKm: 20000));
+    await s.switchSpace(home);
+    expect(s.carParts.map((p) => p.id).toSet(), {'oil', 'air'});
+  });
+
   test('wishlist: fixed amount a month, priority order, clear all', () async {
     await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
     await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));
