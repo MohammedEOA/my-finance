@@ -20,8 +20,8 @@ class StatementUnread implements Exception {
 /// Pure Dart: run it with `Isolate.run` so a long statement doesn't freeze the screen.
 ///
 /// [skipped]: dated lines inside the table whose amount could not be read.
-/// [blankPages]: pages (from 1) with next to no text and no date, likely a
-/// scanned picture of the table, so not read.
+/// [blankPages]: pages (from 1) where the table is likely a picture, so not read
+/// (see parseStatement's missingPages).
 ({List<StmtRow> rows, int skipped, List<int> blankPages}) readStatementPdf(Uint8List bytes, {String? password}) {
   final PdfDocument doc;
   try {
@@ -41,21 +41,14 @@ class StatementUnread implements Exception {
       }
     }
     var skipped = 0;
-    final rows = parseStatement(words, skipped: (n) => skipped = n);
+    var blank = <int>[];
+    final rows = parseStatement(
+      words,
+      skipped: (n) => skipped = n,
+      pageCount: doc.pages.count,
+      missingPages: (p) => blank = p,
+    );
     if (rows.isEmpty) throw StatementUnread(statementShape(words));
-    // A page whose table is a picture: hardly any text (a page number or a
-    // footer may be text) and no date at all. A page of terms has many words.
-    final count = <int, int>{};
-    final dated = <int>{};
-    for (final w in words) {
-      if (w.text.trim().isEmpty) continue;
-      count[w.page] = (count[w.page] ?? 0) + 1;
-      if (parseStmtDate(w.text) != null) dated.add(w.page);
-    }
-    final blank = [
-      for (var p = 0; p < doc.pages.count; p++)
-        if ((count[p] ?? 0) < 15 && !dated.contains(p)) p + 1,
-    ];
     return (rows: rows, skipped: skipped, blankPages: blank);
   } finally {
     doc.dispose();

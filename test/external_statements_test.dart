@@ -21,6 +21,8 @@ void main() {
       'scan',
       'mixed',
       'mixed-footer',
+      'mixed-printed',
+      'mixed-longfooter',
       'terms',
     ]) {
       test('$dir: $name', () async {
