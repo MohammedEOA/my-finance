@@ -440,6 +440,41 @@ void main() {
     expect(s.prefs.containsKey('bill_salary_rent'), isFalse);
   });
 
+  test('a yearly bill paid from the salary waits for its own month salary', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final salary = s.categoriesOf(TxnKind.income).firstWhere((c) => c.name.contains('راتب')).id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, now.day);
+    Txn pay(String id, DateTime date) => Txn(
+      id: id,
+      kind: TxnKind.income,
+      amount: 900000,
+      accountId: s.accounts.first.id,
+      categoryId: salary,
+      date: date,
+    );
+    await s.saveRecurring(
+      Recurring(
+        id: 'ins',
+        kind: TxnKind.expense,
+        amount: 200000,
+        accountId: s.accounts.first.id,
+        categoryId: cat,
+        frequency: Frequency.yearly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+      ),
+    );
+    await s.setBillAfterSalary('ins', true);
+    await s.saveTxn(pay('june', DateTime(due.year, due.month - 5, 1)));
+    expect(s.billWaitsSalary(s.recurring.single), isTrue);
+    expect(s.billsDue(), isEmpty);
+    await s.saveTxn(pay('now', due));
+    expect(s.billWaitsSalary(s.recurring.single), isFalse);
+    expect(s.billsDue().map((r) => r.id), ['ins']);
+  });
+
   test('a bill paid this month stays in the month budget as paid', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final now = DateTime.now();
