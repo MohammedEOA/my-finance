@@ -453,10 +453,16 @@ void main() {
     final order = m.suggested(m.parse('مساج', '')).map((x) => x.name).toList();
     expect(order.last, 'نورة', reason: 'paid later (the centre\'s own): after the others');
     await shot(tester, 'trip-review');
-    await tester.ensureVisible(first);
+    // Picked from a search: the search empties and the whole list is back (not one name under an empty box).
+    final search = find.widgetWithText(TextField, 'ابحث باسم المختص أو جنسيته');
+    await tester.ensureVisible(search);
+    await tester.enterText(search, 'فلب');
     await tester.pump();
-    await tester.tap(first);
+    expect(find.text('سارة'), findsNothing);
+    await tester.tap(find.text('ماريا'));
     await tester.pump();
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.text('سارة'), findsOneWidget);
     // Correct the amount before starting.
     await tester.enterText(find.widgetWithText(TextField, 'المبلغ (ريال)').last, '500');
     await tester.pump();
