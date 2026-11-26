@@ -718,7 +718,7 @@ void main() {
       await s.saveShopItem(const ShopItem(id: 'r3', name: 'أرز', needed: true, requestedBy: 'ahmad'));
       await s.setPeople({'sara': 'سارة', 'ahmad': 'أحمد'});
       final old = DateTime.now().subtract(const Duration(days: 2)).toIso8601String();
-      await s.db.setMeta('req_first', '{"r1":"$old"}');
+      await s.db.setMeta('req_first', '{"r1":"$old","mine":"$old"}');
       await s.trackRequestTimes();
       await s.setRequestReminder(hour: 18, lateHours: 24);
       await s.logNotif('طلب سارة 2 صنف', 'حليب، خبز', 'shop');
@@ -734,7 +734,9 @@ void main() {
     );
     expect(find.text('بيتنا'), findsOneWidget);
     expect(find.text('بيت أهلي'), findsOneWidget);
-    expect(find.textContaining('1 متأخر'), findsOneWidget);
+    // Late ones in red, the owner's own items too.
+    expect(s.isLate(s.familyNeeds.firstWhere((i) => i.id == 'mine')), isTrue);
+    expect(find.textContaining('2 متأخر'), findsOneWidget);
     // 5 of each family first, then «رؤية الكل» shows the rest on the same page.
     expect(find.text('رؤية الكل (9)'), findsOneWidget);
     expect(find.text('صنف 5'), findsNothing);
