@@ -462,7 +462,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     final id = _accountId;
     if (id == null || !mounted) return;
     setState(() => _reading = true);
-    var added = 0, had = 0;
+    var added = 0, had = 0, skipped = 0;
     final empty = <String>[];
     try {
       for (final f in files) {
@@ -472,7 +472,9 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
         for (var tries = 0; rows == null && tries < 3; tries++) {
           try {
             final pw = password;
-            rows = await Isolate.run(() => readStatementPdf(bytes, password: pw));
+            final read = await Isolate.run(() => readStatementPdf(bytes, password: pw));
+            rows = read.rows;
+            skipped += read.skipped;
           } on StatementLocked {
             if (!mounted) return;
             password = await _askPassword(f.name);
@@ -497,6 +499,8 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     showMessage(
       [
         if (added + had > 0) 'قُرئت ${added + had} عملية: جديدة $added${had > 0 ? '، وموجودة من قبل $had' : ''}',
+        if (skipped > 0)
+          '⚠ $skipped ${skipped == 1 ? 'سطر بتاريخ' : 'أسطر بتاريخ'} في الكشف لم أقرأ مبلغه، فقد تكون المطابقة ناقصة',
         if (empty.isNotEmpty)
           'لم أجد جدول عمليات في ${empty.join('، ')}. أرسل لي ما في «سجل الأخطاء» (بلا مبالغ) لأعرف السبب',
       ].join('\n'),
