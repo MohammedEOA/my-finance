@@ -251,14 +251,22 @@ void main() {
     await s.saveCarPart(const CarPart(id: 'air', name: 'فلتر هواء', intervalKm: 20000));
     await s.switchSpace(home);
     expect(s.carParts.map((p) => p.id).toSet(), {'oil', 'air'});
-    // Saved in the family space by an older version: still there when it is open, once.
-    await s.db.saveRow('car_parts', const CarPart(id: 'old', name: 'بطارية').toMap(), 'f-1');
+    // Another car saved in a family space by an older version: shown alone there, never mixed.
+    await s.addKmReading(50000, DateTime.now());
+    await s.db.saveRow('car_parts', const CarPart(id: 'old', name: 'بطارية').toMap(), 'f-2');
+    await s.db.saveRow(
+      'car_logs',
+      CarLog(id: 'k', kind: CarLogKind.km, km: 150000, date: DateTime.now()).toMap(),
+      'f-2',
+    );
+    await s.db.addSpace(const Space(id: 'f-2', name: 'بيت أهلي', kind: 'family'));
     await s.load();
-    expect(s.carParts.any((p) => p.id == 'old'), isFalse);
-    await s.switchSpace('f-1');
-    expect(s.carParts.map((p) => p.id).where((id) => id == 'old'), hasLength(1));
-    await s.switchSpace('f-1');
-    expect(s.carParts.where((p) => p.id == 'old'), hasLength(1));
+    expect((s.carParts.any((p) => p.id == 'old'), s.currentKm), (false, 50000));
+    await s.switchSpace('f-2');
+    expect((s.carParts.map((p) => p.id).join(), s.currentKm), ('old', 150000));
+    await s.addKmReading(151000, DateTime.now());
+    await s.switchSpace(home);
+    expect(s.currentKm, 50000, reason: 'the personal car keeps its own odometer');
   });
 
   test('wishlist: fixed amount a month, priority order, clear all', () async {

@@ -566,11 +566,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
     shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
     wishlist = _allWish.where((x) => x.spaceId == wishSpaceId).toList();
     shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId).toList();
-    // Personal, like the wishlist; rows saved with another space open (before
-    // 0.9.23) still show there, where they were.
-    bool mine(String sp) => sp == wishSpaceId || sp == currentSpaceId;
-    carParts = _allParts.where((x) => mine(x.spaceId)).toList();
-    carLogs = _allCarLogs.where((x) => mine(x.spaceId)).toList();
+    carParts = _allParts.where((x) => x.spaceId == carSpaceId).toList();
+    carLogs = _allCarLogs.where((x) => x.spaceId == carSpaceId).toList();
   }
 
   /// Where the shopping list and wishlist are kept: the family space picked
@@ -582,6 +579,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
       currentSpaceId;
 
   /// The wishlist is personal, like the car: always in the personal space.
+  /// Where the car is kept: the personal space, unless the open space has a
+  /// car of its own (saved there before 0.9.23): then that one, never both
+  /// mixed (one odometer per car).
+  String get carSpaceId =>
+      currentSpaceId != wishSpaceId &&
+          (_allParts.any((x) => x.spaceId == currentSpaceId) || _allCarLogs.any((x) => x.spaceId == currentSpaceId))
+      ? currentSpaceId
+      : wishSpaceId;
+
   String get wishSpaceId => spaces.where((s) => s.kind == 'personal').firstOrNull?.id ?? personalSpace;
 
   /// The wishlist used to live in the family space; the owner's phone moves it
@@ -1701,7 +1707,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     ];
     await _db.insertRows('shop_items', shop, listSpaceId);
     await _db.insertRows('wishlist', wish, wishSpaceId);
-    await _db.insertRows('car_parts', parts, wishSpaceId);
+    await _db.insertRows('car_parts', parts, carSpaceId);
     await _afterLocalChange();
     return shop.length + wish.length + parts.length;
   }
@@ -1950,7 +1956,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> saveCarPart(CarPart p) async {
     final old = carPart(p.id);
     final pos = old?.pos ?? carParts.fold(0, (m, x) => x.pos > m ? x.pos : m) + 1;
-    await _db.saveRow('car_parts', {...p.toMap(), 'pos': pos}, wishSpaceId);
+    await _db.saveRow('car_parts', {...p.toMap(), 'pos': pos}, carSpaceId);
     await _afterLocalChange();
   }
 
@@ -1970,7 +1976,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _db.saveRow(
       'car_logs',
       CarLog(id: newId(), kind: CarLogKind.km, km: km, date: date, title: 'قراءة العداد').toMap(),
-      wishSpaceId,
+      carSpaceId,
     );
     await _afterLocalChange();
   }
@@ -1994,7 +2000,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         for (final p in parts) {
           final v = costs[p.id];
           if (v != null && v > 0 && v != p.price) {
-            await _db.saveRow('car_parts', {...p.toMap(), 'price': v, 'pos': p.pos}, wishSpaceId);
+            await _db.saveRow('car_parts', {...p.toMap(), 'price': v, 'pos': p.pos}, carSpaceId);
           }
         }
       }
@@ -2032,7 +2038,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
           note: note,
           txnId: txnId,
         ).toMap(),
-        wishSpaceId,
+        carSpaceId,
       );
       first = false;
     }
@@ -2075,7 +2081,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         note: note,
         txnId: txnId,
       ).toMap(),
-      wishSpaceId,
+      carSpaceId,
     );
     await _afterLocalChange();
   }
