@@ -50,10 +50,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => context.read<SyncService>().sync());
     Reminders.tapped.addListener(_fromNotification);
     SharedIn.text.addListener(_fromShare);
+    SharedIn.files.addListener(_fromSharedPdf);
     openTab.addListener(_openTab);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fromNotification();
       _fromShare();
+      _fromSharedPdf();
       _checkUpdate();
       _newVersion();
       BankInbox.refresh();
@@ -133,6 +135,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (to == SharedTo.here) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => TripScreen(add: to == SharedTo.order)));
+  }
+
+  /// A statement PDF shared from the bank's app: the reconcile reads it.
+  void _fromSharedPdf() {
+    final f = SharedIn.files.value;
+    if (f == null || f.isEmpty || !mounted) return;
+    SharedIn.files.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReconcileScreen(sharedPdfs: f)));
   }
 
   /// A tapped notification opens the tab it is about.
@@ -221,6 +232,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _widgetClicks?.cancel();
     Reminders.tapped.removeListener(_fromNotification);
     SharedIn.text.removeListener(_fromShare);
+    SharedIn.files.removeListener(_fromSharedPdf);
     openTab.removeListener(_openTab);
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);

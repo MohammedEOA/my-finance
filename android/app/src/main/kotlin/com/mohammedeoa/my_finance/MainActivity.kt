@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -18,17 +19,63 @@ import org.json.JSONArray
 class MainActivity : FlutterFragmentActivity() {
     private var shareChannel: MethodChannel? = null
     private var pendingShare: String? = null
+    private var pendingFiles: List<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        pendingShare = sharedText(intent)
+        pendingFiles = sharedPdfs(intent)
+        pendingShare = if (pendingFiles == null) sharedText(intent) else null
         super.onCreate(savedInstanceState)
     }
 
     // Text shared to the app while it is open (an order from WhatsApp, a place from Maps).
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        sharedPdfs(intent)?.let { files ->
+            shareChannel?.invokeMethod("files", files) ?: run { pendingFiles = files }
+            return
+        }
         val text = sharedText(intent) ?: return
         shareChannel?.invokeMethod("shared", text) ?: run { pendingShare = text }
+    }
+
+    // A statement PDF shared from the bank's app: copied into the app's own cache
+    // (the bank's link may stop working), read there and deleted after.
+    private fun sharedPdfs(i: Intent?): List<String>? {
+        if (i == null || (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE)) return null
+        val uris = mutableListOf<Uri>()
+        try {
+            if (i.action == Intent.ACTION_SEND) {
+                @Suppress("DEPRECATION")
+                (i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { uris.add(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+            }
+        } catch (_: Exception) {}
+        if (uris.isEmpty()) return null
+        val dir = java.io.File(cacheDir, "shared_pdf").apply { mkdirs() }
+        val out = mutableListOf<String>()
+        for ((n, uri) in uris.withIndex()) {
+            val type = i.type ?: contentResolver.getType(uri) ?: ""
+            var name = displayName(uri) ?: "statement-$n.pdf"
+            if (!type.contains("pdf") && !name.lowercase().endsWith(".pdf")) continue
+            if (!name.lowercase().endsWith(".pdf")) name += ".pdf"
+            name = name.replace(Regex("[/\\\\]"), "_")
+            try {
+                val f = java.io.File(dir, name)
+                contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } } ?: continue
+                out.add(f.absolutePath)
+            } catch (_: Exception) {}
+        }
+        return out.ifEmpty { null }
+    }
+
+    private fun displayName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun sharedText(i: Intent?): String? {
@@ -48,6 +95,9 @@ class MainActivity : FlutterFragmentActivity() {
                 if (call.method == "initial") {
                     result.success(pendingShare)
                     pendingShare = null
+                } else if (call.method == "initialFiles") {
+                    result.success(pendingFiles)
+                    pendingFiles = null
                 } else {
                     result.notImplemented()
                 }
