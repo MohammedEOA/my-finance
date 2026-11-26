@@ -199,6 +199,31 @@ void main() {
     expect(s.recurring.any((r) => r.id == 'inst-tv'), isTrue);
   });
 
+  test('an operation\'s hour picked by hand is kept after saving, and can be changed', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final t = expense(4200, cat, date: DateTime(2026, 11, 20, 9, 30));
+    await s.saveTxn(t);
+    await s.load();
+    Txn saved() => s.txns.firstWhere((x) => x.id == t.id);
+    expect(saved().date, DateTime(2026, 11, 20));
+    expect((saved().createdAt!.hour, saved().createdAt!.minute), (9, 30));
+    Txn edit({required DateTime date, int? amount}) => Txn(
+      id: t.id,
+      kind: t.kind,
+      amount: amount ?? saved().amount,
+      accountId: t.accountId,
+      categoryId: cat,
+      date: date,
+    );
+    await s.saveTxn(edit(date: DateTime(2026, 11, 20, 14, 5)));
+    await s.load();
+    expect((saved().createdAt!.hour, saved().createdAt!.minute), (14, 5));
+    // Another change without touching the hour keeps it.
+    await s.saveTxn(edit(date: saved().date, amount: 5000));
+    await s.load();
+    expect((saved().amount, saved().createdAt!.hour), (5000, 14));
+  });
+
   test('excel export has the expected sheets and rows', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     await s.saveTxn(expense(4200, cat));
