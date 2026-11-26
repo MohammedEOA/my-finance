@@ -164,18 +164,25 @@ class _UpdateScreenState extends State<UpdateScreen> {
   }
 }
 
+/// Notes starting with «§» are about the freelance work: shown (without the
+/// mark) only to whom sees that section.
+List<String> releaseNotes(List? raw, {required bool freelance}) => [
+  for (final l in raw ?? const [])
+    if (!'$l'.startsWith('§')) '$l' else if (freelance) '$l'.substring(1),
+];
+
 /// What changed in the installed version, from the notes shipped with it.
-Future<List<String>> whatsNew() async {
+Future<List<String>> whatsNew({bool freelance = true}) async {
   try {
     final all = jsonDecode(await rootBundle.loadString('assets/whats_new.json')) as Map<String, dynamic>;
-    return [for (final l in (all[appVersion] as List? ?? const [])) '$l'];
+    return releaseNotes(all[appVersion] as List?, freelance: freelance);
   } catch (_) {
     return const [];
   }
 }
 
 Future<void> showWhatsNew(BuildContext context) async {
-  final lines = await whatsNew();
+  final lines = await whatsNew(freelance: context.read<AppState>().freelanceVisible);
   if (lines.isEmpty || !context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
@@ -231,7 +238,7 @@ int _cmpVersion(String a, String b) {
 }
 
 /// Every version since the first, newest first.
-Future<List<AppRelease>> releaseHistory() async {
+Future<List<AppRelease>> releaseHistory({bool freelance = true}) async {
   try {
     final notes = jsonDecode(await rootBundle.loadString('assets/whats_new.json')) as Map<String, dynamic>;
     final h = jsonDecode(await rootBundle.loadString('assets/history.json')) as Map<String, dynamic>;
@@ -240,9 +247,11 @@ Future<List<AppRelease>> releaseHistory() async {
     final versions = {...notes.keys, ...older.keys, ...dates.keys}.toList()..sort((a, b) => _cmpVersion(b, a));
     return [
       for (final v in versions)
-        AppRelease(v, DateTime.tryParse('${dates[v] ?? ''}'), [
-          for (final l in (notes[v] as List? ?? older[v] as List? ?? const [])) '$l',
-        ]),
+        AppRelease(
+          v,
+          DateTime.tryParse('${dates[v] ?? ''}'),
+          releaseNotes(notes[v] as List? ?? older[v] as List?, freelance: freelance),
+        ),
     ].where((r) => r.items.isNotEmpty).toList();
   } catch (_) {
     return const [];
@@ -258,7 +267,7 @@ class ReleaseHistoryScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('سجل الإصدارات')),
       body: FutureBuilder(
-        future: releaseHistory(),
+        future: releaseHistory(freelance: context.read<AppState>().freelanceVisible),
         builder: (context, snap) {
           final list = snap.data;
           if (list == null) return const Center(child: CircularProgressIndicator());
