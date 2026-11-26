@@ -508,7 +508,11 @@ class SpecialistEditScreen extends StatelessWidget {
             Section(
               title: 'الالتزام بمدة الجلسة',
               children: [
-                TimingView(sessionTiming(s.finished, sid: sp.id), empty: 'لا جلسات منتهية بزر «انتهت الجلسة» بعد.'),
+                TimingView(
+                  sessionTiming(s.finished, sid: sp.id),
+                  empty: 'لا جلسات منتهية بزر «انتهت الجلسة» بعد.',
+                  excusable: false,
+                ),
               ],
             ),
         ],
