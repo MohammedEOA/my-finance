@@ -447,10 +447,6 @@ class AppDatabase {
   Future<void> _softDelete(String table, String id) =>
       db.update(table, {'deleted': 1, 'updated_at': nowIso(), 'dirty': 1}, where: 'id = ?', whereArgs: [id]);
 
-  /// Whether [id] of [table] is there and deleted (so «تراجع» can bring it back).
-  Future<bool> isDeleted(String table, String id) async =>
-      (await db.query(table, columns: ['id'], where: 'id = ? AND deleted = 1', whereArgs: [id])).isNotEmpty;
-
   /// Undoes [_softDelete].
   Future<void> restoreRow(String table, String id) => db.update(
     table,

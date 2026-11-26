@@ -185,6 +185,24 @@ void main() {
     expect(s.wishlist.single.bought, isFalse);
   });
 
+  test('undo after buying again with another plan brings back only that purchase\'s bills', () async {
+    final acc = s.accounts.first.id;
+    await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 100000));
+    int owed() =>
+        s.recurring.where((r) => r.id.startsWith('inst-tv')).fold(0, (a, r) => a + (r.timesLeft ?? 0) * r.amount);
+    // First: 200 by hand, 266.66 × 2 and 266.68 last; then undone.
+    await s.buyWishInInstallments(s.wishlist.single, first: 20000, each: 26666, count: 3, lastExtra: 2, accountId: acc);
+    await s.unmarkWishBought(s.wishlist.single);
+    // Again: four equal parts of 250.
+    await s.buyWishInInstallments(s.wishlist.single, first: 25000, each: 25000, count: 3, accountId: acc);
+    expect(owed(), 75000);
+    await s.deleteTxn('wish-tv');
+    expect(owed(), 0);
+    await s.restoreTxn('wish-tv');
+    expect(owed(), 75000, reason: 'the old last bill of 266.68 stays deleted');
+    expect(s.wishlist.single.bought, isTrue);
+  });
+
   test('wishlist: fixed amount a month, priority order, clear all', () async {
     await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
     await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));

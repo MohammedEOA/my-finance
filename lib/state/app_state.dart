@@ -1743,14 +1743,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> deleteWish(String id) async {
     await _db.deleteRow('wishlist', id);
     if (txns.any((t) => t.id == 'wish-$id')) await _db.deleteTxn('wish-$id');
-    for (final r in _installmentBills(id)) {
-      await _db.deleteRecurring(r.id);
-    }
+    await _dropBills(id);
     await _afterLocalChange();
   }
 
   /// Marks a wish as bought; with [amount] the purchase is also recorded as an expense.
   Future<void> markWishBought(WishItem w, {int? amount, String? accountId, String? categoryId, DateTime? date}) async {
+    _droppedBills.remove(w.id); // a new purchase: what an earlier one left deleted stays so
     final day = date ?? DateTime.now();
     await _db.saveRow('wishlist', w.copyWith(bought: true, boughtDate: day).toMap(), wishSpaceId);
     if (amount != null && amount > 0 && accountId != null) {
@@ -1865,9 +1864,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> unmarkWishBought(WishItem w) async {
     await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
     if (txns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
-    for (final r in _installmentBills(w.id)) {
-      await _db.deleteRecurring(r.id);
-    }
+    await _dropBills(w.id);
     await _afterLocalChange();
   }
 
@@ -2150,17 +2147,28 @@ class AppState extends ChangeNotifier with FinanceQueries {
       await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
     }
     if (txns.any((t) => t.id == 'wish-$wishId')) await _db.deleteTxn('wish-$wishId');
-    for (final r in _installmentBills(wishId)) {
-      await _db.deleteRecurring(r.id);
-    }
+    await _dropBills(wishId);
     await _afterLocalChange();
+  }
+
+  /// The bills deleted with a purchase, by item: «تراجع» brings back those
+  /// only (never a bill left deleted by an earlier purchase of the same item).
+  final _droppedBills = <String, List<String>>{};
+
+  Future<void> _dropBills(String wishId) async {
+    final ids = [for (final r in _installmentBills(wishId)) r.id];
+    for (final id in ids) {
+      await _db.deleteRecurring(id);
+    }
+    _droppedBills[wishId] = ids;
   }
 
   /// «تراجع» after [_dropInstallmentPurchase]: both back, the item bought again.
   Future<void> _restoreInstallmentPurchase(String wishId) async {
     await _db.restoreTxn('wish-$wishId');
-    await _db.restoreRow('recurring', 'inst-$wishId');
-    await _db.restoreRow('recurring', 'inst-$wishId$_lastInst');
+    for (final id in _droppedBills.remove(wishId) ?? const <String>[]) {
+      await _db.restoreRow('recurring', id);
+    }
     await _afterLocalChange();
     final w = wishlist.where((x) => x.id == wishId).firstOrNull;
     final t = txns.where((x) => x.id == 'wish-$wishId').firstOrNull;
@@ -2179,9 +2187,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Brings back a deleted transaction (and its transfer fee) as it was.
   Future<void> restoreTxn(String id) async {
-    if (id.startsWith('wish-') &&
-        (await _db.isDeleted('recurring', 'inst-${id.substring(5)}') ||
-            await _db.isDeleted('recurring', 'inst-${id.substring(5)}$_lastInst'))) {
+    if (id.startsWith('wish-') && (_droppedBills[id.substring(5)]?.isNotEmpty ?? false)) {
       return _restoreInstallmentPurchase(id.substring(5));
     }
     await _db.restoreTxn(id);
