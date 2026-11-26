@@ -79,7 +79,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Future<void> _newVersion() async {
     final s = context.read<AppState>();
     final seen = await s.db.getMeta('seen_version');
-    if (seen == appVersion) return;
+    if (appVersion.isEmpty || seen == appVersion) return;
     await s.db.setMeta('seen_version', appVersion);
     // A fresh install has nothing to compare with.
     if (!mounted || (seen == null && s.txns.isEmpty)) return;

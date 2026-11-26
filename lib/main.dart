@@ -28,6 +28,7 @@ import 'state/requests.dart';
 import 'ui/feedback.dart';
 import 'util/error_log.dart';
 import 'ui/input_fixes.dart';
+import 'ui/more_screen.dart' show loadAppVersion;
 import 'ui/lock_gate.dart';
 import 'ui/shell.dart';
 
@@ -37,6 +38,7 @@ final _lockKey = GlobalKey();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ar');
+  await loadAppVersion();
   final db = await AppDatabase.open();
   ErrorLog.attach(await db.getMeta('error_log'), (json) => db.setMeta('error_log', json));
   // Errors nothing else caught are kept for More → سجل الأخطاء.
