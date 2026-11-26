@@ -15,7 +15,26 @@ jobs:
           flutter-version: '3.47.9'
           cache: true
       - run: python -m pip install PyMuPDF==1.26.5
-      - run: python tool/generate_external_statements.py
+      - name: Check out reviewed reader, fixtures and assertions
+        run: |
+          git fetch --depth=1 origin d4463c04f493b1bde8f4fef4d349eb24c82d667c
+          git checkout FETCH_HEAD -- lib tool/generate_external_statements.py test/external_statements_test.dart test/bank_statement_layouts_test.dart
+          python tool/generate_external_statements.py
+          python tool/generate_external_statements.py period
+      - name: Run original controls
+        run: flutter pub get && flutter test --reporter expanded test/external_statements_test.dart
+      - name: Add selectable page number to otherwise scanned middle page
+        run: |
+          python - <<'PY'
+          import pymupdf as pdf
+          from pathlib import Path
+          p = Path('statement_samples/mixed.pdf')
+          d = pdf.open(p)
+          d[1].insert_text((42,805), 'Page 2 of 3')
+          d.save(p.with_name('numbered.pdf'))
+          d.close()
+          p.with_name('numbered.pdf').replace(p)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-statement-samples
