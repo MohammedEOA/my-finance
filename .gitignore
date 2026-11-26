@@ -53,3 +53,6 @@ app.*.map.json
 key.properties
 test/shots/
 test/mock/
+
+# Made by tool/generate_external_statements.py
+statement_samples*/

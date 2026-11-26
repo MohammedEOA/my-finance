@@ -168,11 +168,28 @@ DateTime? _date(int y, int m, int d) {
 
 enum _Col { debit, credit, balance, amount }
 
+bool _arabic(String k) => k.runes.any((c) => c >= 0x600 && c <= 0x6FF);
+
+/// The Arabic letters of [w] but lam, sorted (hamza forms of alef as alef).
+String _letters(String w) {
+  final l = [
+    for (final c in w.replaceAll(RegExp('[أإآ]'), 'ا').runes)
+      if (c >= 0x621 && c <= 0x64A && c != 0x644) c,
+  ]..sort();
+  return String.fromCharCodes(l);
+}
+
 _Col? _header(String w) {
   final t = plainArabic(w).toLowerCase().replaceAll('ـ', '').replaceAll(RegExp(r'[^a-z؀-ۿ]'), '');
   if (t.isEmpty) return null;
   final r = String.fromCharCodes(t.runes.toList().reversed); // Arabic may come out reversed
-  bool has(List<String> keys) => keys.any((k) => t == k || r == k || t.startsWith(k) && k.length > 4);
+  // Some PDFs give an Arabic word's letters out of order, with the lam lost to
+  // a stray glyph (ﺍǄﺒﻤǁﻎ for المبلغ): the same letters but lam, in any order.
+  final loose = _letters(t);
+  bool has(List<String> keys) => keys.any(
+    (k) =>
+        t == k || r == k || t.startsWith(k) && k.length > 4 || loose.length >= 3 && _arabic(k) && loose == _letters(k),
+  );
   if (has([
     'debit',
     'debits',
@@ -230,12 +247,48 @@ bool _nearColumn(Map<_Col, double> cols, StmtWord w) {
   return gap.isFinite && near < gap / 3;
 }
 
+/// A minus printed apart from its number («- 33.75», or after it in Arabic):
+/// joined to the amount it touches on the same line.
+List<StmtWord> _joinSigns(List<StmtWord> words) {
+  final out = <StmtWord>[];
+  final used = <int>{};
+  final signs = <int>[];
+  for (var i = 0; i < words.length; i++) {
+    final t = words[i].text.trim();
+    if (t == '-' || t == '−') signs.add(i);
+  }
+  if (signs.isEmpty) return words;
+  final negated = <int>{};
+  for (final i in signs) {
+    final m = words[i];
+    final gap = m.h * 0.5 + 1;
+    for (var j = 0; j < words.length; j++) {
+      final w = words[j];
+      if (j == i || negated.contains(j) || w.page != m.page || (w.y - m.y).abs() > m.h * 0.6) continue;
+      final touches = (w.left - m.right).abs() <= gap || (m.left - w.right).abs() <= gap;
+      final v = parseStmtAmount(w.text);
+      if (touches && v != null && v > 0) {
+        negated.add(j);
+        used.add(i);
+        break;
+      }
+    }
+  }
+  for (var i = 0; i < words.length; i++) {
+    if (used.contains(i)) continue;
+    final w = words[i];
+    out.add(negated.contains(i) ? StmtWord('-${w.text.trim()}', w.left, w.top, w.right, w.bottom, page: w.page) : w);
+  }
+  return out;
+}
+
 /// The operations of a statement, in the order printed.
 ///
 /// [skipped] gets how many dated lines between the first and the last
 /// operation had no amount that could be read (a statement read only in part).
-List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? skipped}) {
-  if (words.isEmpty) return const [];
+List<StmtRow> parseStatement(List<StmtWord> words0, {void Function(int skipped)? skipped}) {
+  if (words0.isEmpty) return const [];
+  final words = _joinSigns(words0);
   // Lines: words whose middles are at the same height on the same page.
   final sorted = [...words]..sort((a, b) => a.page != b.page ? a.page - b.page : a.y.compareTo(b.y));
   final lines = <List<StmtWord>>[];
@@ -271,7 +324,15 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
     return heads;
   }
 
-  final hasHeader = lines.any((l) => headsOf(l).length >= 2);
+  final headerPages = {
+    for (final l in lines)
+      if (headsOf(l).length >= 2) l.first.page,
+  };
+  final hasHeader = headerPages.isNotEmpty;
+  // On a page that prints the header again, what is above it (the bank's name,
+  // «Statement period: 01/11 - 30/11») is not the table.
+  int? page;
+  var headerHere = false;
   final cols = <_Col, double>{};
   // Every line of the table: its date (if any) and its numbers in the money columns.
   final found =
@@ -288,14 +349,20 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
         })
       >[];
   for (final line in lines) {
+    if (line.first.page != page) {
+      page = line.first.page;
+      headerHere = false;
+    }
     final heads = headsOf(line);
     if (heads.length >= 2) {
       cols
         ..clear()
         ..addAll(heads);
+      headerHere = true;
       continue;
     }
     if (hasHeader && cols.isEmpty) continue;
+    if (headerPages.contains(page) && !headerHere) continue;
     DateTime? date;
     StmtWord? dateWord; // where the date is: the table's date column
     for (final w in line) {
