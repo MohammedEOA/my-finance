@@ -12,7 +12,10 @@ import 'more_screen.dart' show appVersion;
 
 /// Checks for a newer version and installs it from inside the app.
 class UpdateScreen extends StatefulWidget {
-  const UpdateScreen({super.key});
+  const UpdateScreen({super.key, this.required = false});
+
+  /// Opened by itself for a newer build: no way back until it is installed.
+  final bool required;
 
   @override
   State<UpdateScreen> createState() => _UpdateScreenState();
@@ -92,9 +95,18 @@ class _UpdateScreenState extends State<UpdateScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    return PopScope(
+      // Offline the download can't happen: don't hold the app.
+      canPop: !widget.required || Updater.available.value == null || !Updater.reached,
+      child: _page(theme),
+    );
+  }
+
+  Widget _page(ThemeData theme) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تحديث التطبيق'),
+        automaticallyImplyLeading: !widget.required || !Updater.reached,
+        title: Text(widget.required ? 'تحديث مطلوب' : 'تحديث التطبيق'),
         actions: [
           IconButton(
             tooltip: 'سجل الإصدارات',
@@ -116,12 +128,21 @@ class _UpdateScreenState extends State<UpdateScreen> {
             if (_checking)
               const Center(child: CircularProgressIndicator())
             else if (u != null) ...[
+              if (widget.required)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'يجب تحديث التطبيق للمتابعة، لتصلك آخر الإصلاحات.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.error),
+                  ),
+                ),
               Text(
                 'نسخة جديدة متاحة: ${u.version.isEmpty ? '' : '${u.version} '}(${u.build})',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
               ),
-              if (u.notes.isNotEmpty) ...[
+              if (u.shownNotes.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(
@@ -131,7 +152,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
                       children: [
                         Text('ما الجديد', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 8),
-                        Text(u.notes),
+                        Text(u.shownNotes),
                       ],
                     ),
                   ),
@@ -153,6 +174,10 @@ class _UpdateScreenState extends State<UpdateScreen> {
               Text('بياناتك تبقى كما هي بعد التحديث.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
             ] else if (_checked) ...[
               const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
+              if (widget.required) ...[
+                const SizedBox(height: 16),
+                FilledButton(onPressed: () => Navigator.pop(context), child: const Text('متابعة')),
+              ],
               const SizedBox(height: 16),
               OutlinedButton(onPressed: _check, child: const Text('تحقق مرة أخرى')),
               TextButton(onPressed: () => showWhatsNew(context), child: const Text('ما الجديد في هذه النسخة')),

@@ -84,17 +84,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     await showWhatsNew(context);
   }
 
-  /// Tells the owner once about each new version (checked every few hours).
-  void _checkUpdate() {
+  /// Each time the app is opened: a newer build has to be installed before
+  /// going on (when it can be downloaded now; offline the app stays usable).
+  static bool _updateShown = false;
+
+  Future<void> _checkUpdate() async {
     final s = context.read<AppState>();
-    Updater.check(
-      s.db,
-      notify: (u) => s.onAlert?.call(
-        'تحديث جديد لتطبيق مالي',
-        'النسخة ${u.version.isEmpty ? u.build : u.version} جاهزة. اضغط للتحديث من داخل التطبيق.',
-        'update',
-      ),
-    );
+    final u = await Updater.check(s.db, force: true);
+    if (u == null || !Updater.reached || _updateShown || !mounted) return;
+    // Only a required build holds the app; others show in «المزيد» as before.
+    if (await Updater.currentBuild() >= u.minBuild || !mounted) return;
+    _updateShown = true;
+    await Navigator.of(context)
+        .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const UpdateScreen(required: true)));
+    _updateShown = false;
   }
 
   void _openTab() {

@@ -12,9 +12,18 @@ class UpdateInfo {
   final String version;
   final String url;
 
-  /// What changed, one line per item (may be empty).
+  /// What changed, one line per item (may be empty), with a last
+  /// «min_build: N» line when build N or later is required.
   final String notes;
   const UpdateInfo(this.build, this.version, this.url, [this.notes = '']);
+
+  static final _min = RegExp(r'\n*min_build: *(\d+)\s*$');
+
+  /// The lowest build still allowed to run (0 = any).
+  int get minBuild => int.tryParse(_min.firstMatch(notes)?.group(1) ?? '') ?? 0;
+
+  /// The notes to show.
+  String get shownNotes => notes.replaceAll(_min, '').trim();
 }
 
 /// Checks the public releases repository for a newer build than this one.
@@ -23,6 +32,9 @@ class Updater {
 
   /// The newer build, once found (null: none or not checked yet).
   static final available = ValueNotifier<UpdateInfo?>(null);
+
+  /// The last check reached the releases (so a newer build can be downloaded now).
+  static bool reached = false;
 
   static Future<int> currentBuild() async {
     try {
@@ -70,6 +82,7 @@ class Updater {
     }
     await db.setMeta('update_checked', now.toIso8601String());
     final u = await latest();
+    reached = u != null;
     if (u == null) {
       // Offline: keep what was found before.
       available.value ??= _stored(await db.getMeta('update_found'), mine);

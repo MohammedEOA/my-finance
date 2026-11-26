@@ -90,12 +90,18 @@ jobs:
       - name: Publish for in-app updates
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, skipping"; exit 0; fi
           ver=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]*).*/\1/')
           # What changed in this version, shown in the app before updating.
           notes=$(jq -r --arg v "$ver" '(.[$v] // []) | map(select(startswith("§") | not)) | map("• " + .) | join("\n")' assets/whats_new.json)
           [ -n "$notes" ] || notes="نسخة $ver من تطبيق مالي"
+          # A required update: the commit says «[إلزامي]». The last required build is
+          # carried to later releases, so whoever skipped it still has to update.
+          min=$(gh release view --repo MohammedEOA/my-finance-releases --json body --jq .body 2>/dev/null | grep -oE 'min_build: *[0-9]+' | grep -oE '[0-9]+' || true)
+          if printf '%s' "$COMMIT_MSG" | grep -q 'إلزامي'; then min=${{ github.run_number }}; fi
+          [ -z "$min" ] || notes="$notes"$'\n\n'"min_build: $min"
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \
               --repo MohammedEOA/my-finance-releases \

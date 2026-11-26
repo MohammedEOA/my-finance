@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_finance/services/updater.dart';
 import 'package:my_finance/ui/update_screen.dart';
 
 void main() {
@@ -21,5 +22,11 @@ void main() {
             if (!l.startsWith('§') && words.hasMatch(l) && !l.contains('مشوار تسوق')) l,
     ];
     expect(open, isEmpty);
+  });
+
+  test('a required build is read from the release notes and kept out of them', () {
+    const u = UpdateInfo(72, '0.9.25', '', '• شيء\n\nmin_build: 72');
+    expect((u.minBuild, u.shownNotes), (72, '• شيء'));
+    expect(const UpdateInfo(73, '', '', '• شيء').minBuild, 0);
   });
 }
