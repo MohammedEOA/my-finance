@@ -12,7 +12,10 @@ import 'more_screen.dart' show appVersion;
 
 /// Checks for a newer version and installs it from inside the app.
 class UpdateScreen extends StatefulWidget {
-  const UpdateScreen({super.key});
+  const UpdateScreen({super.key, this.required = false});
+
+  /// Opened by itself for a newer build: no way back until it is installed.
+  final bool required;
 
   @override
   State<UpdateScreen> createState() => _UpdateScreenState();
@@ -92,9 +95,18 @@ class _UpdateScreenState extends State<UpdateScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    return PopScope(
+      // Offline the download can't happen: don't hold the app.
+      canPop: !widget.required || Updater.available.value == null || !Updater.reached,
+      child: _page(theme),
+    );
+  }
+
+  Widget _page(ThemeData theme) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تحديث التطبيق'),
+        automaticallyImplyLeading: !widget.required || !Updater.reached,
+        title: Text(widget.required ? 'تحديث مطلوب' : 'تحديث التطبيق'),
         actions: [
           IconButton(
             tooltip: 'سجل الإصدارات',
@@ -116,12 +128,21 @@ class _UpdateScreenState extends State<UpdateScreen> {
             if (_checking)
               const Center(child: CircularProgressIndicator())
             else if (u != null) ...[
+              if (widget.required)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'يجب تحديث التطبيق للمتابعة، لتصلك آخر الإصلاحات.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.error),
+                  ),
+                ),
               Text(
                 'نسخة جديدة متاحة: ${u.version.isEmpty ? '' : '${u.version} '}(${u.build})',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
               ),
-              if (u.notes.isNotEmpty) ...[
+              if (u.shownNotes.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(
@@ -131,7 +152,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
                       children: [
                         Text('ما الجديد', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 8),
-                        Text(u.notes),
+                        Text(u.shownNotes),
                       ],
                     ),
                   ),
@@ -153,6 +174,10 @@ class _UpdateScreenState extends State<UpdateScreen> {
               Text('بياناتك تبقى كما هي بعد التحديث.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
             ] else if (_checked) ...[
               const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
+              if (widget.required) ...[
+                const SizedBox(height: 16),
+                FilledButton(onPressed: () => Navigator.pop(context), child: const Text('متابعة')),
+              ],
               const SizedBox(height: 16),
               OutlinedButton(onPressed: _check, child: const Text('تحقق مرة أخرى')),
               TextButton(onPressed: () => showWhatsNew(context), child: const Text('ما الجديد في هذه النسخة')),
@@ -164,18 +189,25 @@ class _UpdateScreenState extends State<UpdateScreen> {
   }
 }
 
+/// Notes starting with «§» are about the freelance work: shown (without the
+/// mark) only to whom sees that section.
+List<String> releaseNotes(List? raw, {required bool freelance}) => [
+  for (final l in raw ?? const [])
+    if (!'$l'.startsWith('§')) '$l' else if (freelance) '$l'.substring(1),
+];
+
 /// What changed in the installed version, from the notes shipped with it.
-Future<List<String>> whatsNew() async {
+Future<List<String>> whatsNew({bool freelance = true}) async {
   try {
     final all = jsonDecode(await rootBundle.loadString('assets/whats_new.json')) as Map<String, dynamic>;
-    return [for (final l in (all[appVersion] as List? ?? const [])) '$l'];
+    return releaseNotes(all[appVersion] as List?, freelance: freelance);
   } catch (_) {
     return const [];
   }
 }
 
 Future<void> showWhatsNew(BuildContext context) async {
-  final lines = await whatsNew();
+  final lines = await whatsNew(freelance: context.read<AppState>().freelanceVisible);
   if (lines.isEmpty || !context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
@@ -231,7 +263,7 @@ int _cmpVersion(String a, String b) {
 }
 
 /// Every version since the first, newest first.
-Future<List<AppRelease>> releaseHistory() async {
+Future<List<AppRelease>> releaseHistory({bool freelance = true}) async {
   try {
     final notes = jsonDecode(await rootBundle.loadString('assets/whats_new.json')) as Map<String, dynamic>;
     final h = jsonDecode(await rootBundle.loadString('assets/history.json')) as Map<String, dynamic>;
@@ -240,9 +272,11 @@ Future<List<AppRelease>> releaseHistory() async {
     final versions = {...notes.keys, ...older.keys, ...dates.keys}.toList()..sort((a, b) => _cmpVersion(b, a));
     return [
       for (final v in versions)
-        AppRelease(v, DateTime.tryParse('${dates[v] ?? ''}'), [
-          for (final l in (notes[v] as List? ?? older[v] as List? ?? const [])) '$l',
-        ]),
+        AppRelease(
+          v,
+          DateTime.tryParse('${dates[v] ?? ''}'),
+          releaseNotes(notes[v] as List? ?? older[v] as List?, freelance: freelance),
+        ),
     ].where((r) => r.items.isNotEmpty).toList();
   } catch (_) {
     return const [];
@@ -258,7 +292,7 @@ class ReleaseHistoryScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('سجل الإصدارات')),
       body: FutureBuilder(
-        future: releaseHistory(),
+        future: releaseHistory(freelance: context.read<AppState>().freelanceVisible),
         builder: (context, snap) {
           final list = snap.data;
           if (list == null) return const Center(child: CircularProgressIndicator());
