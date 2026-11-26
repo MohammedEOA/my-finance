@@ -1897,15 +1897,30 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
-  /// Records a maintenance visit for one or more parts; [cost] becomes one expense.
+  /// Records a maintenance visit for one or more parts as one expense: with
+  /// [costs] each part has its own amount (the expense is their sum), and
+  /// with [setUsual] those amounts become the parts' usual cost.
   Future<void> recordService({
     required List<CarPart> parts,
     required int? km,
     required DateTime date,
     int? cost,
+    Map<String, int>? costs,
+    bool setUsual = false,
     String? accountId,
     String note = '',
   }) async {
+    if (costs != null) {
+      cost = parts.fold<int>(0, (a, p) => a + (costs[p.id] ?? 0));
+      if (setUsual) {
+        for (final p in parts) {
+          final v = costs[p.id];
+          if (v != null && v > 0 && v != p.price) {
+            await _db.saveRow('car_parts', {...p.toMap(), 'price': v, 'pos': p.pos}, currentSpaceId);
+          }
+        }
+      }
+    }
     String? txnId;
     if (cost != null && cost > 0 && accountId != null) {
       txnId = 'car-${newId()}';
@@ -1917,7 +1932,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
           accountId: accountId,
           categoryId: await carCategoryId(),
           date: date,
-          note: 'صيانة: ${parts.map((p) => p.name).join('، ')}',
+          note: costs == null
+              ? 'صيانة: ${parts.map((p) => p.name).join('، ')}'
+              : 'صيانة: ${parts.map((p) => (costs[p.id] ?? 0) > 0 ? '${p.name} ${formatMoney(costs[p.id]!, withCurrency: false)}' : p.name).join('، ')}',
         ),
         currentSpaceId,
       );
@@ -1933,7 +1950,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
           title: p.name,
           km: km,
           date: date,
-          cost: first ? cost : null,
+          cost: costs != null ? costs[p.id] : (first ? cost : null),
           note: note,
           txnId: txnId,
         ).toMap(),
