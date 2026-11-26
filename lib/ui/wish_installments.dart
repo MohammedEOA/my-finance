@@ -11,13 +11,19 @@ import '../util/format.dart';
 Future<void> buyInInstallmentsSheet(BuildContext context, WishItem w) =>
     showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => _InstallmentsSheet(w));
 
-/// The installments of [total] in [count] months with [first] wanted first:
-/// the others equal, the halalas left over go to the first.
-(int first, int each) splitInstallments(int total, int count, {int? first}) {
-  if (count <= 1) return (total, 0);
-  final rest = first == null ? total : (total - first).clamp(0, total);
-  final each = first == null ? total ~/ count : rest ~/ (count - 1);
-  return (total - each * (count - 1), each);
+/// The installments of [total] in [count] months. Worked out: the others
+/// equal, the halalas left over on the first. With [first] written by hand it
+/// stays as written; the others equal and the halalas left over on the last.
+(int first, int each, int lastExtra) splitInstallments(int total, int count, {int? first}) {
+  if (count <= 1) return (total, 0, 0);
+  if (first == null) {
+    final each = total ~/ count;
+    return (total - each * (count - 1), each, 0);
+  }
+  final f = first.clamp(0, total);
+  final rest = total - f;
+  final each = rest ~/ (count - 1);
+  return (f, each, rest - each * (count - 1));
 }
 
 class _InstallmentsSheet extends StatefulWidget {
@@ -35,6 +41,7 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
   final _count = TextEditingController(text: '4');
   final _first = TextEditingController();
   bool _firstByHand = false;
+  DateTime? _firstDue; // null: a month after today
   String? _accountId;
   String? _categoryId;
   String? _error;
@@ -60,17 +67,18 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
   int get _totalV => parseMoney(_total.text) ?? 0;
   int get _countV => int.tryParse(_count.text.trim()) ?? 0;
 
-  (int, int) get _split => splitInstallments(_totalV, _countV, first: _firstByHand ? parseMoney(_first.text) : null);
+  (int, int, int) get _split =>
+      splitInstallments(_totalV, _countV, first: _firstByHand ? parseMoney(_first.text) : null);
 
   /// The first installment written again from the total and the count (unless written by hand).
   void _refill() {
     if (_firstByHand) return;
-    final (f, _) = _split;
+    final (f, _, _) = _split;
     _first.text = f <= 0 ? '' : formatMoney(f, withCurrency: false, mask: false);
   }
 
   Future<void> _save() async {
-    final (first, each) = _split;
+    final (first, each, extra) = _split;
     final String? error = switch (()) {
       _ when _totalV <= 0 => 'اكتب السعر الإجمالي',
       _ when _countV < 2 || _countV > 60 => 'عدد الأقساط من 2 إلى 60',
@@ -87,6 +95,8 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
       first: first,
       each: each,
       count: _countV - 1,
+      lastExtra: extra,
+      firstDue: _firstDue,
       accountId: _accountId!,
       categoryId: _categoryId,
     );
@@ -97,7 +107,7 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final (first, each) = _split;
+    final (first, each, extra) = _split;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final probe = Recurring(
@@ -109,7 +119,16 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
       startDate: today,
       nextDate: today,
     );
-    final next = probe.after(today);
+    final next = _firstDue ?? probe.after(today);
+    final series = Recurring(
+      id: '',
+      kind: TxnKind.expense,
+      amount: 1,
+      accountId: '',
+      frequency: Frequency.monthly,
+      startDate: _firstDue == null ? today : next,
+      nextDate: next,
+    );
     final n = _countV;
     final valid = n >= 2 && n <= 60;
     return Padding(
@@ -163,10 +182,28 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
             ),
             const SizedBox(height: 12),
             if (n > 60) Text('عدد الأقساط من 2 إلى 60', style: TextStyle(color: theme.colorScheme.error)),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_repeat),
+              title: Text('القسط الثاني ${formatShortDate(next)}'),
+              subtitle: Text(
+                _firstDue == null ? 'بعد شهر من اليوم، ثم في نفس اليوم كل شهر. اضغط لتغييره' : 'ثم في نفس اليوم كل شهر',
+              ),
+              onTap: () async {
+                final d = await showDatePicker(
+                  context: context,
+                  initialDate: next,
+                  firstDate: today.add(const Duration(days: 1)),
+                  lastDate: DateTime(today.year + 1, today.month, today.day),
+                );
+                if (d != null) setState(() => _firstDue = d);
+              },
+            ),
             if (valid && each > 0)
               Text(
-                'اليوم ${formatMoney(first)}، ثم ${n - 1} ${n - 1 == 1 ? 'قسط' : 'أقساط'} × ${formatMoney(each)} '
-                'من ${formatShortDate(next)} إلى ${formatShortDate(probe.lastOf(next, n - 1))}',
+                'اليوم ${formatMoney(first)}، ثم ${n - 1} ${n - 1 == 1 ? 'قسط' : 'أقساط'} × ${formatMoney(each)}'
+                '${extra > 0 ? ' (الأخير ${formatMoney(each + extra)})' : ''} '
+                'من ${formatShortDate(next)} إلى ${formatShortDate(series.lastOf(next, n - 1))}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             if (_error != null) Text(_error!, style: TextStyle(color: theme.colorScheme.error)),

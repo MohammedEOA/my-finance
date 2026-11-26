@@ -296,7 +296,7 @@ class _WishFormState extends State<_WishForm> {
                             title: Text('حذف «${w.name}»؟'),
                             content: Text(
                               'اشتريته بالتقسيط: يُحذف معه القسط الأول من العمليات، '
-                              'وفاتورة الأقساط الباقية (${inst.timesLeft ?? 0} × ${formatMoney(inst.amount)}) من المجدولة والميزانية. '
+                              'وفواتير الأقساط الباقية (${s.wishInstallmentsLeft(w).$1} بمجموع ${formatMoney(s.wishInstallmentsLeft(w).$2)}) من المجدولة والميزانية. '
                               'الأقساط التي سجّلت سدادها تبقى في العمليات.',
                             ),
                             actions: [
@@ -378,10 +378,10 @@ class _WishFormState extends State<_WishForm> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.undo),
-                title: Text(s.wishInstallments(widget.w!) != null ? 'إلغاء الشراء بالتقسيط' : 'إلغاء الشراء'),
+                title: const Text('إلغاء تسجيل الشراء'),
                 subtitle: Text(
                   s.wishInstallments(widget.w!) != null
-                      ? 'يعود لم يُشترَ، ويُحذف القسط الأول وفاتورة الأقساط الباقية'
+                      ? 'يعود لم يُشترَ، ويُحذف القسط الأول وفواتير الأقساط الباقية. الأقساط التي سجّلت سدادها تبقى في العمليات'
                       : 'يعود لم يُشترَ، ويُحذف مصروف شرائه إن سُجّل',
                 ),
                 onTap: () async {

@@ -154,6 +154,37 @@ void main() {
     expect(s2.statementOf(s2.accounts.first.id), isEmpty);
   });
 
+  test('installments with the first written by hand: exact, the halalas on the last, the next date chosen', () async {
+    final acc = s.accounts.first.id;
+    await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 100000));
+    final (first, each, extra) = splitInstallments(100000, 4, first: 20000);
+    await s.buyWishInInstallments(
+      s.wishlist.single,
+      first: first,
+      each: each,
+      count: 3,
+      lastExtra: extra,
+      firstDue: DateTime(2026, 12, 1),
+      accountId: acc,
+      date: DateTime(2026, 11, 26),
+    );
+    expect(s.txns.firstWhere((t) => t.id == 'wish-tv').amount, 20000);
+    final bills = s.recurring.where((r) => r.id.startsWith('inst-tv')).toList()..sort((a, b) => a.id.compareTo(b.id));
+    expect(
+      [for (final r in bills) (r.amount, r.nextDate, r.endDate)],
+      [(26666, DateTime(2026, 12, 1), DateTime(2027, 1, 1)), (26668, DateTime(2027, 2, 1), DateTime(2027, 2, 1))],
+    );
+    expect(s.wishInstallmentsLeft(s.wishlist.single).$2 + 20000, 100000, reason: 'to the halala');
+    // Deleting the purchase takes both bills; «تراجع» brings both back.
+    await s.deleteTxn('wish-tv');
+    expect(s.recurring.where((r) => r.id.startsWith('inst-tv')), isEmpty);
+    await s.restoreTxn('wish-tv');
+    expect(s.recurring.where((r) => r.id.startsWith('inst-tv')), hasLength(2));
+    await s.deleteRecurring('inst-tv~last');
+    expect(s.recurring.where((r) => r.id.startsWith('inst-tv')), isEmpty);
+    expect(s.wishlist.single.bought, isFalse);
+  });
+
   test('wishlist: fixed amount a month, priority order, clear all', () async {
     await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
     await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));
@@ -196,8 +227,10 @@ void main() {
     final acc = s.accounts.first.id;
     await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 100000));
     final w = s.wishlist.single;
-    expect(splitInstallments(100000, 4), (25000, 25000));
-    expect(splitInstallments(100001, 3, first: 40000), (40001, 30000));
+    expect(splitInstallments(100000, 4), (25000, 25000, 0));
+    expect(splitInstallments(100001, 4), (25001, 25000, 0), reason: 'worked out: the extra halala on the first');
+    // Written by hand: 200.00 stays 200.00; 266.66, 266.66, 266.68.
+    expect(splitInstallments(100000, 4, first: 20000), (20000, 26666, 2));
     final day = DateTime(2026, 1, 31);
     await s.buyWishInInstallments(w, first: 40000, each: 20000, count: 3, accountId: acc, categoryId: cat, date: day);
     expect(s.wishlist.single.bought, isTrue);
