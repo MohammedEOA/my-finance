@@ -771,7 +771,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> deleteRecurring(String id) async {
-    if (id.startsWith('inst-')) return _dropInstallmentPurchase(id.substring(5));
+    if (installmentWish(id) case final wishId?) return _dropInstallmentPurchase(wishId);
     await _db.deleteRecurring(id);
     await _afterLocalChange();
   }
@@ -1743,7 +1743,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> deleteWish(String id) async {
     await _db.deleteRow('wishlist', id);
     if (txns.any((t) => t.id == 'wish-$id')) await _db.deleteTxn('wish-$id');
-    if (recurring.any((r) => r.id == 'inst-$id')) await _db.deleteRecurring('inst-$id');
+    for (final r in _installmentBills(id)) {
+      await _db.deleteRecurring(r.id);
+    }
     await _afterLocalChange();
   }
 
@@ -1776,6 +1778,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
     required int first,
     required int each,
     required int count,
+    int lastExtra = 0,
+    DateTime? firstDue,
     required String accountId,
     String? categoryId,
     DateTime? date,
@@ -1783,7 +1787,18 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final n = date ?? DateTime.now();
     final day = DateTime(n.year, n.month, n.day);
     if (count > 0 && each > 0) {
-      var r = Recurring(
+      final probe = Recurring(
+        id: '',
+        kind: TxnKind.expense,
+        amount: 1,
+        accountId: '',
+        frequency: Frequency.monthly,
+        startDate: day,
+        nextDate: day,
+      );
+      // The next one a month later on the same day, unless another date was given.
+      final due = firstDue == null ? probe.after(day) : DateTime(firstDue.year, firstDue.month, firstDue.day);
+      final r = Recurring(
         id: 'inst-${w.id}',
         kind: TxnKind.expense,
         amount: each,
@@ -1791,23 +1806,68 @@ class AppState extends ChangeNotifier with FinanceQueries {
         categoryId: categoryId,
         note: 'قسط ${w.name}',
         frequency: Frequency.monthly,
-        startDate: day,
-        nextDate: day,
+        // Its day of the month: the purchase day (31 stays the month's last day), or the one chosen.
+        startDate: firstDue == null ? day : due,
+        nextDate: due,
         confirm: true,
       );
-      r = r.copyWith(nextDate: r.after(day));
-      await _db.saveRecurring(r.copyWith(endDate: r.lastOf(r.nextDate, count)), currentSpaceId);
+      final last = r.lastOf(due, count);
+      if (lastExtra > 0) {
+        // The halalas left over go on the last one: the others stay equal.
+        if (count > 1) await _db.saveRecurring(r.copyWith(endDate: r.lastOf(due, count - 1)), currentSpaceId);
+        final end = Recurring(
+          id: 'inst-${w.id}$_lastInst',
+          kind: TxnKind.expense,
+          amount: each + lastExtra,
+          accountId: accountId,
+          categoryId: categoryId,
+          note: 'قسط ${w.name} (الأخير)',
+          frequency: Frequency.monthly,
+          startDate: last,
+          nextDate: last,
+          confirm: true,
+          endDate: last,
+        );
+        await _db.saveRecurring(end, currentSpaceId);
+      } else {
+        await _db.saveRecurring(r.copyWith(endDate: last), currentSpaceId);
+      }
     }
     await markWishBought(w, amount: first, accountId: accountId, categoryId: categoryId, date: n);
   }
 
+  static const _lastInst = '~last';
+
+  /// The item an installments bill belongs to (null: not one).
+  static String? installmentWish(String recurringId) {
+    if (!recurringId.startsWith('inst-')) return null;
+    final rest = recurringId.substring(5);
+    return rest.endsWith(_lastInst) ? rest.substring(0, rest.length - _lastInst.length) : rest;
+  }
+
+  /// Its installments bills: the equal ones, and the last when it differs.
+  List<Recurring> _installmentBills(String wishId) => recurring.where((r) => installmentWish(r.id) == wishId).toList();
+
   /// Its installments still to come (null: not bought by installments).
-  Recurring? wishInstallments(WishItem w) => recurring.where((r) => r.id == 'inst-${w.id}').firstOrNull;
+  Recurring? wishInstallments(WishItem w) => _installmentBills(w.id).firstOrNull;
+
+  /// How many installments are left and what they come to.
+  (int count, int total) wishInstallmentsLeft(WishItem w) {
+    var n = 0, sum = 0;
+    for (final r in _installmentBills(w.id)) {
+      final k = r.timesLeft ?? 0;
+      n += k;
+      sum += k * r.amount;
+    }
+    return (n, sum);
+  }
 
   Future<void> unmarkWishBought(WishItem w) async {
     await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
     if (txns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
-    if (recurring.any((r) => r.id == 'inst-${w.id}')) await _db.deleteRecurring('inst-${w.id}');
+    for (final r in _installmentBills(w.id)) {
+      await _db.deleteRecurring(r.id);
+    }
     await _afterLocalChange();
   }
 
@@ -2074,7 +2134,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> deleteTxn(String id) async {
-    if (id.startsWith('wish-') && recurring.any((r) => r.id == 'inst-${id.substring(5)}')) {
+    if (id.startsWith('wish-') && _installmentBills(id.substring(5)).isNotEmpty) {
       return _dropInstallmentPurchase(id.substring(5));
     }
     await _db.deleteTxn(id);
@@ -2090,7 +2150,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
       await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
     }
     if (txns.any((t) => t.id == 'wish-$wishId')) await _db.deleteTxn('wish-$wishId');
-    if (recurring.any((r) => r.id == 'inst-$wishId')) await _db.deleteRecurring('inst-$wishId');
+    for (final r in _installmentBills(wishId)) {
+      await _db.deleteRecurring(r.id);
+    }
     await _afterLocalChange();
   }
 
@@ -2098,6 +2160,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> _restoreInstallmentPurchase(String wishId) async {
     await _db.restoreTxn('wish-$wishId');
     await _db.restoreRow('recurring', 'inst-$wishId');
+    await _db.restoreRow('recurring', 'inst-$wishId$_lastInst');
     await _afterLocalChange();
     final w = wishlist.where((x) => x.id == wishId).firstOrNull;
     final t = txns.where((x) => x.id == 'wish-$wishId').firstOrNull;
@@ -2109,14 +2172,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Brings back a deleted row of [table] (the «تراجع» button).
   Future<void> restoreRow(String table, String id) async {
-    if (table == 'recurring' && id.startsWith('inst-')) return _restoreInstallmentPurchase(id.substring(5));
+    if (table == 'recurring' && installmentWish(id) != null) return _restoreInstallmentPurchase(installmentWish(id)!);
     await _db.restoreRow(table, id);
     await _afterLocalChange();
   }
 
   /// Brings back a deleted transaction (and its transfer fee) as it was.
   Future<void> restoreTxn(String id) async {
-    if (id.startsWith('wish-') && await _db.isDeleted('recurring', 'inst-${id.substring(5)}')) {
+    if (id.startsWith('wish-') &&
+        (await _db.isDeleted('recurring', 'inst-${id.substring(5)}') ||
+            await _db.isDeleted('recurring', 'inst-${id.substring(5)}$_lastInst'))) {
       return _restoreInstallmentPurchase(id.substring(5));
     }
     await _db.restoreTxn(id);
