@@ -1023,15 +1023,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> setBillAfterSalary(String id, bool on) => setPref('bill_salary_$id', on ? '1' : null);
 
   /// A salary (any space) counted for the month of the bill's current
-  /// occurrence, or recorded since its previous occurrence.
+  /// occurrence, or recorded in the month before its due day (whatever the
+  /// bill's frequency: a yearly bill waits for its own month's salary).
   bool salaryCameFor(Recurring r) {
     final d = r.nextDate;
     final due = DateTime(d.year, d.month);
-    final prev = switch (r.frequency) {
-      Frequency.weekly => DateTime(d.year, d.month - 1, d.day),
-      Frequency.monthly => DateTime(d.year, d.month - 1, d.day),
-      Frequency.yearly => DateTime(d.year - 1, d.month, d.day),
-    };
+    final prev = DateTime(d.year, d.month - 1, d.day);
     final salaryCats = {
       for (final c in _allCategories)
         if (c.kind == TxnKind.income && c.name.contains('راتب')) c.id,
