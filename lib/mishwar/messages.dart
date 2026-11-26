@@ -49,7 +49,10 @@ String groupMessage(Trip t) {
     l.add('${s.name} ${_n(s.amount)}');
   }
   l.add('مندوب ${_n(t.fees)}');
-  if (t.transferred == 0) l.add('تمام ${_n(t.tamam)}');
+  for (final c in t.charges) {
+    if (c.amount > 0) l.add('${c.name} ${_n(c.amount)}');
+  }
+  if (t.transferred == 0) l.add('تمام ${_n(t.tamam - t.chargesTotal)}');
   return l.join('\n');
 }
 
@@ -57,7 +60,7 @@ String groupMessage(Trip t) {
 /// the total, numbers only (900 / +120 / = 1020); the week's first trip:
 /// «الأسبوع الجديد = 120».
 String weekMessage(Trip t, {required int previous}) {
-  final session = t.remaining;
+  final session = t.remaining - t.chargesTotal;
   if (previous == 0) return 'الأسبوع الجديد = ${_n(session)}';
   return '${_n(previous)}\n${session < 0 ? '-' : '+'}${_n(session.abs())}\n= ${_n(previous + session)}';
 }

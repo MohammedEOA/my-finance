@@ -455,9 +455,13 @@ class _TripScreenState extends State<TripScreen> {
             'مندوب${t.dests.any((d) => d.blocks > 1) ? ' (مع الساعات)' : ''}${t.specs.length > 1 && t.rates.extraSpec > 0 ? ' (مع المختصين)' : ''}',
             '− ${formatMoney(t.fees)}',
           ),
+          for (final f in s.sessionFees.where((f) => f.name.trim().isNotEmpty)) _chargeTile(s, t, f),
           const Divider(height: 1),
-          _row('الجلسة', formatMoney(t.remaining), bold: true, color: gold),
-          _row('الإجمالي هذا الأسبوع', formatMoney(s.weekBefore(t, TripMoney.weekOfMoment) + t.remaining)),
+          _row('الجلسة', formatMoney(t.remaining - t.chargesTotal), bold: true, color: gold),
+          _row(
+            'الإجمالي هذا الأسبوع',
+            formatMoney(s.weekBefore(t, TripMoney.weekOfMoment) + t.remaining - t.chargesTotal),
+          ),
           if (t.rates.bonus > 0)
             Text(
               'ومبلغك الإضافي الثابت (${formatMoney(t.rates.bonus)}) يُخصم مما تدين به للعمل الحر، ولا يُكتب في الرسالة.',
@@ -704,6 +708,53 @@ class _TripScreenState extends State<TripScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title), ?sub]),
         ),
         ...actions,
+      ],
+    );
+  }
+
+  /// A session fee: ticked with its usual amount, open to change, and the account it was paid from.
+  Widget _chargeTile(MishwarStore s, Trip t, SessionFee f) {
+    final c = t.charges.where((c) => c.feeId == f.id).firstOrNull;
+    final accounts = context.read<AppState>().accounts;
+    return Column(
+      children: [
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: c != null,
+          title: Text(f.name),
+          subtitle: c == null ? Text('المعتاد ${formatMoney(f.amount)}') : null,
+          onChanged: (v) => s.toggleCharge(t, f, v == true),
+        ),
+        if (c != null)
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: MoneyField(
+                  key: ValueKey('charge-${t.id}-${f.id}'),
+                  halalas: c.amount,
+                  label: 'المبلغ',
+                  onChanged: (v) {
+                    c.amount = v;
+                    s.save();
+                  },
+                ),
+              ),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: accounts.any((a) => a.id == c.accountId) ? c.accountId : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'صُرفت من حساب'),
+                  items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                  onChanged: (v) {
+                    c.accountId = v ?? '';
+                    s.save(now: true);
+                  },
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -1678,6 +1729,11 @@ class GroupMessageBox extends StatelessWidget {
 Future<bool> arrive(BuildContext context, Trip t) async {
   final app = context.read<AppState>();
   final store = context.read<MishwarStore>();
+  final noAccount = t.charges.where((c) => c.amount > 0 && c.accountId.isEmpty).firstOrNull;
+  if (noAccount != null) {
+    toast(context, 'اختر الحساب الذي صُرفت منه ${noAccount.name}');
+    return false;
+  }
   await app.toPersonalSpace();
   if (!context.mounted) return false;
   final paidNow = [
@@ -1695,6 +1751,8 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   final key = await app.recordTrip(t, accountId, payAccountId: payAccountId);
   // The week's freelance expenses so far come off the week's total in the message.
   final costs = app.freelanceWeekCosts(TripMoney.weekOfMoment(DateTime.now()), before: DateTime.now());
+  // This session's own fees: in its message, recorded after the count above.
+  await app.recordCharges(t);
   await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs);
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
@@ -1770,6 +1828,8 @@ class _ArriveSheetState extends State<_ArriveSheet> {
               line('مندوب (دخل لك)', t.fees),
               if (t.rates.bonus > 0) line('مبلغك الإضافي الثابت (دخل لك)', t.rates.bonus),
               for (final x in widget.paidNow) line('${x.name} (جهة ثانية، تُسدَّد الآن)', x.amount),
+              for (final c in t.charges.where((c) => c.amount > 0))
+                line('${c.name} (رسوم، تُخصم من العمل الحر)', c.amount),
               line(
                 t.owed >= 0 ? 'يُضاف لما تدين به ${forName(widget.weekly)}' : 'لك عند ${widget.weekly}',
                 t.owed.abs(),

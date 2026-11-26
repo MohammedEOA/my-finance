@@ -22,6 +22,7 @@ import 'package:my_finance/mishwar/ui/lists_screen.dart';
 import 'package:my_finance/mishwar/ui/report_screen.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/util/format.dart' show formatMoney;
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/prefs.dart';
@@ -110,6 +111,52 @@ void main() {
   Future<void> shot(WidgetTester tester, String name) async {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
   }
+
+  testWidgets('session fees: set up once, ticked on a trip with its amount and account', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.addSessionFee('رسوم المنصة', 2000);
+    await show(tester, s, m, const TripListsScreen());
+    await tester.scrollUntilVisible(find.text('رسوم جديدة'), 300, scrollable: vscroll);
+    await tester.ensureVisible(find.text('رسوم الجلسات'));
+    await settle(tester);
+    await tester.drag(vscroll, const Offset(0, 300));
+    await settle(tester);
+    await shot(tester, 'fees-settings');
+
+    await show(tester, s, m, const FreelanceScreen());
+    await tester.tap(find.text('إضافة مشوار'));
+    await settle(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رسالة الطلب'),
+      '0551234567\nمساج علاجي\n500 ريال\nسارة ونورة\nالساعة 6 مساء\nحي الملقا',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)'),
+      'https://maps.google.com/?q=24.77,46.60',
+    );
+    await tester.tap(find.text('اقرأ الطلب وابدأ'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('صحيح، ابدأ المشوار'));
+    await settle(tester);
+    await tester.tap(find.text('صحيح، ابدأ المشوار'));
+    await settle(tester);
+    final t = m.active!;
+    final fee = find.text('رسوم المنصة');
+    await tester.scrollUntilVisible(fee, 300, scrollable: vscroll);
+    await settle(tester);
+    await tester.tap(fee);
+    await settle(tester);
+    expect(t.charges.single.amount, 2000);
+    await tester.tap(find.text('صُرفت من حساب'));
+    await settle(tester);
+    await tester.tap(find.text(s.accounts.first.name).last);
+    await settle(tester);
+    expect(t.charges.single.accountId, s.accounts.first.id);
+    await tester.drag(vscroll, const Offset(0, -200));
+    await settle(tester);
+    expect(find.text(formatMoney(t.remaining - 2000)), findsWidgets);
+    await shot(tester, 'fees-trip');
+  });
 
   testWidgets('a whole trip: paste, read, pay on account, arrive, reopen', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;

@@ -55,6 +55,7 @@ class TripListsScreen extends StatelessWidget {
           ),
           const _PlacesCard(),
           _RatesCard(rates: s.rates),
+          const _FeesCard(),
           const MapsKeyCard(),
           const SmartCard(),
           Section(
@@ -1431,6 +1432,59 @@ class _RatesCard extends StatelessWidget {
         Text(
           'المبلغ الإضافي الثابت لا يُكتب في رسالة المجموعة، ويُخصم مما تدين به للعمل الحر.',
           style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+/// «رسوم الجلسات»: fees some sessions carry, paid to someone else from the
+/// session's money; each with its usual amount, ticked on the trip.
+class _FeesCard extends StatelessWidget {
+  const _FeesCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    return Section(
+      title: 'رسوم الجلسات',
+      children: [
+        Text(
+          'رسوم تُخصم من قيمة بعض الجلسات لطرف آخر. اكتب اسمها ومبلغها المعتاد، ثم علّمها في المشوار الذي فيه رسوم.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        for (final f in s.sessionFees)
+          Row(
+            key: ValueKey('fee-${f.id}'),
+            spacing: 8,
+            children: [
+              Expanded(
+                flex: 3,
+                child: FieldText(
+                  value: f.name,
+                  label: 'اسم الرسوم',
+                  onChanged: (v) => s.editSessionFee(f, name: v),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: MoneyField(
+                  halalas: f.amount,
+                  label: 'المبلغ المعتاد',
+                  onChanged: (v) => s.editSessionFee(f, amount: v),
+                ),
+              ),
+              IconButton(
+                tooltip: 'حذف',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => s.deleteSessionFee(f),
+              ),
+            ],
+          ),
+        OutlinedButton.icon(
+          onPressed: () => s.addSessionFee('', 0),
+          icon: const Icon(Icons.add),
+          label: const Text('رسوم جديدة'),
         ),
       ],
     );
