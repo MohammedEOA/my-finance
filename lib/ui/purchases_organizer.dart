@@ -279,7 +279,8 @@ class WishOrganizerBody extends StatelessWidget {
               if (await _confirm(
                 context,
                 'حذف تصنيف «${c.isEmpty ? 'أخرى' : c}»؟',
-                'تُحذف معه كل أغراضه (${s.wishlist.where((w) => w.category == c).length}).',
+                'تُحذف معه كل أغراضه (${s.wishlist.where((w) => w.category == c).length}) من القائمة. '
+                    'ما اشتريته منها يبقى مسجلاً: مصروفاته وأقساطه الباقية لا تتغير.',
               )) {
                 await s.deleteWishCategory(c);
               }

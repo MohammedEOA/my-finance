@@ -221,6 +221,26 @@ void main() {
     expect(s.txns.any((t) => t.id == 'wish-tv'), isTrue);
   });
 
+  test('deleting a wishlist category leaves what was bought recorded (cash and installments)', () async {
+    final acc = s.accounts.first.id;
+    await s.saveWish(const WishItem(id: 'wm', category: 'البيت', name: 'غسالة', price: 200000));
+    await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 100000));
+    await s.markWishBought(s.wishlist.firstWhere((w) => w.id == 'wm'), amount: 200000, accountId: acc);
+    await s.buyWishInInstallments(
+      s.wishlist.firstWhere((w) => w.id == 'tv'),
+      first: 25000,
+      each: 25000,
+      count: 3,
+      accountId: acc,
+    );
+    final balance = s.balanceOf(acc);
+    final bills = [for (final r in s.recurring) (r.id, r.nextDate, r.endDate)];
+    await s.deleteWishCategory('البيت');
+    expect(s.wishlist, isEmpty);
+    expect(s.balanceOf(acc), balance);
+    expect([for (final r in s.recurring) (r.id, r.nextDate, r.endDate)], bills);
+  });
+
   test('wishlist: fixed amount a month, priority order, clear all', () async {
     await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
     await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));

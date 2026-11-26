@@ -1443,11 +1443,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
-  /// Deletes a category's items, each with its purchase (expense and installments).
+  /// Deletes a category's items from the list only: what was bought stays
+  /// recorded (its expense, and its installments still to pay).
   Future<void> deleteWishCategory(String name) async {
-    for (final w in wishlist.where((x) => x.category == name).toList()) {
-      await deleteWish(w.id);
+    for (final w in wishlist.where((x) => x.category == name)) {
+      await _db.deleteRow('wishlist', w.id);
     }
+    await _afterLocalChange();
   }
 
   /// Renames a wishlist category.
