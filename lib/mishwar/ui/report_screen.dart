@@ -392,18 +392,72 @@ class _TripReportScreenState extends State<TripReportScreen> {
   }
 }
 
+/// The reason [t] was late (my arrival when [arrive], else the session's
+/// length): one of the accepted reasons from the settings, «ليس بسببه» with
+/// none, or no reason (counted).
+Future<void> chooseExcuse(BuildContext context, Trip t, {required bool arrive}) async {
+  final s = context.read<MishwarStore>();
+  final list = s.excusesFor(arrive: arrive);
+  const counted = '\u0000';
+  final now = arrive ? (t.excuseArrive ? t.excuseArriveText : null) : (t.excuseSession ? t.excuseSessionText : null);
+  final picked = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              arrive ? 'عذر تأخرك في الوصول · مشوار ${t.no}' : 'عذر زيادة مدة الجلسة · مشوار ${t.no}',
+              style: Theme.of(c).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            Text('العذر المقبول لا يُحسب تأخيراً.', style: Theme.of(c).textTheme.bodySmall),
+            if (list.isEmpty)
+              Text(
+                'لا أعذار مكتوبة بعد: أضفها من «إعدادات العمل الحر» ← «أعذار التأخير».',
+                style: Theme.of(c).textTheme.bodySmall,
+              ),
+            for (final e in list)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(now == e.text ? Icons.radio_button_checked : Icons.radio_button_off),
+                title: Text(e.text),
+                onTap: () => Navigator.pop(c, e.text),
+              ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(now == '' ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: const Text('ليس بسببه (بلا ذكر عذر)'),
+              onTap: () => Navigator.pop(c, ''),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(now == null ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: const Text('لا يوجد عذر (يُحسب تأخيراً)'),
+              onTap: () => Navigator.pop(c, counted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (picked == null) return;
+  s.setExcuse(t, arrive: arrive, reason: picked == counted ? null : picked);
+}
+
+/// The reason shown for an excused delay.
+String excuseLabel(Trip t, {required bool arrive}) {
+  final x = arrive ? t.excuseArriveText : t.excuseSessionText;
+  return x.isEmpty ? 'ليس بسببه' : x;
+}
+
 /// Keeping to time: the share on time, how often late, by how much, and when.
 class TimingView extends StatelessWidget {
   final Timing timing;
-
-  void _excuse(BuildContext context, Trip trip, bool on) {
-    if (arrivals) {
-      trip.excuseArrive = on;
-    } else {
-      trip.excuseSession = on;
-    }
-    context.read<MishwarStore>().save(now: true);
-  }
 
   /// What is measured, for the words: true = my arrivals, false = sessions.
   final bool arrivals;
@@ -471,27 +525,33 @@ class TimingView extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'ليس بسببه: لا يُحسب',
+                  tooltip: 'عذر مقبول: لا يُحسب',
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
-                  onPressed: () => _excuse(context, trip, true),
+                  onPressed: () => chooseExcuse(context, trip, arrive: arrivals),
                 ),
               ],
             ),
         ],
         if (t.excused.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text('مستثناة (ليست بسببه)', style: theme.textTheme.titleSmall),
+          Text('مستثناة بعذر', style: theme.textTheme.titleSmall),
           for (final trip in t.excused.take(12))
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'مشوار ${trip.no} · ${formatShortDate(trip.doneAt ?? trip.createdAt)}',
-                    style: theme.textTheme.bodySmall,
+                  child: InkWell(
+                    onTap: () => chooseExcuse(context, trip, arrive: arrivals),
+                    child: Text(
+                      'مشوار ${trip.no} · ${formatShortDate(trip.doneAt ?? trip.createdAt)} · ${excuseLabel(trip, arrive: arrivals)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
                   ),
                 ),
-                TextButton(onPressed: () => _excuse(context, trip, false), child: const Text('احسبه')),
+                TextButton(
+                  onPressed: () => context.read<MishwarStore>().setExcuse(trip, arrive: arrivals),
+                  child: const Text('احسبه'),
+                ),
               ],
             ),
         ],
