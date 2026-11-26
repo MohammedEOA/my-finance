@@ -428,11 +428,18 @@ extension Forecast on AppState {
     // Recurring: each time it falls in the month (this month: what is not paid yet, arrears too).
     final recIn = <PlanLine>[], recOut = <PlanLine>[];
     final billCategories = <String, int>{};
-    for (final r in recurring.where((r) => r.active && r.kind != TxnKind.transfer)) {
-      var amount = current ? r.arrears : 0;
+    final monthTxns = current ? txnsInMonth(m) : const <Txn>[];
+    for (final r in recurring.where((r) => r.kind != TxnKind.transfer)) {
+      // This month: what was paid for it already stays on its line (done), so a
+      // bill paid stays in the budget instead of leaving it.
+      final paid = r.fromCategory
+          ? 0
+          : monthTxns.where((t) => t.id.startsWith('r-${r.id}-')).fold(0, (a, t) => a + t.amount);
+      if (!r.active && paid == 0) continue;
+      var amount = current && r.active ? r.arrears : 0;
       var d = r.nextDate;
       var first = true;
-      for (var guard = 0; !d.isAfter(monthEnd) && guard < 400; guard++) {
+      for (var guard = 0; r.active && !d.isAfter(monthEnd) && guard < 400; guard++) {
         if (r.endDate != null && d.isAfter(r.endDate!)) break;
         if (!d.isBefore(DateTime(m.year, m.month)) || current) amount += first && current ? billLeft(r) : r.amount;
         first = false;
@@ -444,10 +451,10 @@ extension Forecast on AppState {
         billCategories[r.categoryId!] = (billCategories[r.categoryId!] ?? 0) + amount;
         continue;
       }
-      if (amount <= 0) continue;
+      if (amount + paid <= 0) continue;
       final name = r.note.isNotEmpty ? r.note : (category(r.categoryId)?.name ?? 'عملية متكررة');
       (r.kind == TxnKind.income ? recIn : recOut).add(
-        PlanLine(name, amount, basis: 'متكرر', categoryId: r.categoryId, key: 'r:${r.id}'),
+        PlanLine(name, amount + paid, done: paid, basis: 'متكرر', categoryId: r.categoryId, key: 'r:${r.id}'),
       );
     }
 

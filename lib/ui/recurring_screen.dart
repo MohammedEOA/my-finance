@@ -192,6 +192,7 @@ class _RecurringFormState extends State<RecurringForm> {
   late bool _active;
   late bool _confirm;
   late bool _fromCategory;
+  late bool _afterSalary;
   String? _error;
 
   @override
@@ -205,6 +206,7 @@ class _RecurringFormState extends State<RecurringForm> {
     _active = e?.active ?? true;
     _confirm = e?.confirm ?? true;
     _fromCategory = e?.fromCategory ?? false;
+    _afterSalary = e != null && context.read<AppState>().billAfterSalary(e);
     _categoryId = e?.categoryId;
     _accountId = e?.accountId;
     _toAccountId = e?.toAccountId;
@@ -218,7 +220,7 @@ class _RecurringFormState extends State<RecurringForm> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|$_once|${dayString(_start)}|$_active|$_confirm|$_fromCategory|${_times.text}';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|$_once|${dayString(_start)}|$_active|$_confirm|$_fromCategory|$_afterSalary|${_times.text}';
   bool get _dirty => widget.existing == null
       ? _amount.text.trim().isNotEmpty || _note.text.trim().isNotEmpty || _times.text.trim().isNotEmpty
       : _snapshot != _initial;
@@ -261,6 +263,8 @@ class _RecurringFormState extends State<RecurringForm> {
     if (_once) {
       r = r.copyWith(endDate: _start);
       await context.read<AppState>().saveRecurring(r);
+      if (!mounted) return;
+      await _saveAfterSalary(r);
       if (mounted) Navigator.pop(context);
       return;
     }
@@ -276,7 +280,15 @@ class _RecurringFormState extends State<RecurringForm> {
     final times = int.tryParse(_times.text.trim());
     r = times != null && times > 0 ? r.copyWith(endDate: r.lastOf(r.nextDate, times)) : r.copyWith(clearEnd: true);
     await context.read<AppState>().saveRecurring(r);
+    if (!mounted) return;
+    await _saveAfterSalary(r);
     if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _saveAfterSalary(Recurring r) {
+    final s = context.read<AppState>();
+    final on = r.confirm && r.kind != TxnKind.income && _afterSalary;
+    return on == s.billAfterSalary(r) ? Future.value() : s.setBillAfterSalary(r.id, on);
   }
 
   String _timesHint() {
@@ -468,6 +480,14 @@ class _RecurringFormState extends State<RecurringForm> {
                 subtitle: const Text('كل مصروف تسجّله في نفس التصنيف من موعدها حتى الموعد التالي يُخصم منها تلقائياً'),
                 value: _fromCategory,
                 onChanged: (v) => setState(() => _fromCategory = v),
+              ),
+            if (_confirm && _kind != TxnKind.income)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('أسددها من الراتب'),
+                subtitle: const Text('لا يصلك تذكير بها حتى تسجّل راتب شهرها'),
+                value: _afterSalary,
+                onChanged: (v) => setState(() => _afterSalary = v),
               ),
             if (!_once && startsPast && _confirm)
               Text(

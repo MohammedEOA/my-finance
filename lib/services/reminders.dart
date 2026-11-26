@@ -117,7 +117,9 @@ class Reminders {
 
     final today = DateTime(now.year, now.month, now.day);
     // A bill already covered by its category's expenses needs no reminder.
-    for (final r in s.allRecurring.where((r) => r.active && r.confirm && !(r.fromCategory && s.billLeft(r) == 0))) {
+    for (final r in s.allRecurring.where(
+      (r) => r.active && r.confirm && !(r.fromCategory && s.billLeft(r) == 0) && !s.billWaitsSalary(r),
+    )) {
       final name = r.note.isNotEmpty ? r.note : (s.category(r.categoryId)?.name ?? 'فاتورة');
       final body =
           '${formatMoney(r.fromCategory ? s.billLeft(r) : r.amount, mask: false)} · افتح التطبيق واضغط «تم» بعد السداد';
