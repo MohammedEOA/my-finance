@@ -116,6 +116,25 @@ void main() {
     expect(s.txns.where((t) => t.id.startsWith('car-')), isEmpty);
   });
 
+  test('one service for several parts: an amount each, one expense, usual cost updated', () async {
+    await s.saveCarPart(const CarPart(id: 'oil', name: 'زيت مكينة', intervalKm: 10000, price: 20000));
+    await s.saveCarPart(const CarPart(id: 'air', name: 'فلتر هواء', intervalKm: 20000, price: 5000));
+    await s.recordService(
+      parts: [s.carPart('oil')!, s.carPart('air')!],
+      km: 50000,
+      date: DateTime.now(),
+      costs: {'oil': 22000, 'air': 5000},
+      setUsual: true,
+      accountId: s.accounts.first.id,
+    );
+    final t = s.txns.singleWhere((t) => t.id.startsWith('car-'));
+    expect(t.amount, 27000);
+    expect(t.note, contains('زيت مكينة 220'));
+    final logs = s.carLogs.where((l) => l.kind == CarLogKind.service).toList();
+    expect({for (final l in logs) l.partId: l.cost}, {'oil': 22000, 'air': 5000});
+    expect((s.carPart('oil')!.price, s.carPart('air')!.price), (22000, 5000));
+  });
+
   test('purchases rows survive a backup round trip', () async {
     await s.importPurchases(seed());
     final dump = jsonDecode(jsonEncode(await db.dumpAll())) as Map<String, dynamic>;

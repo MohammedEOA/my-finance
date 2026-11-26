@@ -419,6 +419,9 @@ class _ServiceFormState extends State<_ServiceForm> {
   late final _km = TextEditingController(text: context.read<AppState>().currentKm?.toString() ?? '');
   late final _cost = TextEditingController();
   late final _note = TextEditingController();
+  // A periodic service: an amount for each part (its usual cost at first).
+  final _partCost = <String, TextEditingController>{};
+  bool _setUsual = true;
   String? _accountId;
   DateTime _date = DateTime.now();
   String? _error;
@@ -430,16 +433,36 @@ class _ServiceFormState extends State<_ServiceForm> {
     if (!_repair && _parts.isEmpty) {
       _parts.addAll(s.carAlerts.where((a) => a.state == PartState.due).map((a) => a.part.id));
     }
-    final usual = s.carParts.where((p) => _parts.contains(p.id)).fold(0, (sum, p) => sum + (p.price ?? 0));
-    if (usual > 0) _cost.text = formatMoney(usual, withCurrency: false);
+    if (_repair) return;
+    for (final p in s.carParts) {
+      _partCost[p.id] = TextEditingController(
+        text: (p.price ?? 0) > 0 ? formatMoney(p.price!, withCurrency: false, mask: false) : '',
+      );
+    }
   }
+
+  @override
+  void dispose() {
+    for (final c in _partCost.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// The amount written for a part (null: not a number).
+  int? _costOf(String id) {
+    final t = _partCost[id]?.text.trim() ?? '';
+    return t.isEmpty ? 0 : parseMoney(t);
+  }
+
+  int get _partsTotal => _parts.fold(0, (a, id) => a + (_costOf(id) ?? 0));
 
   Future<void> _save() async {
     final s = context.read<AppState>();
     final km = int.tryParse(_km.text.replaceAll(',', '').trim());
     final ct = _cost.text.trim();
-    final cost = ct.isEmpty ? null : parseMoney(ct);
-    if (ct.isNotEmpty && cost == null) {
+    final cost = !_repair ? _partsTotal : (ct.isEmpty ? null : parseMoney(ct));
+    if ((_repair && ct.isNotEmpty && cost == null) || (!_repair && _parts.any((id) => _costOf(id) == null))) {
       setState(() => _error = 'المبلغ غير صحيح');
       return;
     }
@@ -473,7 +496,8 @@ class _ServiceFormState extends State<_ServiceForm> {
         parts: s.carParts.where((p) => _parts.contains(p.id)).toList(),
         km: km,
         date: _date,
-        cost: cost,
+        costs: {for (final id in _parts) id: _costOf(id) ?? 0},
+        setUsual: _setUsual,
         accountId: _accountId,
         note: _note.text.trim(),
       );
@@ -534,15 +558,54 @@ class _ServiceFormState extends State<_ServiceForm> {
                 if (d != null) setState(() => _date = d);
               },
             ),
-            TextField(
-              controller: _cost,
-              onTap: () => cursorToEnd(_cost),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'التكلفة (اتركها فارغة إن لم تُرد تسجيلها مصروفاً)',
-                suffixText: 'ر.س',
+            if (_repair)
+              TextField(
+                controller: _cost,
+                onTap: () => cursorToEnd(_cost),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'التكلفة (اتركها فارغة إن لم تُرد تسجيلها مصروفاً)',
+                  suffixText: 'ر.س',
+                ),
+              )
+            else if (_parts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text('مبلغ كل قطعة (عدّله ليوافق ما دفعت)'),
+              for (final p in s.carParts.where((p) => _parts.contains(p.id)))
+                Row(
+                  children: [
+                    Expanded(child: Text(p.name)),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: _partCost[p.id],
+                        onTap: () => cursorToEnd(_partCost[p.id]!),
+                        onChanged: (_) => setState(() {}),
+                        textAlign: TextAlign.center,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(isDense: true, hintText: '0', suffixText: 'ر.س'),
+                      ),
+                    ),
+                  ],
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  _partsTotal > 0
+                      ? 'المجموع ${formatMoney(_partsTotal)}: عملية مصروف واحدة'
+                      : 'بلا مبالغ: تُسجَّل الصيانة دون مصروف',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('اجعل هذه المبالغ التكلفة المعتادة'),
+                subtitle: const Text('تُكتب تلقائياً في الصيانة القادمة'),
+                value: _setUsual,
+                onChanged: (v) => setState(() => _setUsual = v),
+              ),
+            ],
             DropdownButtonFormField<String>(
               initialValue: _accountId,
               decoration: const InputDecoration(labelText: 'من حساب'),
