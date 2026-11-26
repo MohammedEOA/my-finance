@@ -462,7 +462,10 @@ class TimingView extends StatelessWidget {
   /// What is measured, for the words: true = my arrivals, false = sessions.
   final bool arrivals;
   final String empty;
-  const TimingView(this.timing, {super.key, this.arrivals = false, required this.empty});
+
+  /// With the excuse buttons (not on a specialist's page).
+  final bool excusable;
+  const TimingView(this.timing, {super.key, this.arrivals = false, required this.empty, this.excusable = true});
 
   @override
   Widget build(BuildContext context) {
@@ -524,12 +527,13 @@ class TimingView extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'عذر مقبول: لا يُحسب',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
-                  onPressed: () => chooseExcuse(context, trip, arrive: arrivals),
-                ),
+                if (excusable)
+                  IconButton(
+                    tooltip: 'عذر مقبول: لا يُحسب',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
+                    onPressed: () => chooseExcuse(context, trip, arrive: arrivals),
+                  ),
               ],
             ),
         ],
@@ -541,17 +545,18 @@ class TimingView extends StatelessWidget {
               children: [
                 Expanded(
                   child: InkWell(
-                    onTap: () => chooseExcuse(context, trip, arrive: arrivals),
+                    onTap: excusable ? () => chooseExcuse(context, trip, arrive: arrivals) : null,
                     child: Text(
                       'مشوار ${trip.no} · ${formatShortDate(trip.doneAt ?? trip.createdAt)} · ${excuseLabel(trip, arrive: arrivals)}',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => context.read<MishwarStore>().setExcuse(trip, arrive: arrivals),
-                  child: const Text('احسبه'),
-                ),
+                if (excusable)
+                  TextButton(
+                    onPressed: () => context.read<MishwarStore>().setExcuse(trip, arrive: arrivals),
+                    child: const Text('احسبه'),
+                  ),
               ],
             ),
         ],
