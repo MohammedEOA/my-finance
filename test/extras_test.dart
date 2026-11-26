@@ -251,6 +251,14 @@ void main() {
     await s.saveCarPart(const CarPart(id: 'air', name: 'فلتر هواء', intervalKm: 20000));
     await s.switchSpace(home);
     expect(s.carParts.map((p) => p.id).toSet(), {'oil', 'air'});
+    // Saved in the family space by an older version: still there when it is open, once.
+    await s.db.saveRow('car_parts', const CarPart(id: 'old', name: 'بطارية').toMap(), 'f-1');
+    await s.load();
+    expect(s.carParts.any((p) => p.id == 'old'), isFalse);
+    await s.switchSpace('f-1');
+    expect(s.carParts.map((p) => p.id).where((id) => id == 'old'), hasLength(1));
+    await s.switchSpace('f-1');
+    expect(s.carParts.where((p) => p.id == 'old'), hasLength(1));
   });
 
   test('wishlist: fixed amount a month, priority order, clear all', () async {
