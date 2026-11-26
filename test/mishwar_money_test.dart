@@ -409,6 +409,13 @@ void main() {
     t.specs.first.nearSent = true;
     expect(m.approachDue.single.$2.sid, 'b');
     expect(m.approachMsg(t.specs[1]), "I'm 2 minutes away, please be ready 🚗", reason: 'no name needed');
+    // Not before the set time to leave: following waits for it.
+    t.leaveAt = DateTime.now().add(const Duration(minutes: 20));
+    expect(m.approachDue, isEmpty);
+    expect(m.approachNextStart, t.leaveAt);
+    t.leaveAt = DateTime.now().subtract(const Duration(minutes: 1));
+    expect(m.approachDue.single.$2.sid, 'b');
+    expect(m.approachNextStart, isNull);
     m.setApproach(on: false);
     expect(m.approachDue, isEmpty);
   });

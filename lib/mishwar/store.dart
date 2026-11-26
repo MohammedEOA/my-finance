@@ -289,8 +289,9 @@ class MishwarStore extends ChangeNotifier {
       approachTemplate.replaceAll('{الاسم}', sp.name).replaceAll('{الدقائق}', '$approachMinutes');
 
   /// Specialists still to be told I'm close: on an open trip, picked up on
-  /// the way, with a place and a phone. Only the next one of each trip.
-  List<(Trip, TripSpec)> get approachDue {
+  /// the way, with a place and a phone. Only the next one of each trip, and
+  /// only once its time to set off has come ([approachFrom]).
+  List<(Trip, TripSpec)> approachWaiting() {
     if (!approachOn) return const [];
     final out = <(Trip, TripSpec)>[];
     for (final t in openTrips) {
@@ -299,6 +300,29 @@ class MishwarStore extends ChangeNotifier {
       if (next != null && (specialist(next.sid)?.phone ?? '').trim().isNotEmpty) out.add((t, next));
     }
     return out;
+  }
+
+  /// When following for [x] of [t] may start: the trip's set time to leave
+  /// (its first pickup), else half an hour before [x]'s pickup; null = now.
+  DateTime? approachFrom(Trip t, TripSpec x) => t.leaveAt ?? x.pickup?.subtract(const Duration(minutes: 30));
+
+  List<(Trip, TripSpec)> get approachDue {
+    final now = DateTime.now();
+    return [
+      for (final (t, x) in approachWaiting())
+        if (!(approachFrom(t, x)?.isAfter(now) ?? false)) (t, x),
+    ];
+  }
+
+  /// The next time following has to start (null: none waiting).
+  DateTime? get approachNextStart {
+    final now = DateTime.now();
+    DateTime? best;
+    for (final (t, x) in approachWaiting()) {
+      final at = approachFrom(t, x);
+      if (at != null && at.isAfter(now) && (best == null || at.isBefore(best))) best = at;
+    }
+    return best;
   }
 
   /// The specialist I'm within [approachMinutes] of at [here], moving at

@@ -18,6 +18,9 @@ import 'store.dart';
 class ApproachWatch {
   static StreamSubscription<Position>? _sub;
 
+  /// Wakes [sync] when the next trip's time to set off comes.
+  static Timer? _wake;
+
   /// Shows a notification (title, body, payload «wa:<link>»).
   static void Function(String title, String body, String payload)? notify;
 
@@ -25,6 +28,10 @@ class ApproachWatch {
   static void sync(MishwarStore s) {
     if (!Platform.isAndroid) return;
     final need = s.approachDue.isNotEmpty;
+    _wake?.cancel();
+    _wake = null;
+    final next = s.approachNextStart;
+    if (next != null) _wake = Timer(next.difference(DateTime.now()) + const Duration(seconds: 1), () => sync(s));
     if (need && _sub == null) {
       unawaited(_start(s));
     } else if (!need && _sub != null) {
