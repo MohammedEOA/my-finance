@@ -566,8 +566,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     shopBrands = _allBrands.where((x) => x.spaceId == listSpaceId).toList();
     wishlist = _allWish.where((x) => x.spaceId == wishSpaceId).toList();
     shopHistory = _allHistory.where((x) => x.spaceId == listSpaceId).toList();
-    carParts = _allParts.where((x) => x.spaceId == wishSpaceId).toList(); // personal, like the wishlist
-    carLogs = _allCarLogs.where((x) => x.spaceId == wishSpaceId).toList();
+    // Personal, like the wishlist; rows saved with another space open (before
+    // 0.9.23) still show there, where they were.
+    bool mine(String sp) => sp == wishSpaceId || sp == currentSpaceId;
+    carParts = _allParts.where((x) => mine(x.spaceId)).toList();
+    carLogs = _allCarLogs.where((x) => mine(x.spaceId)).toList();
   }
 
   /// Where the shopping list and wishlist are kept: the family space picked
