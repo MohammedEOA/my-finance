@@ -274,7 +274,19 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
   final hasHeader = lines.any((l) => headsOf(l).length >= 2);
   final cols = <_Col, double>{};
   // Every line of the table: its date (if any) and its numbers in the money columns.
-  final found = <({int page, double y, double h, DateTime? date, List<(double, int)> nums, Map<_Col, double> cols})>[];
+  final found =
+      <
+        ({
+          int page,
+          double y,
+          double h,
+          DateTime? date,
+          double? dx,
+          double dw,
+          List<(double, int)> nums,
+          Map<_Col, double> cols,
+        })
+      >[];
   for (final line in lines) {
     final heads = headsOf(line);
     if (heads.length >= 2) {
@@ -285,8 +297,11 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
     }
     if (hasHeader && cols.isEmpty) continue;
     DateTime? date;
+    StmtWord? dateWord; // where the date is: the table's date column
     for (final w in line) {
-      date ??= parseStmtDate(w.text);
+      if (date != null) break;
+      date = parseStmtDate(w.text);
+      if (date != null) dateWord = w;
     }
     // A date split into words ("2026 / 10 / 05")?
     date ??= parseStmtDate((line.toList()..sort((a, b) => a.left.compareTo(b.left))).map((w) => w.text).join());
@@ -318,7 +333,16 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
     }
     if (date == null && (nums.isEmpty || cols.length < 2)) continue; // a description going on, a footer
     final h = line.map((w) => w.h).reduce((a, b) => a > b ? a : b);
-    found.add((page: line.first.page, y: line.first.y, h: h, date: date, nums: nums, cols: Map.of(cols)));
+    found.add((
+      page: line.first.page,
+      y: line.first.y,
+      h: h,
+      date: date,
+      dx: dateWord?.x,
+      dw: dateWord == null ? 0 : dateWord.right - dateWord.left,
+      nums: nums,
+      cols: Map.of(cols),
+    ));
   }
   // A row taller than one line: its amounts may sit a line or two away from
   // its date (centred in the row). They go with the nearest date.
@@ -339,25 +363,24 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
     }
     if (best != null && dist < f.h * 4) extra.putIfAbsent(best, () => []).addAll(f.nums);
   }
-  final rows = <({DateTime date, List<(double, int)> nums, Map<_Col, double> cols})>[];
-  var unread = 0, pendingUnread = 0;
+  final rows = <({int seq, DateTime date, List<(double, int)> nums, Map<_Col, double> cols})>[];
+  // Dated lines of the table whose amount could not be read: an empty one (no
+  // number) or one with only its balance.
+  final missed = <({int seq, bool empty})>[];
   for (var i = 0; i < found.length; i++) {
     final f = found[i];
     if (f.date == null) continue;
     final nums = [...f.nums, ...?extra[i]];
     if (nums.isEmpty) {
-      // Counted only once an operation follows (not the footer's «printed on» day).
-      if (rows.isNotEmpty) pendingUnread++;
+      missed.add((seq: i, empty: true));
       continue;
     }
-    unread += pendingUnread;
-    pendingUnread = 0;
-    rows.add((date: f.date!, nums: nums, cols: f.cols));
+    rows.add((seq: i, date: f.date!, nums: nums, cols: f.cols));
   }
 
   // Each number to its column (the nearest header), else guessed below.
   final out = <({DateTime date, int? amount, int? balance, List<int> raw})>[];
-  pendingUnread = 0; // dated lines after the last operation (a footer) are not counted
+  final readSeq = <int>[];
   for (final r in rows) {
     int? amount, balance;
     if (r.cols.length >= 2) {
@@ -387,15 +410,32 @@ List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? 
     // Under known columns, a row with only its balance read has no amount to
     // guess: the balance is never taken for the operation.
     if (r.cols.length >= 2 && amount == null) {
-      // Counted only between operations (not an opening or closing balance line).
-      if (balance != null && out.isNotEmpty) pendingUnread++;
+      if (balance != null) missed.add((seq: r.seq, empty: false));
       continue;
     }
-    unread += pendingUnread;
-    pendingUnread = 0;
+    readSeq.add(r.seq);
     out.add((date: r.date, amount: amount, balance: balance, raw: [for (final n in r.nums) n.$2]));
   }
-  skipped?.call(unread);
+  if (skipped != null) {
+    // A missed line counts between two operations; at either end of the table
+    // only an empty one with its date in the date column (not the opening or
+    // closing balance line, nor the printed-on day of the footer).
+    // The date column: where the read operations have their dates.
+    final xs = [
+      for (final k in readSeq)
+        if (found[k].dx != null) found[k].dx!,
+    ]..sort();
+    final dateX = xs.isEmpty ? null : xs[xs.length ~/ 2];
+    var n = 0;
+    for (final m in missed) {
+      final between = readSeq.isNotEmpty && readSeq.first < m.seq && readSeq.last > m.seq;
+      final f = found[m.seq];
+      // At an end: an empty line whose date is in the table's date column.
+      final inColumn = m.empty && dateX != null && f.dx != null && (f.dx! - dateX).abs() < f.dw / 2;
+      if (between || inColumn) n++;
+    }
+    skipped(n);
+  }
 
   // Rows the columns could not explain: [amount, balance] in one order or the other.
   final unknown = out.where((r) => r.amount == null).length;
