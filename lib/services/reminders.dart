@@ -58,7 +58,9 @@ class Reminders {
   void _collect(SpaceView s, List<({String key, DateTime when, String title, String body})> items) {
     for (final d in s.debts) {
       if (s.isClosed(d)) continue;
-      final who = d.direction == DebtDirection.owedToMe ? 'تحصيل من ${d.person}' : 'سداد لـ ${d.person}';
+      final who = d.direction == DebtDirection.owedToMe
+          ? 'تحصيل من ${d.person}'
+          : (d.trust ? 'تسليم أمانة ${d.person}' : 'سداد لـ ${d.person}');
       final dues = <(DateTime, int, String)>[];
       if (d.mode == DebtMode.scheduled) {
         final cov = s.installmentCoverage(d);

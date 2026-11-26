@@ -9,7 +9,23 @@ import 'widgets.dart';
 class DebtFormScreen extends StatefulWidget {
   final DebtDirection direction;
   final Debt? existing;
-  const DebtFormScreen({super.key, required this.direction, this.existing});
+
+  /// Starts as a trust (أمانة).
+  final bool trust;
+
+  /// Filled from a bank message (a transfer that came in for someone else).
+  final int? amount;
+  final DateTime? date;
+  final String? accountId;
+  const DebtFormScreen({
+    super.key,
+    required this.direction,
+    this.existing,
+    this.trust = false,
+    this.amount,
+    this.date,
+    this.accountId,
+  });
 
   @override
   State<DebtFormScreen> createState() => _DebtFormScreenState();
@@ -28,6 +44,9 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
   late DateTime _firstInstallment;
   bool _linkAccount = true;
   String? _accountId;
+
+  /// Money kept for someone (أمانة): out of the budget and the reports.
+  bool _trust = false;
   String? _error;
 
   /// The sum of later additions (kept as they are).
@@ -40,9 +59,12 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     final e = widget.existing;
     _direction = e?.direction ?? widget.direction;
     _mode = e?.mode ?? DebtMode.lump;
-    _start = e?.startDate ?? DateTime.now();
+    _start = e?.startDate ?? widget.date ?? DateTime.now();
+    if (e == null && widget.amount != null) _amount.text = formatMoney(widget.amount!, withCurrency: false);
+    if (e == null) _accountId = widget.accountId;
     _due = e?.dueDate;
     _weekday = e?.payWeekday;
+    _trust = e?.trust ?? widget.trust;
     final now = DateTime.now();
     _firstInstallment = DateTime(now.year, now.month + 1, now.day > 28 ? 28 : now.day);
     if (e != null) {
@@ -99,12 +121,13 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
       dueDate: _mode == DebtMode.scheduled ? null : _due,
       note: _note.text.trim(),
       payWeekday: _mode == DebtMode.scheduled ? null : _weekday,
+      trust: _direction == DebtDirection.iOwe && _trust,
     );
     final schedule = _mode == DebtMode.scheduled
         ? AppState.buildSchedule(debt.id, amount, count!, _firstInstallment)
         : <Installment>[];
     await s.saveDebt(debt, schedule, accountId: _linkAccount ? _accountId : null);
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   Future<DateTime?> _pick(DateTime initial) =>
@@ -167,11 +190,20 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
             ),
             onChanged: (_) => setState(() {}),
           ),
+          if (_direction == DebtDirection.iOwe)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.handshake_outlined),
+              title: const Text('أمانة'),
+              subtitle: const Text('مال لغيري أستلمه وأسلّمه: لا يدخل الميزانية ولا التقارير ولا الزكاة'),
+              value: _trust,
+              onChanged: (v) => setState(() => _trust = v),
+            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.event),
             title: Text(formatShortDate(_start)),
-            subtitle: const Text('تاريخ الدين'),
+            subtitle: Text(_trust ? 'تاريخ الاستلام' : 'تاريخ الدين'),
             onTap: () async {
               final d = await _pick(_start);
               if (d != null) setState(() => _start = d);
@@ -195,7 +227,11 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
               leading: const Icon(Icons.alarm),
               title: Text(_due == null ? 'بدون موعد محدد' : formatShortDate(_due!)),
               subtitle: Text(
-                _mode == DebtMode.lump ? 'موعد السداد (اختياري، للتذكير)' : 'موعد نهائي (اختياري، للتذكير)',
+                _trust
+                    ? 'موعد التسليم (اختياري، للتذكير)'
+                    : _mode == DebtMode.lump
+                    ? 'موعد السداد (اختياري، للتذكير)'
+                    : 'موعد نهائي (اختياري، للتذكير)',
               ),
               trailing: _due == null
                   ? null

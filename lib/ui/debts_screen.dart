@@ -106,6 +106,9 @@ class _DebtList extends StatelessWidget {
           color: theme.colorScheme.secondaryContainer,
           child: ListTile(
             title: Text(direction == DebtDirection.owedToMe ? 'إجمالي ما لك عند الناس' : 'إجمالي ما عليك للناس'),
+            subtitle: direction == DebtDirection.iOwe && s.trustHeld() > 0
+                ? Text('منه أمانات تسلّمها: ${formatMoney(s.trustHeld())}')
+                : null,
             trailing: AmountText(total, style: theme.textTheme.titleLarge),
           ),
         ),
@@ -156,6 +159,15 @@ class DebtCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(child: Text(debt.person, style: theme.textTheme.titleMedium)),
+                  if (debt.trust)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: Chip(
+                        label: const Text('أمانة'),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
                   AmountText(remaining),
                 ],
               ),

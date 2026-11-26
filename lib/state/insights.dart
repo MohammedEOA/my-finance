@@ -299,9 +299,10 @@ extension Insights on AppState {
 
   /// What zakat is counted on: money in the accounts, plus what people owe me,
   /// minus what I owe (each part optional, chosen on the screen).
+  /// Money kept for others (أمانات) is never mine: always left out.
   ({int money, int owedToMe, int iOwe}) zakatBase() => (
-    money: activeAccounts.fold(0, (a, x) => a + balanceOf(x.id)),
+    money: activeAccounts.fold(0, (a, x) => a + balanceOf(x.id)) - trustHeld(),
     owedToMe: totalRemaining(DebtDirection.owedToMe),
-    iOwe: totalRemaining(DebtDirection.iOwe),
+    iOwe: totalRemaining(DebtDirection.iOwe) - trustHeld(),
   );
 }

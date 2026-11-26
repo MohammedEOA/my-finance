@@ -11,6 +11,7 @@ import '../services/bank_inbox.dart';
 import '../util/bank_sms.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
+import 'debt_form_screen.dart';
 import 'feedback.dart';
 import 'freelance_screen.dart' show FreelanceForm, weekLabel;
 import 'widgets.dart';
@@ -706,6 +707,34 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   'تُسجّل الرسوم كمصروف منفصل في التصنيف نفسه، فتظهر في إحصائياته.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+            ],
+            // Money that came in for someone else: a trust, not income.
+            if (widget.bankMessage != null && _kind == TxnKind.income) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.handshake_outlined),
+                  label: const Text('هذه أمانة لغيري'),
+                  onPressed: () async {
+                    final nav = Navigator.of(context);
+                    final saved = await nav.push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => DebtFormScreen(
+                          direction: DebtDirection.iOwe,
+                          trust: true,
+                          amount: parseMoney(_amount.text),
+                          date: _date,
+                          accountId: _accountId,
+                        ),
+                      ),
+                    );
+                    if (saved != true) return;
+                    await BankInbox.remove(widget.bankMessage!.id);
+                    if (mounted) nav.pop();
+                  },
+                ),
+              ),
             ],
             // After the category and before the date (his order).
             if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[

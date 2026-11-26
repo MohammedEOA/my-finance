@@ -222,6 +222,10 @@ class Debt {
   /// Saved separately (see AppState.setDebtPlan), so it is not in [toMap].
   final Map<String, int> plan;
 
+  /// Money kept for someone (أمانة): it only passes through the accounts, so it
+  /// is left out of the budget, the reports and the month's outlook.
+  final bool trust;
+
   const Debt({
     this.spaceId = '',
     required this.id,
@@ -234,6 +238,7 @@ class Debt {
     this.note = '',
     this.payWeekday,
     this.plan = const {},
+    this.trust = false,
   });
 
   Debt copyWith({int? amount, DateTime? startDate}) => Debt(
@@ -248,6 +253,7 @@ class Debt {
     note: note,
     payWeekday: payWeekday,
     plan: plan,
+    trust: trust,
   );
 
   /// Kind of the transaction that repays this debt.
@@ -268,6 +274,7 @@ class Debt {
     note: (m['note'] as String?) ?? '',
     payWeekday: m['pay_weekday'] as int?,
     plan: _planFrom(m['plan'] as String?),
+    trust: m['kind'] == 'trust',
   );
 
   static Map<String, int> _planFrom(String? raw) {
@@ -289,6 +296,7 @@ class Debt {
     'start_date': dayString(startDate),
     'due_date': dueDate == null ? null : dayString(dueDate!),
     'note': note,
+    'kind': trust ? 'trust' : null,
   };
 }
 

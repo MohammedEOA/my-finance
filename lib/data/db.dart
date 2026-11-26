@@ -45,7 +45,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 17,
+        version: 18,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -65,6 +65,7 @@ class AppDatabase {
           await _createV15Schema(db);
           await _createV16Schema(db);
           await _createV17Schema(db);
+          await _createV18Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -86,6 +87,7 @@ class AppDatabase {
           if (from < 15) await _createV15Schema(db);
           if (from < 16) await _createV16Schema(db);
           if (from < 17) await _createV17Schema(db);
+          if (from < 18) await _createV18Schema(db);
         },
       ),
     );
@@ -325,6 +327,11 @@ class AppDatabase {
   }
 
   /// The month a transaction counts for, when not its date's.
+  /// Debts kept for someone (أمانة): kind = 'trust'.
+  static Future<void> _createV18Schema(Database db) async {
+    await db.execute('ALTER TABLE debts ADD COLUMN kind TEXT');
+  }
+
   static Future<void> _createV17Schema(Database db) async {
     await db.execute('ALTER TABLE transactions ADD COLUMN for_month TEXT');
   }
