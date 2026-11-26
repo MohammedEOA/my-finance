@@ -2589,7 +2589,7 @@ String minutesText(int m) {
   return r == 0 ? hs : '$hs و$r د';
 }
 
-/// «انتهت الجلسة»: take the specialists back, go on to the next trip, or just end.
+/// «انتهت الجلسة»: take the specialists back, go on to the next trip, both, or just end.
 Future<void> endSession(BuildContext context, Trip t) async {
   final s = context.read<MishwarStore>();
   final next = s.drafts.isNotEmpty || s.active != null;
@@ -2615,6 +2615,13 @@ Future<void> endSession(BuildContext context, Trip t) async {
                 icon: const Icon(Icons.u_turn_left),
                 label: const Text('أرجع المختصين لمواقعهم'),
               ),
+            // Only with another trip already open.
+            if (back && s.openTrips.any((o) => o.id != t.id))
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(c, 'both'),
+                icon: const Icon(Icons.alt_route),
+                label: const Text('أرجع المختصين ثم المشوار التالي'),
+              ),
             if (next)
               FilledButton.tonalIcon(
                 onPressed: () => Navigator.pop(c, 'next'),
@@ -2630,12 +2637,13 @@ Future<void> endSession(BuildContext context, Trip t) async {
   if (choice == null || !context.mounted) return;
   // The way back opens first: once the session ends its card (this context) is gone.
   final pts = s.returnPoints(t);
-  if (choice == 'back' && pts.length >= 2) unawaited(openLink(routeUrl(pts.sublist(1), origin: pts.first)));
+  final back2 = choice == 'back' || choice == 'both';
+  if (back2 && pts.length >= 2) unawaited(openLink(routeUrl(pts.sublist(1), origin: pts.first)));
   final ctx = Navigator.of(context).context;
-  await s.endSession(t, back: choice == 'back');
+  await s.endSession(t, back: back2);
   context = ctx;
   if (!context.mounted) return;
-  if (choice == 'next' && s.active == null && s.drafts.isNotEmpty) {
+  if ((choice == 'next' || choice == 'both') && s.active == null && s.drafts.isNotEmpty) {
     await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
   }
 }
