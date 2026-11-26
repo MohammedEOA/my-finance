@@ -67,6 +67,11 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 AmountText(s.totalBalance, style: theme.textTheme.headlineMedium),
+                if (s.trustHeld() > 0)
+                  Text(
+                    'منه أمانات ${formatMoney(s.trustHeld())} · المتاح لك ${formatMoney(s.totalBalance - s.trustHeld())}',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 const SizedBox(height: 16),
                 Text(formatMonth(DateTime.now()), style: theme.textTheme.labelLarge),
                 const SizedBox(height: 8),
@@ -147,7 +152,11 @@ class HomeScreen extends StatelessWidget {
                 ListTile(
                   leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
                   title: Text(a.name),
-                  subtitle: Text(accountTypeLabels[a.type]!),
+                  subtitle: Text(
+                    s.trustHeld(a.id) > 0
+                        ? '${accountTypeLabels[a.type]} · منه أمانة ${formatMoney(s.trustHeld(a.id))}'
+                        : accountTypeLabels[a.type]!,
+                  ),
                   trailing: AmountText(s.balanceOf(a.id)),
                 ),
             ],

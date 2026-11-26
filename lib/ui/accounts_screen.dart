@@ -41,7 +41,11 @@ class AccountsScreen extends StatelessWidget {
             color: theme.colorScheme.primaryContainer,
             child: ListTile(
               title: const Text('مجموع أرصدتك'),
-              subtitle: Text('${active.length} حساب'),
+              subtitle: Text(
+                s.trustHeld() > 0
+                    ? '${active.length} حساب · منه أمانات ${formatMoney(s.trustHeld())}'
+                    : '${active.length} حساب',
+              ),
               trailing: AmountText(total, style: theme.textTheme.titleLarge),
             ),
           ),
@@ -56,7 +60,13 @@ class AccountsScreen extends StatelessWidget {
             ListTile(
               leading: CategoryAvatar(icon: accountTypeIcons[a.type]!, color: a.color),
               title: Text(a.name),
-              subtitle: Text(a.archived ? '${accountTypeLabels[a.type]} · مؤرشف' : accountTypeLabels[a.type]!),
+              subtitle: Text(
+                [
+                  accountTypeLabels[a.type]!,
+                  if (a.archived) 'مؤرشف',
+                  if (s.trustHeld(a.id) > 0) 'منه أمانة ${formatMoney(s.trustHeld(a.id))}',
+                ].join(' · '),
+              ),
               trailing: AmountText(s.balanceOf(a.id)),
               onTap: () => _actions(context, a),
             ),

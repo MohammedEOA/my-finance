@@ -504,12 +504,13 @@ extension Forecast on AppState {
     if (current) {
       for (final t in txnsInMonth(m)) {
         final d = debt(t.debtId);
-        if (d == null || t.id.contains('-fl2-') || t.id.contains('-flr') || t.id.contains('-in2-')) continue;
+        if (d == null || d.trust || t.id.contains('-fl2-') || t.id.contains('-flr') || t.id.contains('-in2-')) continue;
         if (t.kind != (d.direction == DebtDirection.iOwe ? TxnKind.debtOut : TxnKind.debtIn)) continue;
         paid[d.id] = (paid[d.id] ?? 0) + t.amount;
       }
     }
     for (final d in debts) {
+      if (d.trust) continue; // kept for someone: passes through, not the month's money
       var due = dueOnDebtBy(d, monthEnd) - (current ? 0 : dueOnDebtBy(d, prevEnd));
       final rest = d.direction == DebtDirection.iOwe ? notFreelance[d.id] : null;
       // The freelance money held for them is apart (weekly).
@@ -521,6 +522,19 @@ extension Forecast on AppState {
         PlanLine(d.person, due + done, done: done, basis: 'دين', debtId: d.id, key: 'd:${d.id}'),
       );
     }
+    // Money borrowed in the month (a loan, not a trust): it came in and is spent
+    // like the rest, so the month's end isn't shown short. Not income in the reports.
+    final loans = <String, int>{};
+    for (final t in txnsInMonth(m)) {
+      final d = debt(t.debtId);
+      if (d == null || d.trust || d.direction != DebtDirection.iOwe || t.kind != d.openingKind) continue;
+      if (t.id.contains('-fl') || t.id.contains('-in2-')) continue;
+      loans[d.id] = (loans[d.id] ?? 0) + t.amount;
+    }
+    loans.forEach((id, v) {
+      final d = debt(id)!;
+      inn.add(PlanLine('${d.person} (مستلم كدين)', v, done: v, basis: 'قرض', debtId: id, key: 'l:$id'));
+    });
     if (current && freelanceVisible && freelanceOwed > 0) {
       out.add(
         PlanLine(

@@ -252,6 +252,27 @@ mixin FinanceQueries {
   List<Debt> openDebts(DebtDirection dir) => debts.where((d) => d.direction == dir && !isClosed(d)).toList();
 
   int totalRemaining(DebtDirection dir) => openDebts(dir).fold(0, (s, d) => s + remainingOf(d));
+
+  /// Money kept for others (أمانات) still not handed over: all of it, or what
+  /// sits in [accountId] (put in there less handed over from there).
+  int trustHeld([String? accountId]) {
+    var total = 0;
+    for (final d in debts) {
+      if (!d.trust || d.direction != DebtDirection.iOwe || isClosed(d)) continue;
+      if (accountId == null) {
+        total += remainingOf(d);
+        continue;
+      }
+      var here = 0;
+      for (final t in txnsOfDebt(d.id)) {
+        if (t.accountId != accountId) continue;
+        if (t.kind == d.openingKind) here += t.amount;
+        if (t.kind == d.paymentKind) here -= t.amount;
+      }
+      if (here > 0) total += here;
+    }
+    return total;
+  }
 }
 
 /// A read-only snapshot of one space (used for reminders across all spaces).
@@ -1153,6 +1174,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final freelanceOut = freelanceOwed;
     final notFreelance = nonFreelanceLeft();
     for (final d in debts) {
+      if (d.trust) continue; // kept for someone: not the month's money
       final due = dueOnDebtBy(d, monthEnd);
       if (d.direction == DebtDirection.iOwe) {
         if (notFreelance[d.id] case final rest?) {

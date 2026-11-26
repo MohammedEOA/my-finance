@@ -256,4 +256,55 @@ void main() {
     await s.saveTxn(Txn(id: 'x', kind: TxnKind.expense, amount: 70000, accountId: acc, categoryId: cat, date: due));
     expect((line().expected, line().done, line().left), (100000, 100000, 0));
   });
+
+  test('a trust (أمانة) is out of the plan; a loan received shows as money in, not income', () async {
+    final n = DateTime.now();
+    await s.saveAccount(const Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 0, color: 0));
+    final bank = s.accounts.firstWhere((a) => a.id != 'cash2').id, cash = 'cash2';
+    final start = s.totalBalance;
+    await s.saveDebt(
+      Debt(
+        id: 'amana',
+        direction: DebtDirection.iOwe,
+        person: 'أبو فهد',
+        amount: 300000,
+        mode: DebtMode.lump,
+        startDate: n,
+        dueDate: n,
+        trust: true,
+      ),
+      const [],
+      accountId: bank,
+    );
+    await s.saveDebt(
+      Debt(
+        id: 'qard',
+        direction: DebtDirection.iOwe,
+        person: 'خالد',
+        amount: 100000,
+        mode: DebtMode.lump,
+        startDate: n,
+      ),
+      const [],
+      accountId: bank,
+    );
+    // Half of the trust handed over from another account.
+    final amana = s.debt('amana')!;
+    await s.saveTxn(
+      Txn(id: 'pay-amana-1', kind: amana.paymentKind, amount: 100000, accountId: cash, debtId: 'amana', date: n),
+    );
+    expect(s.totalBalance, start + 300000);
+    expect(s.trustHeld(), 200000);
+    expect(s.trustHeld(bank), 300000, reason: 'it came into the bank');
+    expect(s.trustHeld(cash), 0, reason: 'handed over from the cash: never below nothing');
+
+    final plan = s.planFor(DateTime(n.year, n.month));
+    expect(plan.debtsOut.where((l) => l.debtId == 'amana'), isEmpty, reason: 'the trust is not the month\'s money');
+    expect(plan.debtsIn.where((l) => l.debtId == 'amana'), isEmpty);
+    final loan = plan.debtsIn.singleWhere((l) => l.key == 'l:qard');
+    expect((loan.expected, loan.done, loan.name), (100000, 100000, 'خالد (مستلم كدين)'));
+    expect(s.debt('qard')!.trust, isFalse);
+    expect(amana.trust, isTrue, reason: 'kept through the database');
+    expect(s.monthOutlook().debtsOut, 0, reason: 'its due date does not count in the month');
+  });
 }

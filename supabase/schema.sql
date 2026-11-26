@@ -385,6 +385,8 @@ create policy members_only on public.shop_history for all to authenticated
 grant select, insert, update on public.shop_history to authenticated;
 
 alter table public.debts add column if not exists plan text;
+-- Money kept for someone (أمانة): 'trust'.
+alter table public.debts add column if not exists kind text;
 
 -- The name family members see; the username used to sign in does not change.
 alter table public.profiles add column if not exists display_name text not null default '';
