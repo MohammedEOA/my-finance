@@ -2143,6 +2143,14 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   ),
                 ],
               ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: p.decor,
+                title: const Text('تحتاج ديكور وتزيين'),
+                subtitle: const Text('+$decorMinutes دقائق على مدة الجلسة'),
+                onChanged: (v) => setState(() => p.decor = v == true),
+              ),
               Row(
                 children: [
                   Expanded(

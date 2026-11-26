@@ -718,11 +718,13 @@ void main() {
     await tester.tap(find.text('اقرأ الطلب وابدأ'));
     await settle(tester);
     expect(find.textContaining('عميل سابق'), findsOneWidget);
+    await tester.ensureVisible(find.textContaining('حي الملقا · فيلا 12 · آخر مرة'));
+    await settle(tester);
     await tester.tap(find.textContaining('حي الملقا · فيلا 12 · آخر مرة'));
     await settle(tester);
     final go = find.text('صحيح، ابدأ المشوار');
     await tester.ensureVisible(go);
-    await tester.pump();
+    await settle(tester);
     await tester.tap(go);
     await settle(tester);
     final t = m.active!;
