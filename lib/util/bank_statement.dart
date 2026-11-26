@@ -288,8 +288,8 @@ List<StmtWord> _joinSigns(List<StmtWord> words) {
 /// operation had no amount that could be read (a statement read only in part).
 ///
 /// [missingPages] gets the pages (from 1, of [pageCount]) with no operation
-/// read and no text where the table sits on the other pages: only a header or
-/// a footer is text there, so the table is likely a picture. A page of terms
+/// read and fewer than three lines of text where the table sits on the other
+/// pages (a header, a footer, a watermark), so the table is likely a picture. A page of terms
 /// (text across the page) is not one.
 List<StmtRow> parseStatement(
   List<StmtWord> words0, {
@@ -502,7 +502,11 @@ List<StmtRow> parseStatement(
       final top = ys.reduce((a, b) => a < b ? a : b) - h * 2, bottom = ys.reduce((a, b) => a > b ? a : b) + h * 2;
       for (var p = 0; p < pageCount; p++) {
         if (readPages.contains(p)) continue;
-        final inTable = words.where((w) => w.page == p && w.text.trim().isNotEmpty && w.y >= top && w.y <= bottom);
+        // Lines of text in the table's band: a watermark or a stamp is one or
+        // two; a table or a page of terms has many.
+        final inTable = lines.where(
+          (l) => l.first.page == p && l.any((w) => w.text.trim().isNotEmpty) && l.first.y >= top && l.first.y <= bottom,
+        );
         if (inTable.length < 3) out.add(p + 1);
       }
     }

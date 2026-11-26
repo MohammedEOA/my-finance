@@ -80,3 +80,5 @@ m=pdf.open(out/"mixed.pdf")
 m[1].insert_text((40,790),"This statement is issued electronically by Test Bank and does not need a signature or a stamp to be valid.",fontsize=7)
 m[1].insert_text((40,802),"Please review it and tell the bank within thirty days of any difference, otherwise it is considered correct.",fontsize=7)
 m.save(out/"mixed-longfooter.pdf")
+# The scanned page with a text watermark across the table.
+m=pdf.open(out/"mixed.pdf"); m[1].insert_text((150,420),"CONFIDENTIAL CUSTOMER COPY",fontsize=20); m.save(out/"mixed-watermark.pdf")
