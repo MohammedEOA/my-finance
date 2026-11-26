@@ -203,6 +203,24 @@ void main() {
     expect(s.wishlist.single.bought, isTrue);
   });
 
+  test('an item bought with one space open is deleted with its purchase from another space', () async {
+    final acc = s.accounts.first.id;
+    final home = s.currentSpaceId;
+    await s.db.addSpace(const Space(id: 'f-1', name: 'بيتنا', kind: 'family'));
+    await s.load();
+    await s.saveWish(const WishItem(id: 'tv', category: 'البيت', name: 'شاشة', price: 100000));
+    await s.buyWishInInstallments(s.wishlist.single, first: 25000, each: 25000, count: 3, accountId: acc);
+    await s.switchSpace('f-1');
+    expect(s.wishlist.single.bought, isTrue, reason: 'the wishlist is personal, seen from every space');
+    final undo = await s.deleteWish('tv');
+    await s.switchSpace(home);
+    expect(s.recurring.where((r) => r.id.startsWith('inst-tv')), isEmpty);
+    expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
+    await undo();
+    expect(s.recurring.where((r) => r.id.startsWith('inst-tv')), hasLength(1));
+    expect(s.txns.any((t) => t.id == 'wish-tv'), isTrue);
+  });
+
   test('wishlist: fixed amount a month, priority order, clear all', () async {
     await s.saveWish(const WishItem(id: 'a', category: 'البيت', name: 'مكنسة', price: 120000));
     await s.saveWish(const WishItem(id: 'b', category: 'عمل', name: 'لابتوب', price: 300000));
