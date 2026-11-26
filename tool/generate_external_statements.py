@@ -22,7 +22,7 @@ def create(name, arabic=False, reverse=False):
         page = doc.new_page(width=595, height=842)
         page.insert_text((40,48), "TEST BANK | CURRENT ACCOUNT STATEMENT", fontsize=15)
         page.insert_text((40,74), "Sample Customer    Account **** 4821    Currency SAR")
-        page.insert_text((40,95), "Statement period: 01/11/2026 - 30/11/2026")
+        page.insert_text((40,95), "Monthly statement | November")
         columns = [40,135,340,432]
         headers = ["Date","Description","Amount","Balance"]
         if arabic:
