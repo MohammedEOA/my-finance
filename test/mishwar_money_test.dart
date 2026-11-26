@@ -420,6 +420,24 @@ void main() {
     expect(m.approachDue, isEmpty);
   });
 
+  test('moving the first pickup by hand moves the time to leave too', () {
+    final at = DateTime(2026, 11, 26, 20);
+    final t = Trip(
+      id: 'sh',
+      no: 1,
+      createdAt: DateTime.now(),
+      specs: [
+        TripSpec(sid: 'a', name: 'سارة')..pickup = at,
+        TripSpec(sid: 'b', name: 'نورة')..pickup = at.add(const Duration(minutes: 15)),
+      ],
+    )..leaveAt = at.subtract(const Duration(minutes: 20));
+    m.trips.add(t);
+    m.shiftPickup(t.specs.first, 10);
+    expect(t.leaveAt, at.subtract(const Duration(minutes: 10)));
+    m.shiftPickup(t.specs.last, 5);
+    expect(t.leaveAt, at.subtract(const Duration(minutes: 10)), reason: 'not the first pickup');
+  });
+
   test('التصحيحات التلقائية: a corrected time teaches the word before it, and the message is an example', () {
     const msg = '0551234567\nمساج\nالتوقيت المطلوب 9\nالمبلغ 300';
     final before = m.parse(msg, '')..raw = msg;

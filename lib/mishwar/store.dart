@@ -863,9 +863,16 @@ class MishwarStore extends ChangeNotifier {
     return session.subtract(Duration(minutes: pickupLead(minutes)));
   }
 
-  /// Moves a pickup time by [minutes].
+  /// Moves a pickup time by [minutes]. The first pickup of a trip moves the
+  /// time to leave (and its «تحرّك» alert) with it.
   void shiftPickup(TripSpec sp, int minutes) {
     if (sp.pickup == null) return;
+    final t = trips.where((t) => t.specs.contains(sp)).firstOrNull;
+    final first = t?.specs
+        .map((x) => x.pickup)
+        .nonNulls
+        .fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+    if (t?.leaveAt != null && first == sp.pickup) t!.leaveAt = t.leaveAt!.add(Duration(minutes: minutes));
     sp.pickup = sp.pickup!.add(Duration(minutes: minutes));
     save(now: true);
   }
