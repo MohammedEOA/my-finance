@@ -64,10 +64,32 @@ extension TripMoney on AppState {
   /// The freelance week of a moment (Saturday 4 am to Saturday 4 am).
   static DateTime weekOfMoment(DateTime d) => freelanceWeekOf(freelanceWorkDay(d));
 
+  /// The session's fees of [t], each paid from its account: they come off what
+  /// the weekly party is owed for the week, like a freelance expense.
+  Future<void> recordCharges(Trip t, {DateTime? at}) async {
+    final when = at ?? DateTime.now();
+    for (final c in t.charges.where((c) => c.amount > 0 && c.accountId.isNotEmpty && c.txnId.isEmpty)) {
+      final id = await payFreelanceWeek(
+        c.amount,
+        c.accountId,
+        freelanceWorkDay(when),
+        cost: '${c.name} · $tripNotePrefix${t.no}',
+      );
+      if (id != null) {
+        c.txnId = id;
+        await setPref('cost_at_$id', when.toIso8601String());
+      }
+    }
+  }
+
   /// Removes what [t] recorded (before reopening or deleting it).
   Future<void> unrecordTrip(Trip t) async {
-    if (t.fin.isEmpty) return;
     await toPersonalSpace();
+    for (final c in t.charges.where((c) => c.txnId.isNotEmpty)) {
+      if (txns.any((x) => x.id == c.txnId)) await deleteTxn(c.txnId);
+      c.txnId = '';
+    }
+    if (t.fin.isEmpty) return;
     await deleteFreelance(t.fin);
   }
 }

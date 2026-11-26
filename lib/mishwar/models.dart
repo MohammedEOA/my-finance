@@ -587,6 +587,45 @@ int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
 /// each half hour counts (1.5 hours = 1.5, 1.75 = 2, 2 = 2).
 double specUnits(double hours) => hours <= 1 ? 1 : (hours * 2).ceil() / 2;
 
+/// A fee some sessions carry, paid to someone else out of the session's money
+/// (set up once in the freelance settings with its usual amount).
+class SessionFee {
+  String id;
+  String name;
+  int amount;
+  SessionFee({required this.id, required this.name, this.amount = 0});
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'amount': amount};
+  factory SessionFee.fromJson(Map<String, dynamic> j) =>
+      SessionFee(id: '${j['id']}', name: '${j['name'] ?? ''}', amount: (j['amount'] as num?)?.toInt() ?? 0);
+}
+
+/// A fee of one trip: how much, and the account it was paid from. [txnId]
+/// is its expense once recorded at «وصلت».
+class TripCharge {
+  String feeId;
+  String name;
+  int amount;
+  String accountId;
+  String txnId;
+  TripCharge({required this.feeId, required this.name, this.amount = 0, this.accountId = '', this.txnId = ''});
+
+  Map<String, dynamic> toJson() => {
+    'feeId': feeId,
+    'name': name,
+    'amount': amount,
+    'accountId': accountId,
+    'txnId': txnId,
+  };
+  factory TripCharge.fromJson(Map<String, dynamic> j) => TripCharge(
+    feeId: '${j['feeId']}',
+    name: '${j['name'] ?? ''}',
+    amount: (j['amount'] as num?)?.toInt() ?? 0,
+    accountId: '${j['accountId'] ?? ''}',
+    txnId: '${j['txnId'] ?? ''}',
+  );
+}
+
 /// The driver's prices taken when the trip starts (later changes don't touch it).
 class TripRates {
   /// Added for each hour after the first (same for every district).
@@ -620,6 +659,9 @@ class Trip {
   String accountId;
   List<TripSpec> specs;
   List<Dest> dests;
+
+  /// The session's fees paid to others (ticked on the trip).
+  List<TripCharge> charges;
   String groupMsg;
 
   /// The second group message: the week's running total.
@@ -710,8 +752,13 @@ class Trip {
     this.manualOrder = false,
     this.excuseArrive = false,
     this.excuseSession = false,
+    List<TripCharge>? charges,
   }) : specs = specs ?? [],
-       dests = dests ?? [];
+       dests = dests ?? [],
+       charges = charges ?? [];
+
+  /// The fees paid to others out of this session.
+  int get chargesTotal => charges.fold(0, (a, c) => a + c.amount);
 
   int get collected => dests.fold(0, (a, d) => a + d.collected);
   int get paidNow => specs.fold(0, (a, s) => a + (s.paidNow ? s.amount : 0));
@@ -781,6 +828,7 @@ class Trip {
     'groupMsg': groupMsg,
     'weekMsg': weekMsg,
     'rates': rates.toJson(),
+    'charges': [for (final c in charges) c.toJson()],
     'startLoc': startLoc?.toJson(),
     'startName': startName,
     'fromTrip': fromTrip,
@@ -815,6 +863,9 @@ class Trip {
     groupMsg: (j['groupMsg'] ?? '') as String,
     weekMsg: (j['weekMsg'] ?? '') as String,
     rates: TripRates.fromJson(j['rates']),
+    charges: [
+      for (final c in (j['charges'] as List? ?? const [])) TripCharge.fromJson(Map<String, dynamic>.from(c as Map)),
+    ],
     startLoc: LatLng.fromJson(j['startLoc']),
     startName: (j['startName'] ?? '') as String,
     fromTrip: (j['fromTrip'] ?? '') as String,

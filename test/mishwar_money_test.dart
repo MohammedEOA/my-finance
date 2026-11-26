@@ -47,6 +47,21 @@ void main() {
     dests: dests ?? [Dest(id: 'd', amount: 50000, fee: 3000)],
   );
 
+  test('a session fee paid from an account comes off what is owed weekly, and goes with the trip', () async {
+    final t = trip()..charges.add(TripCharge(feeId: 'f', name: 'رسوم المنصة', amount: 2000, accountId: cash));
+    final before = balance();
+    await s.recordTrip(t, cash);
+    await s.recordCharges(t);
+    expect(s.freelanceOwed, 15000, reason: '170 owed − 20 fee');
+    expect(balance() - before, 18000, reason: '500 in, 300 to specialists, 20 fee');
+    expect(t.charges.single.txnId, isNotEmpty);
+    expect(groupMessage(t), contains('رسوم المنصة 20\nتمام 50'));
+    expect(weekMessage(t, previous: 0), 'الأسبوع الجديد = 150');
+    await s.unrecordTrip(t);
+    expect(s.txns.where((x) => x.note.contains('رسوم المنصة')), isEmpty);
+    expect(t.charges.single.txnId, isEmpty);
+  });
+
   test('arrived: delivery is mine, two specialists paid at once, the rest owed weekly', () async {
     final before = balance();
     final t = trip();

@@ -44,6 +44,9 @@ class MishwarStore extends ChangeNotifier {
   /// Delivery price of each district category ([districtTiers]).
   List<int> tierPrices = List.filled(districtTiers.length, 0);
 
+  /// Fees some sessions carry («رسوم الجلسات» in the settings).
+  List<SessionFee> sessionFees = [];
+
   /// Orders kept to finish later (e.g. the specialist isn't known yet).
   List<SavedDraft> drafts = [];
 
@@ -122,6 +125,7 @@ class MishwarStore extends ChangeNotifier {
     rates = TripRates.fromJson(j['rates']);
     final tp = [for (final x in (j['tier_prices'] as List? ?? const [])) (x as num?)?.toInt() ?? 0];
     tierPrices = [for (var i = 0; i < districtTiers.length; i++) i < tp.length ? tp[i] : 0];
+    sessionFees = [for (final e in list('session_fees')) SessionFee.fromJson(e)];
     mapsKey = (j['maps_key'] ?? '') as String;
     smartModel = (j['smart_model'] ?? '') as String;
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
@@ -160,6 +164,7 @@ class MishwarStore extends ChangeNotifier {
     'last_done': lastDoneId,
     'rates': rates.toJson(),
     'tier_prices': tierPrices,
+    'session_fees': [for (final f in sessionFees) f.toJson()],
     'maps_key': mapsKey,
     'smart_model': smartModel,
     'drafts': drafts.map((e) => e.toJson()).toList(),
@@ -390,6 +395,29 @@ class MishwarStore extends ChangeNotifier {
         if (d.districtId == x.id) d.fee = districtPrice(x);
       }
     }
+    save(now: true);
+  }
+
+  void addSessionFee(String name, int amount) {
+    sessionFees.add(SessionFee(id: newId(), name: name, amount: amount));
+    save();
+  }
+
+  void editSessionFee(SessionFee f, {String? name, int? amount}) {
+    if (name != null) f.name = name;
+    if (amount != null) f.amount = amount;
+    save();
+  }
+
+  void deleteSessionFee(SessionFee f) {
+    sessionFees.remove(f);
+    save();
+  }
+
+  /// Ticks or unticks [f] on [t] (its usual amount, the account picked by hand).
+  void toggleCharge(Trip t, SessionFee f, bool on) {
+    t.charges.removeWhere((c) => c.feeId == f.id);
+    if (on) t.charges.add(TripCharge(feeId: f.id, name: f.name, amount: f.amount));
     save(now: true);
   }
 
