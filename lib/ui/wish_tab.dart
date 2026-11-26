@@ -37,74 +37,91 @@ class WishTab extends StatelessWidget {
     final theme = Theme.of(context);
     final byPriority = open.length > 1 && s.prefs['wish_view'] == 'priority';
     final ranked = byPriority ? s.wishesByPriority : const <WishItem>[];
+    final header = <Widget>[
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('باقي للشراء', style: theme.textTheme.bodySmall),
+                    Text(formatMoney(s.wishRemaining), style: theme.textTheme.headlineSmall),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('${open.length} غرض · تم ${done.length}'),
+                  TextButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen())),
+                    icon: const Icon(Icons.event_note, size: 18),
+                    label: const Text('جدولة الشراء'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (open.length > 1)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('حسب التصنيف'), icon: Icon(Icons.category_outlined)),
+              ButtonSegment(value: true, label: Text('حسب الأولوية'), icon: Icon(Icons.low_priority)),
+            ],
+            selected: {byPriority},
+            onSelectionChanged: (v) => s.setPref('wish_view', v.first ? 'priority' : null),
+          ),
+        ),
+      if (byPriority)
+        Text(
+          'اسحب من المقبض ⠿ لترتيب الأهم أولاً، ولا يتغير تصنيفه. التوزيع التلقائي على الأشهر يتبع هذا الترتيب.',
+          style: theme.textTheme.bodySmall,
+        ),
+    ];
+    final doneCard = done.isEmpty
+        ? null
+        : Card(
+            child: ExpansionTile(
+              shape: const Border(),
+              title: Text('تم شراؤها (${done.length})'),
+              children: [for (final w in done) _WishTile(w)],
+            ),
+          );
+    if (byPriority) {
+      // The page itself is the list being reordered, so it scrolls while an item is dragged.
+      return ReorderableListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        buildDefaultDragHandles: false,
+        header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: header),
+        footer: doneCard,
+        onReorderItem: (from, to) {
+          final ids = [for (final w in ranked) w.id];
+          ids.insert(to, ids.removeAt(from));
+          s.setWishPriority(ids);
+        },
+        children: [
+          for (var k = 0; k < ranked.length; k++)
+            Card(
+              key: ValueKey(ranked[k].id),
+              margin: const EdgeInsets.symmetric(vertical: 2),
+              child: _WishTile(ranked[k], rank: k + 1),
+            ),
+        ],
+      );
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('باقي للشراء', style: theme.textTheme.bodySmall),
-                      Text(formatMoney(s.wishRemaining), style: theme.textTheme.headlineSmall),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${open.length} غرض · تم ${done.length}'),
-                    TextButton.icon(
-                      onPressed: () =>
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen())),
-                      icon: const Icon(Icons.event_note, size: 18),
-                      label: const Text('جدولة الشراء'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (open.length > 1)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: false, label: Text('حسب التصنيف'), icon: Icon(Icons.category_outlined)),
-                ButtonSegment(value: true, label: Text('حسب الأولوية'), icon: Icon(Icons.low_priority)),
-              ],
-              selected: {byPriority},
-              onSelectionChanged: (v) => s.setPref('wish_view', v.first ? 'priority' : null),
-            ),
-          ),
-        if (byPriority) ...[
-          Text(
-            'اسحب من المقبض ⠿ لترتيب الأهم أولاً، ولا يتغير تصنيفه. التوزيع التلقائي على الأشهر يتبع هذا الترتيب.',
-            style: theme.textTheme.bodySmall,
-          ),
-          Card(
-            child: ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorderItem: (from, to) {
-                final ids = [for (final w in ranked) w.id];
-                ids.insert(to, ids.removeAt(from));
-                s.setWishPriority(ids);
-              },
-              children: [
-                for (var k = 0; k < ranked.length; k++) _WishTile(ranked[k], key: ValueKey(ranked[k].id), rank: k + 1),
-              ],
-            ),
-          ),
-        ],
-        for (final e in byPriority ? const <MapEntry<String, List<WishItem>>>[] : groups.entries)
+        ...header,
+        for (final e in groups.entries)
           Card(
             child: ExpansionTile(
               initiallyExpanded: true,
@@ -116,14 +133,7 @@ class WishTab extends StatelessWidget {
               children: [for (final w in e.value) _WishTile(w)],
             ),
           ),
-        if (done.isNotEmpty)
-          Card(
-            child: ExpansionTile(
-              shape: const Border(),
-              title: Text('تم شراؤها (${done.length})'),
-              children: [for (final w in done) _WishTile(w)],
-            ),
-          ),
+        ?doneCard,
       ],
     );
   }
@@ -134,7 +144,7 @@ class _WishTile extends StatelessWidget {
 
   /// Its place in «حسب الأولوية» (from 1; null: shown under its category).
   final int? rank;
-  const _WishTile(this.w, {super.key, this.rank});
+  const _WishTile(this.w, {this.rank});
 
   @override
   Widget build(BuildContext context) {
