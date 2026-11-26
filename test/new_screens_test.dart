@@ -292,6 +292,7 @@ void main() {
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/once_form.png'));
     await tester.ensureVisible(find.text('حفظ'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ'));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
