@@ -1443,11 +1443,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
+  /// Deletes a category's items, each with its purchase (expense and installments).
   Future<void> deleteWishCategory(String name) async {
-    for (final w in wishlist.where((x) => x.category == name)) {
-      await _db.deleteRow('wishlist', w.id);
+    for (final w in wishlist.where((x) => x.category == name).toList()) {
+      await deleteWish(w.id);
     }
-    await _afterLocalChange();
   }
 
   /// Renames a wishlist category.
@@ -1744,7 +1744,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// nothing else (an expense undone before stays undone).
   Future<Future<void> Function()> deleteWish(String id) async {
     await _db.deleteRow('wishlist', id);
-    final txn = txns.any((t) => t.id == 'wish-$id');
+    final txn = _allTxns.any((t) => t.id == 'wish-$id');
     if (txn) await _db.deleteTxn('wish-$id');
     final bills = [for (final r in _installmentBills(id)) r.id];
     for (final b in bills) {
@@ -1859,7 +1859,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   /// Its installments bills: the equal ones, and the last when it differs.
-  List<Recurring> _installmentBills(String wishId) => recurring.where((r) => installmentWish(r.id) == wishId).toList();
+  // In every space: the wishlist is personal, the purchase may have been recorded with another space open.
+  List<Recurring> _installmentBills(String wishId) =>
+      _allRecurring.where((r) => installmentWish(r.id) == wishId).toList();
 
   /// Its installments still to come (null: not bought by installments).
   Recurring? wishInstallments(WishItem w) => _installmentBills(w.id).firstOrNull;
@@ -1877,7 +1879,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   Future<void> unmarkWishBought(WishItem w) async {
     await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
-    if (txns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
+    if (_allTxns.any((t) => t.id == 'wish-${w.id}')) await _db.deleteTxn('wish-${w.id}');
     await _dropBills(w.id);
     await _afterLocalChange();
   }
@@ -2160,7 +2162,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     if (w != null && w.bought) {
       await _db.saveRow('wishlist', w.copyWith(bought: false, clearDate: true).toMap(), wishSpaceId);
     }
-    if (txns.any((t) => t.id == 'wish-$wishId')) await _db.deleteTxn('wish-$wishId');
+    if (_allTxns.any((t) => t.id == 'wish-$wishId')) await _db.deleteTxn('wish-$wishId');
     await _dropBills(wishId);
     await _afterLocalChange();
   }
@@ -2185,7 +2187,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     }
     await _afterLocalChange();
     final w = wishlist.where((x) => x.id == wishId).firstOrNull;
-    final t = txns.where((x) => x.id == 'wish-$wishId').firstOrNull;
+    final t = _allTxns.where((x) => x.id == 'wish-$wishId').firstOrNull;
     if (w != null && !w.bought && t != null) {
       await _db.saveRow('wishlist', w.copyWith(bought: true, boughtDate: t.date).toMap(), wishSpaceId);
       await _afterLocalChange();
