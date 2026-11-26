@@ -110,11 +110,8 @@ jobs:
             sleep 15
           done
           [ -n "$ok" ] || { echo "Could not read the previous release: $out"; exit 1; }
-          min=$(printf '%s' "$body" | grep -oE 'min_build: *[0-9]+' | grep -oE '[0-9]+' | tail -1 || true)
-          # «إلزامي» as its own word, not «غير إلزامي».
-          if printf '%s' "$COMMIT_MSG" | perl -CSA -Mutf8 -0ne 's/غير\s+إلزامي//g; exit(/(?<!\p{L})إلزامي(?!\p{L})/ ? 0 : 1)'; then
-            min=${{ github.run_number }}
-          fi
+          # «إلزامي» on the commit's first line, never «غير إلزامي» (.github/scripts, tested in test/ci_scripts_test.dart).
+          min=$(.github/scripts/min_build.sh "$body" "$COMMIT_MSG" "${{ github.run_number }}")
           [ -z "$min" ] || notes="$notes"$'\n\n'"min_build: $min"
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \

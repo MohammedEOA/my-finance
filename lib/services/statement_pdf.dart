@@ -17,7 +17,9 @@ class StatementUnread implements Exception {
 
 /// The operations of a bank statement PDF, read on the phone (nothing leaves it).
 /// Pure Dart: run it with `Isolate.run` so a long statement doesn't freeze the screen.
-List<StmtRow> readStatementPdf(Uint8List bytes, {String? password}) {
+///
+/// [skipped]: dated lines inside the table whose amount could not be read.
+({List<StmtRow> rows, int skipped}) readStatementPdf(Uint8List bytes, {String? password}) {
   final PdfDocument doc;
   try {
     doc = PdfDocument(inputBytes: bytes, password: password);
@@ -33,9 +35,10 @@ List<StmtRow> readStatementPdf(Uint8List bytes, {String? password}) {
         words.add(StmtWord(w.text, b.left, b.top, b.right, b.bottom, page: line.pageIndex));
       }
     }
-    final rows = parseStatement(words);
+    var skipped = 0;
+    final rows = parseStatement(words, skipped: (n) => skipped = n);
     if (rows.isEmpty) throw StatementUnread(statementShape(words));
-    return rows;
+    return (rows: rows, skipped: skipped);
   } finally {
     doc.dispose();
   }

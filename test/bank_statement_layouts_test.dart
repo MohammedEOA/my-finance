@@ -108,10 +108,39 @@ void main() {
   };
   for (final e in cases.entries) {
     test(e.key, () async {
-      final rows = readStatementPdf(await pdf(e.value.$1, e.value.$2));
+      final rows = readStatementPdf(await pdf(e.value.$1, e.value.$2)).rows;
       expect(rows.map((r) => r.amount).toList(), [-5000, 10000]);
     });
   }
+
+  test('one amount column: whole riyals with a sign', () async {
+    final r = readStatementPdf(
+      await pdf(
+        ['الرصيد', 'المبلغ', 'الوصف', 'التاريخ'],
+        [
+          ['1,025', '-50', 'شراء', '22/11/2026'],
+          ['1,075', '+75', 'حوالة', '21/11/2026'],
+        ],
+      ),
+    );
+    expect(r.rows.map((x) => x.toString()), ['2026-11-22 -50.0 (1025.0)', '2026-11-21 75.0 (1075.0)']);
+    expect(r.skipped, 0);
+  });
+
+  test('a dated line in the table without a readable amount is counted', () async {
+    final r = readStatementPdf(
+      await pdf(
+        ['Balance', 'Credit', 'Debit', 'Description', 'Date'],
+        [
+          ['500.00', '', '50.00', 'POS', '23/11/2026'],
+          ['', '', '', 'pending', '22/11/2026'],
+          ['550.00', '100.00', '', 'TRF', '21/11/2026'],
+        ],
+      ),
+    );
+    expect(r.rows.length, 2);
+    expect(r.skipped, 1);
+  });
 
   test('arabic presentation forms, month names, short years', () {
     expect(plainArabic('ﺍﻟﺮﺻﻴﺪ'), 'الرصيد');

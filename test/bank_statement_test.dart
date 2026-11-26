@@ -58,7 +58,7 @@ void main() {
       ],
       top: ['كشف حساب من 01/11/2026 إلى 22/11/2026', 'الرصيد الافتتاحي 584.66'],
     );
-    final rows = readStatementPdf(b);
+    final rows = readStatementPdf(b).rows;
     expect(rows.map((r) => r.toString()), [
       '2026-11-22 -1.0 (549.16)',
       '2026-11-22 1.0 (550.16)',
@@ -81,7 +81,7 @@ void main() {
         ['162.08', '', '1,000.00', 'Transfer 998877', 'حوالة', '04/10/2026\n09:10'],
       ],
     );
-    final rows = readStatementPdf(b);
+    final rows = readStatementPdf(b).rows;
     expect(rows.map((r) => r.toString()), ['2026-10-05 -34.67 (127.41)', '2026-10-04 1000.0 (162.08)']);
   });
 
@@ -94,7 +94,7 @@ void main() {
         ['251.83', '-', '0.50', 'رسوم', '2026-10-28'],
       ],
     );
-    final rows = readStatementPdf(b);
+    final rows = readStatementPdf(b).rows;
     expect(rows.map((r) => r.amount), [25000, -8, -50]);
   });
 
@@ -106,7 +106,7 @@ void main() {
         ['4.36', '2.500', '', 'TO 12345', '2026-08-26', '12-03-1448'],
       ],
     );
-    final rows = readStatementPdf(b);
+    final rows = readStatementPdf(b).rows;
     expect(rows.map((r) => r.toString()), ['2026-08-27 -4.0 (0.36)', '2026-08-26 2.5 (4.36)']);
   });
 }

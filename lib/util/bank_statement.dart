@@ -148,13 +148,16 @@ DateTime? parseShortStmtDate(String text) {
   return b > 12 ? _date(y, a, b) : _date(y, b, a);
 }
 
-final _wholeRe = RegExp(r'^((?:\d{1,3}(?:,\d{3})+)|\d{1,6})$');
+final _wholeRe = RegExp(r'^\(?([-−+]?)((?:\d{1,3}(?:,\d{3})+)|\d{1,6})([-−]?)\)?$');
 
-/// A whole amount without decimals (1,250 or 50), only trusted under a money column.
+/// A whole amount without decimals (1,250, 50, -50, +75), only trusted under a money column.
 int? _wholeAmount(String text) {
   final t = _latin(text).trim().replaceAll(RegExp(r'(SAR|SR|ر\.?س\.?|ريال)', caseSensitive: false), '').trim();
   final m = _wholeRe.firstMatch(t);
-  return m == null ? null : int.parse(m.group(1)!.replaceAll(',', '')) * 100;
+  if (m == null) return null;
+  final v = int.parse(m.group(2)!.replaceAll(',', '')) * 100;
+  final neg = m.group(1) == '-' || m.group(1) == '−' || m.group(3)!.isNotEmpty || t.startsWith('(');
+  return neg ? -v : v;
 }
 
 DateTime? _date(int y, int m, int d) {
@@ -228,7 +231,10 @@ bool _nearColumn(Map<_Col, double> cols, StmtWord w) {
 }
 
 /// The operations of a statement, in the order printed.
-List<StmtRow> parseStatement(List<StmtWord> words) {
+///
+/// [skipped] gets how many dated lines between the first and the last
+/// operation had no amount that could be read (a statement read only in part).
+List<StmtRow> parseStatement(List<StmtWord> words, {void Function(int skipped)? skipped}) {
   if (words.isEmpty) return const [];
   // Lines: words whose middles are at the same height on the same page.
   final sorted = [...words]..sort((a, b) => a.page != b.page ? a.page - b.page : a.y.compareTo(b.y));
@@ -334,13 +340,21 @@ List<StmtRow> parseStatement(List<StmtWord> words) {
     if (best != null && dist < f.h * 4) extra.putIfAbsent(best, () => []).addAll(f.nums);
   }
   final rows = <({DateTime date, List<(double, int)> nums, Map<_Col, double> cols})>[];
+  var unread = 0, pendingUnread = 0;
   for (var i = 0; i < found.length; i++) {
     final f = found[i];
     if (f.date == null) continue;
     final nums = [...f.nums, ...?extra[i]];
-    if (nums.isEmpty) continue;
+    if (nums.isEmpty) {
+      // Counted only once an operation follows (not the footer's «printed on» day).
+      if (rows.isNotEmpty) pendingUnread++;
+      continue;
+    }
+    unread += pendingUnread;
+    pendingUnread = 0;
     rows.add((date: f.date!, nums: nums, cols: f.cols));
   }
+  skipped?.call(unread);
 
   // Each number to its column (the nearest header), else guessed below.
   final out = <({DateTime date, int? amount, int? balance, List<int> raw})>[];
