@@ -308,12 +308,8 @@ class _WishFormState extends State<_WishForm> {
                         if (ok != true || !context.mounted) return;
                       }
                       Navigator.pop(context);
-                      await s.deleteWish(id);
-                      showUndo('حُذف «${w.name}»', () async {
-                        await s.restoreRow('wishlist', id);
-                        await s.restoreTxn('wish-$id');
-                        if (inst != null) await s.restoreRow('recurring', inst.id);
-                      });
+                      final undo = await s.deleteWish(id);
+                      showUndo('حُذف «${w.name}»', undo);
                     },
                   ),
               ],

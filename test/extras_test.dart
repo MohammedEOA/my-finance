@@ -277,11 +277,21 @@ void main() {
     await s.unmarkWishBought(s.wishlist.single);
     // Deleted after buying by installments: the first expense and the bills go too, and come back with undo.
     await s.buyWishInInstallments(s.wishlist.single, first: 25000, each: 25000, count: 3, accountId: acc);
-    await s.deleteWish('tv');
+    var undo = await s.deleteWish('tv');
     expect(s.recurring.any((r) => r.id == 'inst-tv'), isFalse);
     expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
-    await s.restoreRow('recurring', 'inst-tv');
+    await undo();
     expect(s.recurring.any((r) => r.id == 'inst-tv'), isTrue);
+    expect((s.wishlist.single.bought, s.txns.any((t) => t.id == 'wish-tv')), (true, true));
+    // Purchase undone, then the item deleted and brought back: it stays not bought, its expense stays undone.
+    await s.unmarkWishBought(s.wishlist.single);
+    final balance = s.balanceOf(s.accounts.first.id);
+    undo = await s.deleteWish('tv');
+    await undo();
+    expect(s.wishlist.single.bought, isFalse);
+    expect(s.txns.any((t) => t.id == 'wish-tv'), isFalse);
+    expect(s.recurring.any((r) => r.id.startsWith('inst-tv')), isFalse);
+    expect(s.balanceOf(s.accounts.first.id), balance);
   });
 
   test('an operation\'s hour picked by hand is kept after saving, and can be changed', () async {
