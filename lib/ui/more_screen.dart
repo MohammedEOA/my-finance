@@ -1,3 +1,4 @@
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -28,7 +29,15 @@ import 'tools_screens.dart';
 import 'txns_screen.dart';
 import 'update_screen.dart';
 
-const appVersion = '0.9.6';
+/// The installed version, from the app's package (set at start by [loadAppVersion]).
+/// It was a constant left at 0.9.6, so the history and «ما الجديد» showed the wrong one.
+String appVersion = '';
+
+Future<void> loadAppVersion() async {
+  try {
+    appVersion = (await PackageInfo.fromPlatform()).version;
+  } catch (_) {}
+}
 
 /// One thing the «المزيد» page leads to; also what the search looks through.
 class _Entry {
@@ -523,11 +532,11 @@ class _Group extends StatelessWidget {
             onTap: () => open(const UpdateScreen()),
           ),
         ),
-        const AboutListTile(
-          icon: Icon(Icons.info_outline),
+        AboutListTile(
+          icon: const Icon(Icons.info_outline),
           applicationName: 'مالي',
           applicationVersion: appVersion,
-          child: Text('عن التطبيق'),
+          child: const Text('عن التطبيق'),
         ),
       ],
     };
