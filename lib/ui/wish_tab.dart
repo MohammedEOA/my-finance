@@ -155,18 +155,20 @@ class _WishTile extends StatelessWidget {
       if (w.requestedBy.isNotEmpty && w.requestedBy != me && !w.bought) 'طلبه ${st.nameOf(w.requestedBy)}',
       if (!w.bought)
         if (st.wishMonth(w.id) != null) wishScheduleText(st, w),
-      if (w.detail.isNotEmpty) w.detail,
       if (w.bought && w.boughtDate != null) 'اشتُري ${formatShortDate(w.boughtDate!)}',
-    ].join('\n');
+      if (w.bought && st.wishInstallments(w) != null) 'بالتقسيط',
+    ].join(' · ');
+    // One or two lines an item, so more fit on the screen; buying is inside its window.
     return ListTile(
-      leading: Checkbox(value: w.bought, onChanged: (v) => _toggle(context, v ?? false)),
+      dense: true,
+      visualDensity: VisualDensity.compact,
       title: Text(
         rank == null ? w.name : '$rank. ${w.name}',
         style: w.bought
             ? TextStyle(decoration: TextDecoration.lineThrough, color: Theme.of(context).colorScheme.outline)
             : null,
       ),
-      subtitle: sub.isEmpty ? null : Text(sub, maxLines: 3, overflow: TextOverflow.ellipsis),
+      subtitle: sub.isEmpty ? null : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: rank == null
           ? (w.price == null ? null : Text(formatMoney(w.price!)))
           : Row(
@@ -188,30 +190,27 @@ class _WishTile extends StatelessWidget {
             },
     );
   }
+}
 
-  Future<void> _toggle(BuildContext context, bool bought) async {
-    final s = context.read<AppState>();
-    if (!bought) {
-      await s.unmarkWishBought(w);
-      return;
-    }
-    final r = await askExpense(
-      context,
-      title: 'اشتريت «${w.name}»',
-      help: 'اكتب المبلغ لتسجيله مصروفاً، أو اتركه فارغاً إن سجّلته من قبل.',
-      amount: w.price,
-      categoryId: w.category == 'السيارة' ? s.categoryIdNamed(const ['صيانة السيارة', 'السيارة']) : null,
-      optional: true,
-    );
-    if (r == null) return;
-    await s.markWishBought(
-      w,
-      amount: r.amount > 0 ? r.amount : null,
-      accountId: r.accountId,
-      categoryId: r.categoryId,
-      date: r.date,
-    );
-  }
+/// «اشتريته»: marks it bought, with its price as an expense if written.
+Future<void> buyWish(BuildContext context, WishItem w) async {
+  final s = context.read<AppState>();
+  final r = await askExpense(
+    context,
+    title: 'اشتريت «${w.name}»',
+    help: 'اكتب المبلغ لتسجيله مصروفاً، أو اتركه فارغاً إن سجّلته من قبل.',
+    amount: w.price,
+    categoryId: w.category == 'السيارة' ? s.categoryIdNamed(const ['صيانة السيارة', 'السيارة']) : null,
+    optional: true,
+  );
+  if (r == null) return;
+  await s.markWishBought(
+    w,
+    amount: r.amount > 0 ? r.amount : null,
+    accountId: r.accountId,
+    categoryId: r.categoryId,
+    date: r.date,
+  );
 }
 
 Future<void> editWish(BuildContext context, WishItem? w, {String? category}) => showModalBottomSheet(
@@ -237,6 +236,14 @@ class _WishFormState extends State<_WishForm> {
     text: widget.w?.price == null ? '' : formatMoney(widget.w!.price!, withCurrency: false),
   );
   String? _error;
+
+  /// Closes the window, then [next] on the page under it.
+  void _then(Future<void> Function(BuildContext, WishItem) next) {
+    final nav = Navigator.of(context);
+    final w = widget.w!;
+    nav.pop();
+    next(nav.context, w);
+  }
 
   Future<void> _save() async {
     final pt = _price.text.trim();
@@ -345,15 +352,42 @@ class _WishFormState extends State<_WishForm> {
                 },
               ),
             if (widget.w != null && !widget.w!.bought)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        icon: const Icon(Icons.shopping_bag_outlined),
+                        label: const Text('اشتريته'),
+                        onPressed: () => _then((ctx, w) => buyWish(ctx, w)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.credit_score_outlined),
+                        label: const Text('بالتقسيط'),
+                        onPressed: () => _then(buyInInstallmentsSheet),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (widget.w != null && widget.w!.bought)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.credit_score_outlined),
-                title: const Text('شراء بالتقسيط'),
-                subtitle: const Text('القسط الأول اليوم، والباقي شهرياً'),
-                onTap: () {
+                leading: const Icon(Icons.undo),
+                title: Text(s.wishInstallments(widget.w!) != null ? 'إلغاء الشراء بالتقسيط' : 'إلغاء الشراء'),
+                subtitle: Text(
+                  s.wishInstallments(widget.w!) != null
+                      ? 'يعود لم يُشترَ، ويُحذف القسط الأول وفاتورة الأقساط الباقية'
+                      : 'يعود لم يُشترَ، ويُحذف مصروف شرائه إن سُجّل',
+                ),
+                onTap: () async {
                   final w = widget.w!;
                   Navigator.pop(context);
-                  buyInInstallmentsSheet(context, w);
+                  await s.unmarkWishBought(w);
                 },
               ),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

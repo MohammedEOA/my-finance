@@ -173,9 +173,15 @@ class HomeScreen extends StatelessWidget {
                 for (final d in _dueSoon(s))
                   ListTile(
                     dense: true,
-                    leading: const Icon(Icons.alarm),
+                    // Past its date: red, like a late bill.
+                    leading: Icon(Icons.alarm, color: _late(d.$2) ? expenseColor : null),
                     title: Text(d.$1.person),
-                    subtitle: Text('${formatShortDate(d.$2)} · ${formatMoney(d.$3)}'),
+                    subtitle: Text(
+                      _late(d.$2)
+                          ? 'متأخر منذ ${formatShortDate(d.$2)} · ${formatMoney(d.$3)}'
+                          : '${formatShortDate(d.$2)} · ${formatMoney(d.$3)}',
+                      style: _late(d.$2) ? const TextStyle(color: expenseColor, fontWeight: FontWeight.w600) : null,
+                    ),
                     onTap: () =>
                         Navigator.of(context)
                             .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: d.$1.id))),
@@ -430,6 +436,12 @@ class _SyncBadge extends StatelessWidget {
       onLongPress: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountScreen())),
     );
   }
+}
+
+/// Before today.
+bool _late(DateTime d) {
+  final n = DateTime.now();
+  return d.isBefore(DateTime(n.year, n.month, n.day));
 }
 
 /// Open debts due within the next 7 days (or already late).
