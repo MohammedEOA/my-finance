@@ -1739,12 +1739,26 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
-  /// Deletes it with its purchase: the expense and the installments still to come.
-  Future<void> deleteWish(String id) async {
+  /// Deletes it with its purchase: the expense and the installments still to
+  /// come. Returns its «تراجع»: what this deletion took away comes back, and
+  /// nothing else (an expense undone before stays undone).
+  Future<Future<void> Function()> deleteWish(String id) async {
     await _db.deleteRow('wishlist', id);
-    if (txns.any((t) => t.id == 'wish-$id')) await _db.deleteTxn('wish-$id');
-    await _dropBills(id);
+    final txn = txns.any((t) => t.id == 'wish-$id');
+    if (txn) await _db.deleteTxn('wish-$id');
+    final bills = [for (final r in _installmentBills(id)) r.id];
+    for (final b in bills) {
+      await _db.deleteRecurring(b);
+    }
     await _afterLocalChange();
+    return () async {
+      await _db.restoreRow('wishlist', id);
+      if (txn) await _db.restoreTxn('wish-$id');
+      for (final b in bills) {
+        await _db.restoreRow('recurring', b);
+      }
+      await _afterLocalChange();
+    };
   }
 
   /// Marks a wish as bought; with [amount] the purchase is also recorded as an expense.
