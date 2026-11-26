@@ -112,6 +112,57 @@ void main() {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
   }
 
+  testWidgets('late reasons: set up once, picked for a late trip, changed from its page', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    m.addExcuse(arrive: true);
+    m.editExcuse(m.excuses.last, 'زحمة طريق غير متوقعة');
+    m.addExcuse(arrive: true);
+    m.editExcuse(m.excuses.last, 'العميل غيّر الموقع');
+    m.addExcuse(arrive: false);
+    m.editExcuse(m.excuses.last, 'العميل طلب وقتاً إضافياً');
+    final due = DateTime(2026, 11, 26, 18);
+    final t = Trip(
+      id: 'late',
+      no: 3,
+      createdAt: due.subtract(const Duration(hours: 1)),
+      done: true,
+      dueAt: due,
+      doneAt: due.add(const Duration(minutes: 25)),
+      sessionEnd: due.add(const Duration(minutes: 25 + 90)),
+      specs: [TripSpec(sid: 'a', name: 'سارة')],
+      dests: [Dest(id: 'd', amount: 50000, hours: 1)],
+    );
+    m.trips.add(t);
+    await show(tester, s, m, const TripListsScreen());
+    await tester.scrollUntilVisible(find.text('عذر للمدة'), 300, scrollable: vscroll);
+    await tester.ensureVisible(find.text('أعذار التأخير'));
+    await settle(tester);
+    await tester.drag(vscroll, const Offset(0, 200));
+    await settle(tester);
+    await shot(tester, 'excuses-settings');
+
+    await show(tester, s, m, TripDetailScreen(tripId: t.id));
+    expect(find.text('بلا عذر (يُحسب)'), findsNWidgets(2));
+    await tester.tap(find.text('عذر التأخر في الوصول'));
+    await settle(tester);
+    await shot(tester, 'excuses-pick');
+    await tester.tap(find.text('زحمة طريق غير متوقعة'));
+    await settle(tester);
+    expect((t.excuseArrive, t.excuseArriveText, t.arriveCounted), (true, 'زحمة طريق غير متوقعة', 0));
+    await tester.tap(find.text('عذر زيادة المدة'));
+    await settle(tester);
+    await tester.tap(find.text('العميل طلب وقتاً إضافياً'));
+    await settle(tester);
+    expect((t.excuseSession, t.sessionLate), (true, 0));
+    await shot(tester, 'excuses-trip');
+    // Back to counted.
+    await tester.tap(find.text('عذر التأخر في الوصول'));
+    await settle(tester);
+    await tester.tap(find.text('لا يوجد عذر (يُحسب تأخيراً)'));
+    await settle(tester);
+    expect((t.excuseArrive, t.arriveCounted), (false, 25));
+  });
+
   testWidgets('session fees: set up once, ticked on a trip with its amount and account', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;
     m.addSessionFee('رسوم المنصة', 2000);

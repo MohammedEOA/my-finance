@@ -11,6 +11,7 @@ import '../models.dart';
 import '../store.dart';
 import '../text.dart';
 import 'measure_screen.dart';
+import 'report_screen.dart' show chooseExcuse, excuseLabel;
 import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes, minutesText;
 import 'widgets.dart';
 
@@ -109,6 +110,22 @@ class TripDetailScreen extends StatelessWidget {
     // Late past what is allowed: my arrival, or the session's length.
     final lateArrive = (t.arriveCounted ?? 0) > arriveGrace;
     final lateSession = (t.sessionLate ?? 0) > 0;
+    // Late at all (excused or not): a reason can be picked or changed.
+    final wasLateArrive = (t.arriveLate ?? 0) > arriveGrace;
+    final wasLateSession = (t.overMinutes ?? 0) > sessionGrace;
+    Widget excuseRow(bool arrive) {
+      final on = arrive ? t.excuseArrive : t.excuseSession;
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        leading: Icon(on ? Icons.verified_outlined : Icons.help_outline, size: 20),
+        title: Text(arrive ? 'عذر التأخر في الوصول' : 'عذر زيادة المدة'),
+        subtitle: Text(on ? excuseLabel(t, arrive: arrive) : 'بلا عذر (يُحسب)'),
+        trailing: const Icon(Icons.edit_outlined, size: 18),
+        onTap: () => chooseExcuse(context, t, arrive: arrive),
+      );
+    }
+
     final bad = app.tripMismatches([t]);
     return Scaffold(
       appBar: AppBar(title: Text(tripTitle(s, t))),
@@ -137,6 +154,7 @@ class TripDetailScreen extends StatelessWidget {
                   clockText(t.doneAt!),
                   color: lateArrive ? red : null,
                 ),
+              if (wasLateArrive) excuseRow(true),
               row('انتهت الجلسة', t.sessionEnd == null ? (t.inSession ? 'جارية' : '—') : clockText(t.sessionEnd!)),
               if (t.actualMinutes != null)
                 row(
@@ -144,6 +162,7 @@ class TripDetailScreen extends StatelessWidget {
                   '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}',
                   color: lateSession ? red : null,
                 ),
+              if (wasLateSession) excuseRow(false),
               row(
                 'المسافة',
                 t.km == 0

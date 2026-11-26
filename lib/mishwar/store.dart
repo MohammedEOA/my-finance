@@ -47,6 +47,9 @@ class MishwarStore extends ChangeNotifier {
   /// Fees some sessions carry («رسوم الجلسات» in the settings).
   List<SessionFee> sessionFees = [];
 
+  /// Accepted reasons for being late («أعذار التأخير» in the settings).
+  List<LateExcuse> excuses = [];
+
   /// Orders kept to finish later (e.g. the specialist isn't known yet).
   List<SavedDraft> drafts = [];
 
@@ -126,6 +129,7 @@ class MishwarStore extends ChangeNotifier {
     final tp = [for (final x in (j['tier_prices'] as List? ?? const [])) (x as num?)?.toInt() ?? 0];
     tierPrices = [for (var i = 0; i < districtTiers.length; i++) i < tp.length ? tp[i] : 0];
     sessionFees = [for (final e in list('session_fees')) SessionFee.fromJson(e)];
+    excuses = [for (final e in list('excuses')) LateExcuse.fromJson(e)];
     mapsKey = (j['maps_key'] ?? '') as String;
     smartModel = (j['smart_model'] ?? '') as String;
     drafts = [for (final e in list('drafts')) SavedDraft.fromJson(e)];
@@ -165,6 +169,7 @@ class MishwarStore extends ChangeNotifier {
     'rates': rates.toJson(),
     'tier_prices': tierPrices,
     'session_fees': [for (final f in sessionFees) f.toJson()],
+    'excuses': [for (final e in excuses) e.toJson()],
     'maps_key': mapsKey,
     'smart_model': smartModel,
     'drafts': drafts.map((e) => e.toJson()).toList(),
@@ -394,6 +399,38 @@ class MishwarStore extends ChangeNotifier {
       for (final d in t.dests) {
         if (d.districtId == x.id) d.fee = districtPrice(x);
       }
+    }
+    save(now: true);
+  }
+
+  void addExcuse({required bool arrive}) {
+    excuses.add(LateExcuse(id: newId(), text: '', arrive: arrive));
+    save();
+  }
+
+  void editExcuse(LateExcuse e, String text) {
+    e.text = text;
+    save();
+  }
+
+  void deleteExcuse(LateExcuse e) {
+    excuses.remove(e);
+    save();
+  }
+
+  /// The accepted reasons for my arrivals ([arrive]) or for sessions' length.
+  List<LateExcuse> excusesFor({required bool arrive}) =>
+      excuses.where((e) => e.arrive == arrive && e.text.trim().isNotEmpty).toList();
+
+  /// Excuses [t]'s late arrival ([arrive]) or long session with [reason]
+  /// (null: counted again).
+  void setExcuse(Trip t, {required bool arrive, String? reason}) {
+    if (arrive) {
+      t.excuseArrive = reason != null;
+      t.excuseArriveText = reason ?? '';
+    } else {
+      t.excuseSession = reason != null;
+      t.excuseSessionText = reason ?? '';
     }
     save(now: true);
   }

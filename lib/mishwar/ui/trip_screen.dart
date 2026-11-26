@@ -1759,6 +1759,10 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   // The kilometres for the reports, in the background.
   unawaited(store.measure(t).catchError((Object _) => false));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
+  // Late past what is allowed: a reason from his list, if he has one.
+  if (context.mounted && (t.arriveLate ?? 0) > arriveGrace && store.excusesFor(arrive: true).isNotEmpty) {
+    await chooseExcuse(context, t, arrive: true);
+  }
   return true;
 }
 
@@ -2643,6 +2647,11 @@ Future<void> endSession(BuildContext context, Trip t) async {
   await s.endSession(t, back: back2);
   context = ctx;
   if (!context.mounted) return;
+  // The session went over what is allowed: a reason from his list, if he has one.
+  if ((t.overMinutes ?? 0) > sessionGrace && s.excusesFor(arrive: false).isNotEmpty) {
+    await chooseExcuse(context, t, arrive: false);
+    if (!context.mounted) return;
+  }
   if ((choice == 'next' || choice == 'both') && s.active == null && s.drafts.isNotEmpty) {
     await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
   }

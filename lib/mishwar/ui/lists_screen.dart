@@ -56,6 +56,7 @@ class TripListsScreen extends StatelessWidget {
           const _PlacesCard(),
           _RatesCard(rates: s.rates),
           const _FeesCard(),
+          const _ExcusesCard(),
           const MapsKeyCard(),
           const SmartCard(),
           Section(
@@ -1486,6 +1487,50 @@ class _FeesCard extends StatelessWidget {
           icon: const Icon(Icons.add),
           label: const Text('رسوم جديدة'),
         ),
+      ],
+    );
+  }
+}
+
+/// «أعذار التأخير»: accepted reasons, some for my arrival, some for a
+/// session's length; picked when a trip is late, and not counted then.
+class _ExcusesCard extends StatelessWidget {
+  const _ExcusesCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final small = Theme.of(context).textTheme.bodySmall;
+    List<Widget> group(bool arrive) => [
+      Text(arrive ? 'تأخري في الوصول' : 'زيادة مدة الجلسة', style: Theme.of(context).textTheme.titleSmall),
+      for (final e in s.excuses.where((e) => e.arrive == arrive))
+        Row(
+          key: ValueKey('excuse-${e.id}'),
+          children: [
+            Expanded(
+              child: FieldText(value: e.text, label: 'العذر', onChanged: (v) => s.editExcuse(e, v)),
+            ),
+            IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: () => s.deleteExcuse(e)),
+          ],
+        ),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          onPressed: () => s.addExcuse(arrive: arrive),
+          icon: const Icon(Icons.add, size: 18),
+          label: Text(arrive ? 'عذر للوصول' : 'عذر للمدة'),
+        ),
+      ),
+    ];
+    return Section(
+      title: 'أعذار التأخير',
+      children: [
+        Text(
+          'إذا تأخرت أكثر من المسموح تُعرض هذه الأعذار لتختار منها، أو لا تختار إن لم يكن هناك عذر. العذر المقبول لا يُحسب تأخيراً، ويمكن تغييره من سجل المشاوير.',
+          style: small,
+        ),
+        ...group(true),
+        ...group(false),
       ],
     );
   }

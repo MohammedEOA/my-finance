@@ -587,6 +587,19 @@ int hourBlocks(double hours) => hours <= 1 ? 1 : hours.ceil();
 /// each half hour counts (1.5 hours = 1.5, 1.75 = 2, 2 = 2).
 double specUnits(double hours) => hours <= 1 ? 1 : (hours * 2).ceil() / 2;
 
+/// An accepted reason for being late, set up in the freelance settings:
+/// for my arrival ([arrive]) or for a session's length.
+class LateExcuse {
+  String id;
+  String text;
+  bool arrive;
+  LateExcuse({required this.id, required this.text, required this.arrive});
+
+  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'arrive': arrive};
+  factory LateExcuse.fromJson(Map<String, dynamic> j) =>
+      LateExcuse(id: '${j['id']}', text: '${j['text'] ?? ''}', arrive: j['arrive'] == true);
+}
+
 /// A fee some sessions carry, paid to someone else out of the session's money
 /// (set up once in the freelance settings with its usual amount).
 class SessionFee {
@@ -720,6 +733,10 @@ class Trip {
   bool excuseArrive;
   bool excuseSession;
 
+  /// The reason picked for each (empty: «ليس بسببه» with no reason, or none).
+  String excuseArriveText;
+  String excuseSessionText;
+
   Trip({
     required this.id,
     required this.no,
@@ -752,6 +769,8 @@ class Trip {
     this.manualOrder = false,
     this.excuseArrive = false,
     this.excuseSession = false,
+    this.excuseArriveText = '',
+    this.excuseSessionText = '',
     List<TripCharge>? charges,
   }) : specs = specs ?? [],
        dests = dests ?? [],
@@ -848,6 +867,8 @@ class Trip {
     'manualOrder': manualOrder,
     'excuseArrive': excuseArrive,
     'excuseSession': excuseSession,
+    'excuseArriveText': excuseArriveText,
+    'excuseSessionText': excuseSessionText,
   };
 
   factory Trip.fromJson(Map<String, dynamic> j) => Trip(
@@ -885,6 +906,8 @@ class Trip {
     manualOrder: j['manualOrder'] == true,
     excuseArrive: j['excuseArrive'] == true,
     excuseSession: j['excuseSession'] == true,
+    excuseArriveText: '${j['excuseArriveText'] ?? ''}',
+    excuseSessionText: '${j['excuseSessionText'] ?? ''}',
   );
 }
 
