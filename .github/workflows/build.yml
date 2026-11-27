@@ -113,24 +113,8 @@ jobs:
           # «إلزامي» on the commit's first line, never «غير إلزامي» (.github/scripts, tested in test/ci_scripts_test.dart).
           min=$(.github/scripts/min_build.sh "$body" "$COMMIT_MSG" "${{ github.run_number }}")
           prompt=$(bash .github/scripts/prompt_update.sh "$COMMIT_MSG")
-          notes="$notes"
-          for i in 1 2 3; do
-            gh release create "build-${{ github.run_number }}" my-finance.apk \
-              --repo MohammedEOA/my-finance-releases \
-              --title "$ver (${{ github.run_number }})" --notes "$notes" --latest && exit 0
-            sleep 20
-          done
-          exit 1
-\n\n'"prompt_update: $prompt"
-          [ -z "$min" ] || notes="$notes"
-          for i in 1 2 3; do
-            gh release create "build-${{ github.run_number }}" my-finance.apk \
-              --repo MohammedEOA/my-finance-releases \
-              --title "$ver (${{ github.run_number }})" --notes "$notes" --latest && exit 0
-            sleep 20
-          done
-          exit 1
-\n\n'"min_build: $min"
+          notes="$notes"$'\n\n'"prompt_update: $prompt"
+          [ -z "$min" ] || notes="$notes"$'\n\n'"min_build: $min"
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \
               --repo MohammedEOA/my-finance-releases \
