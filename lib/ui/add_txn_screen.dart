@@ -451,6 +451,48 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     return parseMoney(t);
   }
 
+  List<Debt> _openTrusts(AppState s) =>
+      s.debts.where((d) => d.trust && d.direction == DebtDirection.iOwe && s.remainingOf(d) > 0).toList();
+
+  /// Records the money that went out as a hand-over of a trust, from this
+  /// account: the trust goes down by it, no expense is written.
+  Future<void> _handOverTrust(AppState s) async {
+    final amount = parseMoney(_amount.text);
+    final account = _accountId;
+    if (amount == null || amount <= 0 || account == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر الحساب واكتب المبلغ أولاً')));
+      return;
+    }
+    final trusts = _openTrusts(s);
+    final d = await showModalBottomSheet<Debt>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('أمانة من؟')),
+            for (final d in trusts)
+              ListTile(
+                leading: const Icon(Icons.handshake_outlined),
+                title: Text(d.person),
+                subtitle: Text('المتبقي ${formatMoney(s.remainingOf(d))}'),
+                enabled: amount <= s.remainingOf(d),
+                onTap: () => Navigator.of(ctx).pop(d),
+              ),
+            if (trusts.every((d) => amount > s.remainingOf(d)))
+              const ListTile(subtitle: Text('المبلغ أكبر من المتبقي في كل أمانة؛ عدّل المبلغ أو الأمانة أولاً.')),
+          ],
+        ),
+      ),
+    );
+    if (d == null || !mounted) return;
+    final nav = Navigator.of(context);
+    await s.addPayment(d, amount, account, _date, _note.text.trim(), fee: false);
+    if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
+    if (mounted) nav.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -708,8 +750,25 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
             ],
+            // Money that went out to hand over a trust: a payment of it, not an expense.
+            if ((widget.bankMessage != null || widget.fromStatement != null) &&
+                widget.existing == null &&
+                _kind == TxnKind.expense &&
+                _openTrusts(s).isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.handshake_outlined),
+                  label: const Text('هذا تسليم أمانة'),
+                  onPressed: () => _handOverTrust(s),
+                ),
+              ),
+            ],
             // Money that came in for someone else: a trust, not income.
-            if (widget.bankMessage != null && _kind == TxnKind.income) ...[
+            if ((widget.bankMessage != null || widget.fromStatement != null) &&
+                widget.existing == null &&
+                _kind == TxnKind.income) ...[
               const SizedBox(height: 8),
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -730,7 +789,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                       ),
                     );
                     if (saved != true) return;
-                    await BankInbox.remove(widget.bankMessage!.id);
+                    if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
                     if (mounted) nav.pop();
                   },
                 ),

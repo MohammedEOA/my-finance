@@ -255,21 +255,28 @@ mixin FinanceQueries {
 
   /// Money kept for others (أمانات) still not handed over: all of it, or what
   /// sits in [accountId] (put in there less handed over from there).
+  /// Trust money still to hand over. For one account: what came into it,
+  /// less what was handed over from it; a hand-over from another account is
+  /// taken from the accounts that received it, in proportion, so the
+  /// accounts never hold more trust than is still owed.
   int trustHeld([String? accountId]) {
     var total = 0;
     for (final d in debts) {
       if (!d.trust || d.direction != DebtDirection.iOwe || isClosed(d)) continue;
+      final left = remainingOf(d);
       if (accountId == null) {
-        total += remainingOf(d);
+        total += left;
         continue;
       }
-      var here = 0;
+      final net = <String, int>{};
       for (final t in txnsOfDebt(d.id)) {
-        if (t.accountId != accountId) continue;
-        if (t.kind == d.openingKind) here += t.amount;
-        if (t.kind == d.paymentKind) here -= t.amount;
+        if (t.kind == d.openingKind) net[t.accountId] = (net[t.accountId] ?? 0) + t.amount;
+        if (t.kind == d.paymentKind) net[t.accountId] = (net[t.accountId] ?? 0) - t.amount;
       }
-      if (here > 0) total += here;
+      final here = net[accountId] ?? 0;
+      if (here <= 0 || left <= 0) continue;
+      final positive = net.values.where((v) => v > 0).fold(0, (a, b) => a + b);
+      total += positive <= left ? here : (here * left / positive).round();
     }
     return total;
   }
