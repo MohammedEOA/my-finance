@@ -5,6 +5,7 @@ import '../../state/app_state.dart';
 import '../../ui/freelance_screen.dart' show forName, weekLabel;
 import '../../state/freelance.dart';
 import '../../ui/search_box.dart';
+import '../../ui/month_archive.dart';
 import '../../util/format.dart';
 import '../finance.dart';
 import '../models.dart';
@@ -444,6 +445,36 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
           ? InputChip(label: Text(label), selected: true, onPressed: tap, onDeleted: clear)
           : FilterChip(label: Text(label), selected: on, onSelected: (_) => tap()),
     );
+    List<Widget> week(List<MapEntry<DateTime, List<Trip>>> entries) => [
+      for (final e in entries) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(weekLabel(e.key), style: theme.textTheme.titleSmall),
+              Text(
+                [
+                  '${e.value.length} مشوار',
+                  'للعمل الحر ${formatMoney(e.value.fold(0, (a, t) => a + t.remaining))}',
+                  if (!_filtered && weeks[e.key] != null) ...[
+                    'سددت ${formatMoney(weeks[e.key]!.covered - app.freelanceWeekCosts(e.key))}',
+                    'المتبقي ${formatMoney(weeks[e.key]!.left)}',
+                  ],
+                ].join(' · '),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Column(
+            children: [for (final t in e.value) TripRow(trip: t, shared: _sid != null)],
+          ),
+        ),
+      ],
+    ];
     return Scaffold(
       appBar: AppBar(title: const Text('سجل المشاوير')),
       body: ListView(
@@ -572,34 +603,16 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
                 textAlign: TextAlign.center,
               ),
             ),
-          for (final e in byWeek.entries) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(weekLabel(e.key), style: theme.textTheme.titleSmall),
-                  Text(
-                    [
-                      '${e.value.length} مشوار',
-                      'للعمل الحر ${formatMoney(e.value.fold(0, (a, t) => a + t.remaining))}',
-                      if (!_filtered && weeks[e.key] != null) ...[
-                        'سددت ${formatMoney(weeks[e.key]!.covered - app.freelanceWeekCosts(e.key))}',
-                        'المتبقي ${formatMoney(weeks[e.key]!.left)}',
-                      ],
-                    ].join(' · '),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            Card(
-              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Column(
-                children: [for (final t in e.value) TripRow(trip: t, shared: _sid != null)],
-              ),
-            ),
-          ],
+          // A search shows every match together; otherwise finished months are archived.
+          ...(_filtered
+              ? week(byWeek.entries.toList())
+              : monthArchive<MapEntry<DateTime, List<Trip>>>(
+                  context,
+                  byWeek.entries.toList(),
+                  (e) => e.key,
+                  week,
+                  summary: (l) => '${l.fold(0, (a, e) => a + e.value.length)} مشوار',
+                )),
         ],
       ),
     );

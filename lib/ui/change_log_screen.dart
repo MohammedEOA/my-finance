@@ -5,6 +5,8 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'feedback.dart';
+import 'month_archive.dart';
+import 'month_lock.dart';
 import 'widgets.dart';
 
 /// Every transaction that was edited or deleted, newest first.
@@ -26,11 +28,17 @@ class ChangeLogScreen extends StatelessWidget {
           if (list.isEmpty) {
             return const EmptyHint(icon: Icons.history, text: 'لم تُعدَّل أو تُحذف أي عملية بعد.');
           }
-          return ListView.separated(
+          return ListView(
             padding: const EdgeInsets.only(bottom: 32),
-            itemCount: list.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, i) => _ChangeTile(list[i]),
+            children: monthArchive<TxnChange>(
+              context,
+              list,
+              (c) => c.at,
+              (l) => [
+                for (final (i, c) in l.indexed) ...[if (i > 0) const Divider(height: 1), _ChangeTile(c)],
+              ],
+              summary: (l) => '${l.length} تعديل أو حذف',
+            ),
           );
         },
       ),
@@ -94,6 +102,7 @@ class _ChangeTile extends StatelessWidget {
               child: TextButton.icon(
                 style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
                 onPressed: () async {
+                  if (!await mayTouch(context, b)) return;
                   await s.restoreTxn(c.txnId);
                   showMessage('رجعت العملية كما كانت');
                 },

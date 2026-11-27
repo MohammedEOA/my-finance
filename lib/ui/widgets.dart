@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../util/format.dart';
 import 'add_txn_screen.dart';
 import 'debt_detail_screen.dart';
+import 'month_archive.dart';
 
 const incomeColor = Color(0xFF2E7D32);
 const expenseColor = Color(0xFFC62828);
@@ -211,7 +212,10 @@ class EmptyHint extends StatelessWidget {
 class MonthBar extends StatelessWidget {
   final DateTime month;
   final ValueChanged<DateTime> onChanged;
-  const MonthBar({super.key, required this.month, required this.onChanged});
+
+  /// Months with records: a tap on the month's name opens the archive with them.
+  final Set<DateTime>? archive;
+  const MonthBar({super.key, required this.month, required this.onChanged, this.archive});
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +229,17 @@ class MonthBar extends StatelessWidget {
           icon: const Icon(Icons.chevron_right),
           onPressed: () => onChanged(DateTime(month.year, month.month - 1)),
         ),
-        Text(formatMonth(month), style: Theme.of(context).textTheme.titleMedium),
+        if (archive == null)
+          Text(formatMonth(month), style: Theme.of(context).textTheme.titleMedium)
+        else
+          TextButton.icon(
+            onPressed: () async {
+              final m = await pickArchiveMonth(context, month, withRecords: archive!);
+              if (m != null) onChanged(m);
+            },
+            icon: const Icon(Icons.inventory_2_outlined, size: 18),
+            label: Text(formatMonth(month), style: Theme.of(context).textTheme.titleMedium),
+          ),
         IconButton(
           tooltip: 'الشهر التالي',
           icon: const Icon(Icons.chevron_left),
