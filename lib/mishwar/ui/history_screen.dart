@@ -609,7 +609,8 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
               : monthArchive<MapEntry<DateTime, List<Trip>>>(
                   context,
                   byWeek.entries.toList(),
-                  (e) => e.key,
+                  // The running week stays open, even when it began last month.
+                  (e) => e.key == TripMoney.weekOfMoment(DateTime.now()) ? DateTime.now() : e.key,
                   week,
                   summary: (l) => '${l.fold(0, (a, e) => a + e.value.length)} مشوار',
                 )),
