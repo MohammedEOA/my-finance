@@ -1613,6 +1613,15 @@ class MishwarStore extends ChangeNotifier {
   }) async {
     t.done = true;
     t.doneAt = DateTime.now();
+    // A reopened trip arrives again: the session starts now, so the old end
+    // (and the way back after it) no longer stands until «انتهت الجلسة».
+    if (t.sessionEnd != null && t.sessionEnd!.isBefore(t.doneAt!)) {
+      t.sessionEnd = null;
+      t.returned = false;
+      t.kmReturn = 0;
+      t.excuseSession = false;
+      t.excuseSessionText = '';
+    }
     t.dueAt = dueOf(t, t.doneAt!);
     t.fin = fin;
     t.accountId = accountId;

@@ -546,4 +546,16 @@ void main() {
     );
     expect(m.returnThenNext(t, next).map((p) => p.text), [d1.text, a.text, c.text, d2.text]);
   });
+
+  test('a reopened trip that arrives again starts a new session, not an ended one', () async {
+    final t = trip();
+    m.trips.add(t);
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k', accountId: cash);
+    await m.endSession(t, at: DateTime.now().subtract(const Duration(minutes: 1)));
+    expect(t.sessionEnd, isNotNull);
+    await m.reopen(t);
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k2', accountId: cash);
+    expect(t.sessionEnd, isNull, reason: 'ended only by «انتهت الجلسة»');
+    expect(t.returned, isFalse);
+  });
 }
