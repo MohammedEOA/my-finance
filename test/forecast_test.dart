@@ -297,8 +297,11 @@ void main() {
     expect(s.trustHeld(), 200000);
     expect(s.trustHeld(bank), 200000, reason: 'it came into the bank, less what was handed over from the cash');
     expect(s.trustHeld(cash), 0, reason: 'handed over from the cash: never below nothing');
-    expect(s.txns.where((t) => t.debtId == 'amana').every((t) => t.kind != TxnKind.income && t.kind != TxnKind.expense), isTrue,
-        reason: 'no income and no expense from a trust');
+    expect(
+      s.txns.where((t) => t.debtId == 'amana').every((t) => t.kind != TxnKind.income && t.kind != TxnKind.expense),
+      isTrue,
+      reason: 'no income and no expense from a trust',
+    );
 
     final plan = s.planFor(DateTime(n.year, n.month));
     expect(plan.debtsOut.where((l) => l.debtId == 'amana'), isEmpty, reason: 'the trust is not the month\'s money');
