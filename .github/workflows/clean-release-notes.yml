@@ -26,20 +26,8 @@ jobs:
             [ -n "$notes" ] || notes="نسخة $ver من تطبيق مالي"
             min=$(printf '%s\n' "$body" | grep -oE 'min_build: *[0-9]+' | tail -n 1 || true)
             prompt=$(printf '%s\n' "$body" | grep -xE 'prompt_update: *[01]' | tail -n 1 || true)
-            [ -z "$prompt" ] || notes="$notes"
-            if [ "$notes" != "$body" ]; then
-              echo "cleaning $name"
-              gh api -X PATCH "repos/$repo/releases/$id" -f body="$notes" >/dev/null
-            fi
-          done
-\n\n'"$prompt"
-            [ -z "$min" ] || notes="$notes"
-            if [ "$notes" != "$body" ]; then
-              echo "cleaning $name"
-              gh api -X PATCH "repos/$repo/releases/$id" -f body="$notes" >/dev/null
-            fi
-          done
-\n\n'"$min"
+            [ -z "$prompt" ] || notes="$notes"$'\n\n'"$prompt"
+            [ -z "$min" ] || notes="$notes"$'\n\n'"$min"
             if [ "$notes" != "$body" ]; then
               echo "cleaning $name"
               gh api -X PATCH "repos/$repo/releases/$id" -f body="$notes" >/dev/null
