@@ -2677,7 +2677,10 @@ Future<void> endSession(BuildContext context, Trip t) async {
   // The way back opens first: once the session ends its card (this context) is gone.
   final pts = s.returnPoints(t);
   final back2 = choice == 'back' || choice == 'both';
-  if (back2 && pts.length >= 2) unawaited(openLink(routeUrl(pts.sublist(1), origin: pts.first)));
+  // Both: one route, the specialists home and on to the next trip.
+  final after = choice == 'both' ? s.openTrips.where((o) => o.id != t.id).firstOrNull : null;
+  final way = after == null ? pts : s.returnThenNext(t, after);
+  if (back2 && way.length >= 2) unawaited(openLink(routeUrl(way.sublist(1), origin: way.first)));
   final ctx = Navigator.of(context).context;
   await s.endSession(t, back: back2);
   context = ctx;
