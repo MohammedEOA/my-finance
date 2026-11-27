@@ -523,4 +523,27 @@ void main() {
     expect(balance(), before, reason: 'no account is asked: nothing came in or went out');
     expect(s.freelanceOwed, -3000, reason: 'my fee comes off what they owe');
   });
+
+  test('specialists home then the next trip: one route, those going on stay in the car', () {
+    const d1 = LatLng(21.50, 39.20), d2 = LatLng(21.60, 39.10);
+    const a = LatLng(21.51, 39.21), b = LatLng(21.52, 39.22), c = LatLng(21.58, 39.12);
+    final t = trip(
+      specs: [
+        TripSpec(sid: 'a', name: 'سارة', from: a),
+        TripSpec(sid: 'b', name: 'نورة', from: b),
+      ],
+      dests: [Dest(id: 'd', amount: 50000, loc: d1)],
+    );
+    final next = Trip(
+      id: 't2',
+      no: 8,
+      createdAt: DateTime.now(),
+      specs: [
+        TripSpec(sid: 'b', name: 'نورة', from: b),
+        TripSpec(sid: 'c', name: 'ليلى', from: c),
+      ],
+      dests: [Dest(id: 'e', amount: 50000, loc: d2)],
+    );
+    expect(m.returnThenNext(t, next).map((p) => p.text), [d1.text, a.text, c.text, d2.text]);
+  });
 }

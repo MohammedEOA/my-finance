@@ -856,6 +856,20 @@ class MishwarStore extends ChangeNotifier {
     return [from, ...bestOrder(homes, (p) => p, origin: from)];
   }
 
+  /// «أرجع المختصين ثم المشوار التالي»: one route from this customer, past the
+  /// homes of the specialists not going on to [next], then [next]'s pickups
+  /// and customer. Those going on stay in the car.
+  List<LatLng> returnThenNext(Trip t, Trip next) {
+    final from = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final going = {for (final x in next.specs) x.sid};
+    final homes = [
+      for (final x in t.specs)
+        if (!going.contains(x.sid)) ?backLoc(x),
+    ];
+    final ahead = _routePoints(next, inCar: {for (final x in t.specs) x.sid}, drops: false);
+    return [?from, ...bestOrder(homes, (p) => p, origin: from), ...ahead];
+  }
+
   /// «انتهت الجلسة»: the real length is kept; with [back] the drive taking the
   /// specialists home is counted too.
   Future<void> endSession(
@@ -1508,11 +1522,12 @@ class MishwarStore extends ChangeNotifier {
     t.specs = [...here, ...bestOrder(withLoc, (s) => pickLoc(s)!, origin: start, target: target), ...without];
   }
 
-  List<LatLng> _routePoints(Trip t) => [
-    ...dropsFirst(t),
+  /// [inCar]: specialists already with me (from the trip before), not picked up.
+  List<LatLng> _routePoints(Trip t, {Set<String> inCar = const {}, bool drops = true}) => [
+    if (drops) ...dropsFirst(t),
     for (var i = 0; i < t.specs.length; i++) ...[
       if (t.via != null && t.viaAt == i) t.via!,
-      if (!carried(t).contains(t.specs[i].sid)) ?pickLoc(t.specs[i]),
+      if (!carried(t).contains(t.specs[i].sid) && !inCar.contains(t.specs[i].sid)) ?pickLoc(t.specs[i]),
     ],
     if (t.via != null && t.viaAt >= t.specs.length) t.via!,
     for (final d in t.dests) ?d.loc,
