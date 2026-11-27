@@ -452,7 +452,19 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   }
 
   List<Debt> _openTrusts(AppState s) =>
-      s.debts.where((d) => d.trust && d.direction == DebtDirection.iOwe && s.remainingOf(d) > 0).toList();
+      s.debts.where((d) => d.trust && d.direction == DebtDirection.iOwe && s.remainingOf(d) > 0).toList()
+        ..sort((a, b) => a.startDate.compareTo(b.startDate));
+
+  /// Tells two trusts of the same person apart: received when, into which
+  /// account, what is left, and its note.
+  String _trustLine(AppState s, Debt d) {
+    final into = s.account(s.openingTxnOf(d)?.accountId)?.name;
+    final note = d.note.trim();
+    return [
+      'استُلمت ${formatShortDate(d.startDate)}${into != null ? ' في $into' : ''} · المتبقي ${formatMoney(s.remainingOf(d))}',
+      if (note.isNotEmpty) note,
+    ].join('\n');
+  }
 
   /// Records the money that went out as a hand-over of a trust, from this
   /// account: the trust goes down by it, no expense is written.
@@ -476,7 +488,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
               ListTile(
                 leading: const Icon(Icons.handshake_outlined),
                 title: Text(d.person),
-                subtitle: Text('المتبقي ${formatMoney(s.remainingOf(d))}'),
+                subtitle: Text(_trustLine(s, d)),
+                isThreeLine: d.note.trim().isNotEmpty,
                 enabled: amount <= s.remainingOf(d),
                 onTap: () => Navigator.of(ctx).pop(d),
               ),
