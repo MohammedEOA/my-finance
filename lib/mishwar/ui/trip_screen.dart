@@ -2558,14 +2558,29 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
   final s = context.read<MishwarStore>();
   var start = t.doneAt ?? DateTime.now();
   DateTime? end = t.sessionEnd;
+  var pickingTime = false;
   final ok = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (c) => StatefulBuilder(
       builder: (c, set) {
-        Future<TimeOfDay?> pick(DateTime at, String help) =>
-            showTimePicker(context: c, initialTime: TimeOfDay.fromDateTime(at), helpText: help);
+        Future<TimeOfDay?> pick(DateTime at, String help) async {
+          if (pickingTime) return null;
+          set(() => pickingTime = true);
+          try {
+            return await showTimePicker(
+              context: c,
+              initialTime: TimeOfDay.fromDateTime(at),
+              helpText: help,
+              confirmText: 'اعتماد الوقت',
+              cancelText: 'إلغاء',
+              barrierDismissible: false,
+            );
+          } finally {
+            if (c.mounted) set(() => pickingTime = false);
+          }
+        }
         final len = end?.difference(start).inMinutes;
         return SafeArea(
           child: Padding(
@@ -2584,7 +2599,7 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                   trailing: Text(clockText(start), style: const TextStyle(fontWeight: FontWeight.w700)),
                   onTap: () async {
                     final x = await pick(start, 'بدأت الجلسة');
-                    if (x == null) return;
+                    if (x == null || !c.mounted) return;
                     var v = _onDay(start, x);
                     if (v.isAfter(DateTime.now())) v = v.subtract(const Duration(days: 1));
                     set(() {
@@ -2606,7 +2621,7 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                   ),
                   onTap: () async {
                     final x = await pick(end ?? start.add(Duration(minutes: t.plannedMinutes)), 'انتهت الجلسة');
-                    if (x == null) return;
+                    if (x == null || !c.mounted) return;
                     var v = _onDay(start, x);
                     if (!v.isAfter(start)) v = v.add(const Duration(days: 1));
                     set(() => end = v);
@@ -2622,7 +2637,16 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                       ? 'المحددة ${minutesText(t.plannedMinutes)}'
                       : 'المحددة ${minutesText(t.plannedMinutes)} · استغرقت ${minutesText(len)}',
                 ),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ')),
+                Visibility(
+                  visible: !pickingTime,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('حفظ أوقات الجلسة'),
+                  ),
+                ),
               ],
             ),
           ),
