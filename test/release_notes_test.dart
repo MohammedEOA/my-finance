@@ -29,6 +29,10 @@ void main() {
     const u = UpdateInfo(72, '0.9.25', '', '• شيء\n\nmin_build: 72');
     expect((u.minBuild, u.shownNotes), (72, '• شيء'));
     expect(const UpdateInfo(73, '', '', '• شيء').minBuild, 0);
+    // All its notes were freelance: the public body is only the default line.
+    expect(const UpdateInfo(76, '0.9.29', '', 'نسخة 0.9.29 من تطبيق مالي').nothingPublic, isTrue);
+    expect(const UpdateInfo(76, '0.9.29', '', 'نسخة 0.9.29 من تطبيق مالي\n\nmin_build: 76').nothingPublic, isTrue);
+    expect(const UpdateInfo(76, '0.9.29', '', '• شيء').nothingPublic, isFalse);
   });
 
   testWidgets('an optional update asks «حدّث الآن» or «لاحقاً»', (t) async {

@@ -104,6 +104,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
     // Optional: asked once per build until the app is closed («لاحقاً»).
     if (_laterBuild == u.build || !mounted) return;
+    // Only freelance changes: the others are not asked (it stays in «تحديث التطبيق»).
+    if (!s.freelanceVisible && u.nothingPublic) return;
     _updateShown = true;
     final now = await showDialog<bool>(context: context, builder: (_) => UpdateDialog(u));
     _updateShown = false;

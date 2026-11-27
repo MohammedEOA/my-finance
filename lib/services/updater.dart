@@ -24,6 +24,10 @@ class UpdateInfo {
 
   /// The notes to show.
   String get shownNotes => notes.replaceAll(_min, '').trim();
+
+  /// Nothing in it for everyone: its notes were all about the freelance work
+  /// (left out of the public notes, CI then writes «نسخة X من تطبيق مالي»).
+  bool get nothingPublic => shownNotes.isEmpty || RegExp(r'^نسخة [\d.]+ من تطبيق مالي$').hasMatch(shownNotes);
 }
 
 /// Checks the public releases repository for a newer build than this one.
