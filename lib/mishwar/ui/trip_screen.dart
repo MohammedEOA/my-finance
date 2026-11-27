@@ -2465,14 +2465,40 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
 }
 
 /// «A session in progress»: its set length, the time so far, and «انتهت الجلسة».
-class SessionCard extends StatelessWidget {
+class SessionCard extends StatefulWidget {
   final Trip trip;
   const SessionCard({super.key, required this.trip});
 
   @override
+  State<SessionCard> createState() => _SessionCardState();
+}
+
+class _SessionCardState extends State<SessionCard> {
+  late final Timer _timer;
+  int? _displayedMinutes;
+
+  int get _elapsedMinutes => DateTime.now().difference(widget.trip.doneAt!).inMinutes;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final elapsed = _elapsedMinutes;
+      if (elapsed != _displayedMinutes) setState(() => _displayedMinutes = elapsed);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final t = trip;
-    final so = DateTime.now().difference(t.doneAt!).inMinutes;
+    final t = widget.trip;
+    final so = _elapsedMinutes;
+    _displayedMinutes = so;
     final over = so - t.plannedMinutes;
     final at = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
     return Section(
