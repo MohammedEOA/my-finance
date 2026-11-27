@@ -125,7 +125,6 @@ class TripScreen extends StatefulWidget {
 }
 
 class _TripScreenState extends State<TripScreen> {
-  LatLng? _here;
   final _scroll = ScrollController();
   PageController? _pages;
   bool _left = false;
@@ -266,7 +265,9 @@ class _TripScreenState extends State<TripScreen> {
 
   List<Widget> _trip(MishwarStore s, Trip t) {
     final owed = context.watch<AppState>().freelanceOwed;
-    final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? _here : t.startLoc);
+    // From «موقعي»: no start in the link, so Google Maps starts where the phone is
+    // when the route is opened (not where it was when the order was set).
+    final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? null : t.startLoc);
     final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
@@ -652,7 +653,6 @@ class _TripScreenState extends State<TripScreen> {
       toast(context, 'جاري تحديد موقعك…');
       final here = await currentLocation();
       if (!mounted) return;
-      setState(() => _here = here);
       if (here == null) {
         s.orderSpecs(t);
         s.save(now: true);
