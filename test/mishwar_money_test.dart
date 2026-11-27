@@ -511,4 +511,16 @@ void main() {
       'Massage for 2 persons (1 hour each)\nMassage (1.5 hours)',
     );
   });
+
+  test('prepaid with every specialist on the account: «وصلت» moves no money in any account', () async {
+    final t = trip(
+      specs: [TripSpec(sid: 'c', name: 'أحمد', male: true, amount: 10000, paidNow: false)],
+      dests: [Dest(id: 'd', amount: 50000, fee: 3000, prepaid: true)],
+    );
+    expect((t.collected, t.paidNow), (0, 0));
+    final before = balance();
+    await s.recordTrip(t, cash);
+    expect(balance(), before, reason: 'no account is asked: nothing came in or went out');
+    expect(s.freelanceOwed, -3000, reason: 'my fee comes off what they owe');
+  });
 }

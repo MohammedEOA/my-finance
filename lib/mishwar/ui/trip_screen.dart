@@ -1740,11 +1740,24 @@ Future<bool> arrive(BuildContext context, Trip t) async {
     for (final x in t.specs)
       if (x.paidNow && x.amount > 0) x,
   ];
+  // Prepaid with every specialist on the account: no money moves now (my fee
+  // comes off what they owe), so no account is asked; the records stay at zero
+  // in the account the weekly party's money is kept in.
+  final weeklyDebt = app.personDebt(app.tripWeeklyName);
+  final quiet =
+      app.account(weeklyDebt == null ? null : app.openingTxnOf(weeklyDebt)?.accountId)?.id ??
+      app.activeAccounts.firstOrNull?.id;
   final picked = await showModalBottomSheet<(String, String?)>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (c) => _ArriveSheet(trip: t, accounts: app.accounts, weekly: app.tripWeeklyName, paidNow: paidNow),
+    builder: (c) => _ArriveSheet(
+      trip: t,
+      accounts: app.accounts,
+      weekly: app.tripWeeklyName,
+      paidNow: paidNow,
+      quietAccount: quiet,
+    ),
   );
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
@@ -1771,7 +1784,16 @@ class _ArriveSheet extends StatefulWidget {
   final List<Account> accounts;
   final String weekly;
   final List<TripSpec> paidNow;
-  const _ArriveSheet({required this.trip, required this.accounts, required this.weekly, required this.paidNow});
+
+  /// Used when no money moves now (prepaid, every specialist on the account).
+  final String? quietAccount;
+  const _ArriveSheet({
+    required this.trip,
+    required this.accounts,
+    required this.weekly,
+    required this.paidNow,
+    this.quietAccount,
+  });
 
   @override
   State<_ArriveSheet> createState() => _ArriveSheetState();
@@ -1785,6 +1807,9 @@ class _ArriveSheetState extends State<_ArriveSheet> {
 
   /// Both are asked: the money came in and specialists were paid on the spot.
   bool get _two => widget.trip.collected > 0 && widget.paidNow.isNotEmpty;
+
+  /// Nothing received and nobody paid now: no account to ask about.
+  bool get _quiet => widget.trip.collected == 0 && widget.paidNow.isEmpty && widget.quietAccount != null;
 
   /// Cash first: the specialists are mostly paid in cash.
   List<Account> get _payAccounts => [
@@ -1842,11 +1867,19 @@ class _ArriveSheetState extends State<_ArriveSheet> {
               if (t.deferred > 0)
                 Text('منه للمختصين على الحساب: ${formatMoney(t.deferred)}', style: theme.textTheme.bodySmall),
               const Divider(height: 24),
-              Text(
-                t.collected > 0 ? 'أين الكاش الذي استلمته؟' : 'من أي حساب دفعت للمختصين؟',
-                style: theme.textTheme.titleSmall,
-              ),
-              _radios(_account, widget.accounts, (v) => setState(() => _account = v)),
+              if (_quiet)
+                Text(
+                  'لا مال يتحرك الآن: المشوار مدفوع مسبقاً والمختصون على الحساب، '
+                  'فيُخصم مندوبك مما تدين به ${forName(widget.weekly)} دون أن يتغير رصيد أي حساب.',
+                  style: theme.textTheme.bodyMedium,
+                )
+              else ...[
+                Text(
+                  t.collected > 0 ? 'أين الكاش الذي استلمته؟' : 'من أي حساب دفعت للمختصين؟',
+                  style: theme.textTheme.titleSmall,
+                ),
+                _radios(_account, widget.accounts, (v) => setState(() => _account = v)),
+              ],
               if (_two) ...[
                 const Divider(height: 24),
                 Text('ومن أي حساب دفعت للمختصين (${formatMoney(t.paidNow)})؟', style: theme.textTheme.titleSmall),
@@ -1855,7 +1888,9 @@ class _ArriveSheetState extends State<_ArriveSheet> {
               const SizedBox(height: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: _account == null || (_two && _pay == null)
+                onPressed: _quiet
+                    ? () => Navigator.pop(context, (widget.quietAccount!, null))
+                    : _account == null || (_two && _pay == null)
                     ? null
                     : () => Navigator.pop(context, (_account!, _two ? _pay : null)),
                 icon: const Icon(Icons.check_circle_outline),
