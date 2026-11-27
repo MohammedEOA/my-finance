@@ -147,13 +147,15 @@ class MoneyField extends StatelessWidget {
 class Section extends StatelessWidget {
   final String title;
   final Widget? trailing;
+  final Widget? badge;
   final List<Widget> children;
   final Color? accent;
-  const Section({super.key, required this.title, this.trailing, required this.children, this.accent});
+  const Section({super.key, required this.title, this.trailing, this.badge, required this.children, this.accent});
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final heading = Text(title, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600));
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       shape: accent == null
@@ -170,7 +172,14 @@ class Section extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(title, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  child: badge == null
+                      ? heading
+                      : Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [heading, badge!],
+                        ),
                 ),
                 ?trailing,
               ],

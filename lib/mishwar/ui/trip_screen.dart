@@ -2477,6 +2477,7 @@ class SessionCard extends StatelessWidget {
     final at = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
     return Section(
       title: 'جلسة مشوار ${t.no}',
+      badge: const Pill('الجلسة الجارية', Color(0xFF2E7D32)),
       accent: const Color(0xFF0B7A5F).withValues(alpha: 0.5),
       trailing: at == null
           ? null
