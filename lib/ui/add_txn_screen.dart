@@ -12,6 +12,7 @@ import '../util/bank_sms.dart';
 import '../util/format.dart';
 import '../services/receipts.dart';
 import 'debt_form_screen.dart';
+import 'month_lock.dart';
 import 'feedback.dart';
 import 'freelance_screen.dart' show FreelanceForm, weekLabel;
 import 'widgets.dart';
@@ -300,6 +301,20 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     } else if (_kind != TxnKind.transfer && _categoryId == null && _bill(s) == null) {
       error = 'اختر التصنيف';
     }
+    if (error == null) {
+      // A closed month (reconciled with the bank) is not changed.
+      if (widget.existing != null && !await mayTouch(context, widget.existing!)) return;
+      if (!mounted) return;
+      final at = _isFreelance(s) ? _freelanceDate : _date;
+      final open = await openDateFor(context, [_accountId, if (_kind == TxnKind.transfer) _toAccountId], at);
+      if (open == null || !mounted) return;
+      if (open != at) {
+        setState(() {
+          _date = open;
+          _dateTouched = true;
+        });
+      }
+    }
     final bill = _bill(s);
     if (error == null && bill != null) {
       await s.payBillFromMessage(
@@ -436,6 +451,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   Future<void> _delete() async {
     final s = context.read<AppState>();
     final t = widget.existing!;
+    if (!await mayTouch(context, t)) return;
     await s.deleteTxn(t.id);
     showUndo('حُذفت العملية', () => s.restoreTxn(t.id));
     if (mounted) Navigator.of(context).pop();
@@ -500,8 +516,10 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       ),
     );
     if (d == null || !mounted) return;
+    final at = await openDateFor(context, [account], _date);
+    if (at == null || !mounted) return;
     final nav = Navigator.of(context);
-    await s.addPayment(d, amount, account, _date, _note.text.trim(), fee: false);
+    await s.addPayment(d, amount, account, at, _note.text.trim(), fee: false);
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
     if (mounted) nav.pop();
   }

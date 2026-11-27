@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'debt_form_screen.dart';
+import 'month_lock.dart';
 import 'purchases_common.dart' show askExpense;
 import 'widgets.dart';
 
@@ -254,7 +255,11 @@ class DebtDetailScreen extends StatelessWidget {
                           IconButton(
                             tooltip: 'حذف الدفعة',
                             icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => context.read<AppState>().deleteTxn(t.id),
+                            onPressed: () async {
+                              if (await mayTouch(context, t) && context.mounted) {
+                                await context.read<AppState>().deleteTxn(t.id);
+                              }
+                            },
                           ),
                         ],
                       ),
@@ -326,6 +331,11 @@ class _PaymentFormState extends State<_PaymentForm> {
       return;
     }
     final p = widget.payment;
+    if (p != null && !await mayTouch(context, p)) return;
+    if (!mounted) return;
+    final at = await openDateFor(context, [_accountId], _date);
+    if (at == null || !mounted) return;
+    if (at != _date) setState(() => _date = at);
     if (widget.entry && p != null) {
       final paid = s.paidOf(widget.debt);
       if (widget.debt.amount - p.amount + amount < paid) {

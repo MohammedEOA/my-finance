@@ -365,7 +365,7 @@ extension Forecast on AppState {
     var sum = 0;
     for (final t in txns) {
       // Bills made by the app are apart (their own lines).
-      if (t.kind != kind || t.categoryId != categoryId || t.debtId != null || t.id.startsWith('r-')) continue;
+      if (t.kind != kind || t.categoryId != categoryId || t.debtId != null || t.id.startsWith('r-') || isAdjustment(t)) continue;
       if (!t.date.isAfter(n)) sum += t.amount;
     }
     final months = n.difference(first).inHours / 24 / (365.25 / 12);
@@ -383,7 +383,7 @@ extension Forecast on AppState {
     final from = DateTime(n.year, n.month - 3), to = DateTime(n.year, n.month);
     var sum = 0;
     for (final t in txns) {
-      if (t.kind != kind || t.categoryId != categoryId || t.debtId != null || t.id.startsWith('r-')) continue;
+      if (t.kind != kind || t.categoryId != categoryId || t.debtId != null || t.id.startsWith('r-') || isAdjustment(t)) continue;
       if (t.month.isBefore(from) || !t.month.isBefore(to)) continue;
       sum += t.amount;
     }
@@ -460,6 +460,7 @@ extension Forecast on AppState {
 
     // Categories: the limit when set, else the usual (and never below a bill paid through it).
     PlanLine? cat(Category c, TxnKind kind) {
+      if (c.name == AppState.adjustmentName) return null; // settlements: not the month's spending
       final avg = averageOf(c.id, kind, now: n);
       final limit = kind == TxnKind.expense ? budgetFor(c.id)?.amount : null;
       final bill = billCategories[c.id] ?? 0;

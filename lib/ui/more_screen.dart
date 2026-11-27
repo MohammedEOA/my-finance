@@ -21,6 +21,7 @@ import 'change_log_screen.dart';
 import 'family_screen.dart';
 import 'goals_screen.dart';
 import 'lock_gate.dart';
+import 'month_lock.dart';
 import 'reports_screen.dart';
 import 'debts_screen.dart';
 import 'freelance_screen.dart';
@@ -159,6 +160,14 @@ List<_Entry> _inGroups() => [
     'العمليات ومنتجات التسوق والمقتنيات',
     (c) => _exportExcel(c),
     words: 'اكسل excel تصدير استيراد',
+    group: _security,
+  ),
+  _Entry(
+    Icons.lock_clock_outlined,
+    'الأشهر المقفلة',
+    'فتح آخر شهر مقفل لحساب',
+    (c) => _push(c, const ClosedMonthsScreen()),
+    words: 'اقفال مقفل شهر فتح مطابقة ارشيف',
     group: _security,
   ),
   _Entry(
@@ -497,6 +506,12 @@ class _Group extends StatelessWidget {
           title: const Text('استيراد وتصدير Excel'),
           subtitle: const Text('العمليات، ومنتجات التسوق والمقتنيات (تصدير واستيراد)'),
           onTap: () => _exportExcel(context),
+        ),
+        ListTile(
+          leading: const Icon(Icons.lock_clock_outlined),
+          title: const Text('الأشهر المقفلة'),
+          subtitle: const Text('الأشهر المطابقة مع البنك، وفتح آخر شهر مقفل لتصحيحه'),
+          onTap: () => open(const ClosedMonthsScreen()),
         ),
       ],
       _ => <Widget>[

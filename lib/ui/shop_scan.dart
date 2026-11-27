@@ -6,6 +6,7 @@ import '../data/models.dart' show dayString;
 import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'month_archive.dart';
 import 'purchases_common.dart';
 import 'shop_tab.dart';
 import 'widgets.dart';
@@ -230,14 +231,9 @@ class ShopHistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final theme = Theme.of(context);
-    final byDay = <String, List<ShopPurchase>>{};
-    for (final p in s.shopHistory) {
-      byDay.putIfAbsent(dayString(p.date), () => []).add(p);
-    }
     return Scaffold(
       appBar: AppBar(title: const Text('سجل المشتريات')),
-      body: byDay.isEmpty
+      body: s.shopHistory.isEmpty
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -249,38 +245,54 @@ class ShopHistoryScreen extends StatelessWidget {
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 32),
-              children: [
-                for (final e in byDay.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(formatShortDate(e.value.first.date), style: theme.textTheme.titleSmall)),
-                        Text(
-                          '${e.value.length} صنف'
-                          '${_total(e.value) > 0 ? ' · تقريباً ${formatMoney(_total(e.value))}' : ''}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  for (final p in e.value)
-                    ListTile(
-                      dense: true,
-                      title: Text(p.name),
-                      subtitle: Text(
-                        [
-                          if (p.brand.isNotEmpty) p.brand,
-                          'الكمية ${p.qty}${p.unit.isEmpty ? '' : ' ${p.unit}'}',
-                          if (p.boughtBy.isNotEmpty && p.boughtBy != s.me) 'اشتراه ${s.nameOf(p.boughtBy)}',
-                        ].join(' · '),
-                      ),
-                      trailing: p.price == null ? null : Text(formatMoney(p.price! * p.qty)),
-                    ),
-                ],
-              ],
+              children: monthArchive<ShopPurchase>(
+                context,
+                s.shopHistory,
+                (p) => p.date,
+                (list) => _days(context, s, list),
+                summary: (l) => '${l.length} صنف${_total(l) > 0 ? ' · تقريباً ${formatMoney(_total(l))}' : ''}',
+              ),
             ),
     );
+  }
+
+  /// One month's purchases, by day.
+  static List<Widget> _days(BuildContext context, AppState s, List<ShopPurchase> list) {
+    final theme = Theme.of(context);
+    final byDay = <String, List<ShopPurchase>>{};
+    for (final p in list) {
+      byDay.putIfAbsent(dayString(p.date), () => []).add(p);
+    }
+    return [
+      for (final e in byDay.entries) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(formatShortDate(e.value.first.date), style: theme.textTheme.titleSmall)),
+              Text(
+                '${e.value.length} صنف'
+                '${_total(e.value) > 0 ? ' · تقريباً ${formatMoney(_total(e.value))}' : ''}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        for (final p in e.value)
+          ListTile(
+            dense: true,
+            title: Text(p.name),
+            subtitle: Text(
+              [
+                if (p.brand.isNotEmpty) p.brand,
+                'الكمية ${p.qty}${p.unit.isEmpty ? '' : ' ${p.unit}'}',
+                if (p.boughtBy.isNotEmpty && p.boughtBy != s.me) 'اشتراه ${s.nameOf(p.boughtBy)}',
+              ].join(' · '),
+            ),
+            trailing: p.price == null ? null : Text(formatMoney(p.price! * p.qty)),
+          ),
+      ],
+    ];
   }
 
   static int _total(List<ShopPurchase> l) => l.fold(0, (s, p) => s + (p.price ?? 0) * p.qty);

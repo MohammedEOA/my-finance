@@ -2597,11 +2597,18 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Brings an account to its real balance with a visible adjustment transaction
   /// (deleting it undoes the adjustment). Returns false when nothing changed.
-  Future<bool> adjustBalance(String accountId, int actual, DateTime date) async {
-    final diff = actual - balanceOf(accountId);
+  /// The settlement category's name: its operations stay out of the budget and the averages.
+  static const adjustmentName = 'تسوية رصيد';
+
+  bool isAdjustment(Txn t) => t.id.startsWith('adj-') || category(t.categoryId)?.name == adjustmentName;
+
+  /// Records the gap to [actual] as a settlement. With [atDate], [actual] is
+  /// the balance at the end of [date] (a month closed), else the balance now.
+  Future<bool> adjustBalance(String accountId, int actual, DateTime date, {bool atDate = false}) async {
+    final diff = actual - (atDate ? accountBalanceAt(accountId, date) : balanceOf(accountId));
     if (diff == 0) return false;
     final kind = diff > 0 ? TxnKind.income : TxnKind.expense;
-    const name = 'تسوية رصيد';
+    const name = adjustmentName;
     var cat = categories.where((c) => c.kind == kind && c.name == name).firstOrNull;
     if (cat == null) {
       cat = Category(
@@ -2616,7 +2623,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     }
     await saveTxn(
       Txn(
-        id: newId(),
+        id: 'adj-${newId()}',
         kind: kind,
         amount: diff.abs(),
         accountId: accountId,

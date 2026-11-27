@@ -107,7 +107,11 @@ class _TxnsScreenState extends State<TxnsScreen> {
           children: [
             Column(
               children: [
-                MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
+                MonthBar(
+                  month: _month,
+                  onChanged: (m) => setState(() => _month = m),
+                  archive: {for (final t in s.txns) DateTime(t.date.year, t.date.month)},
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(

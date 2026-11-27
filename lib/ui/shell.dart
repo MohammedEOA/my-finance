@@ -179,6 +179,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ZakatScreen()));
       case 'budget':
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BudgetsScreen()));
+      case 'reconcile':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ReconcileScreen()));
       case 'update':
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const UpdateScreen()));
       case 'trip':

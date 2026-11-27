@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/month_close.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
 
@@ -173,6 +174,19 @@ class Reminders {
       }
     }
 
+    // On the 1st, at 9 AM: the finished month to reconcile and close, per account.
+    final first = today.day == 1 && now.hour < 9 ? today : DateTime(today.year, today.month + 1);
+    final toClose = s.monthsToClose(now: first);
+    if (toClose.isNotEmpty) {
+      final names = [for (final (a, m) in toClose) '${a.name} (${formatMonth(m)})'];
+      items.add((
+        key: 'close-${first.year}-${first.month}',
+        when: DateTime(first.year, first.month, 1, 9),
+        title: 'طابق الشهر المنتهي وأقفله',
+        body: names.take(4).join('، ') + (names.length > 4 ? ' و${names.length - 4} غيرها' : ''),
+      ));
+    }
+
     final upcoming = items.where((i) => i.when.isAfter(now)).toList()..sort((a, b) => a.when.compareTo(b.when));
     // Android limits pending alarms per app; the nearest 50 are plenty.
     final chosen = upcoming.take(50).toList();
@@ -184,7 +198,9 @@ class Reminders {
       await _plugin.cancel(id: n);
     }
     final billIds = {for (final r in s.allRecurring) r.id};
-    String payloadOf(String key) => key.startsWith('req-')
+    String payloadOf(String key) => key.startsWith('close-')
+        ? 'reconcile'
+        : key.startsWith('req-')
         ? 'shop:${reqSpace[key] ?? ''}'
         : (billIds.any((id) => key.startsWith('$id-')) ? 'bill' : 'debt');
     await s.setPlannedNotifs([for (final i in chosen) NotifEntry(i.title, i.body, i.when, payloadOf(i.key))]);

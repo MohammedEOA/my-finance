@@ -56,7 +56,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
         children: [
-          MonthBar(month: _month, onChanged: (m) => setState(() => _month = m)),
+          MonthBar(
+            month: _month,
+            onChanged: (m) => setState(() => _month = m),
+            archive: {for (final t in s.txns) DateTime(t.date.year, t.date.month)},
+          ),
           _MonthSummary(income: income, expense: expense, repaid: repaid, days: days),
           const SizedBox(height: 8),
           _Insights(month: _month),

@@ -5,6 +5,7 @@ import '../services/bank_inbox.dart';
 import '../state/app_state.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
+import 'month_archive.dart';
 import 'widgets.dart';
 
 /// «سجل الإشعارات»: what the app notified, with the time, and what is next.
@@ -16,7 +17,7 @@ class NotifLogScreen extends StatefulWidget {
 }
 
 class _NotifLogScreenState extends State<NotifLogScreen> {
-  bool _allPast = false, _allNext = false;
+  bool _allNext = false;
 
   static IconData _icon(String kind) => switch (kind.split(':').first) {
     'shop' => Icons.shopping_cart_outlined,
@@ -75,8 +76,13 @@ class _NotifLogScreenState extends State<NotifLogScreen> {
                 const Divider(),
               ],
               const _Header('وصلت'),
-              for (final e in _allPast ? past : past.take(5)) tile(e),
-              more(past.length, _allPast, () => setState(() => _allPast = !_allPast)),
+              ...monthArchive<NotifEntry>(
+                context,
+                past,
+                (e) => e.at,
+                (list) => [for (final e in list) tile(e)],
+                summary: (l) => '${l.length} إشعار',
+              ),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(

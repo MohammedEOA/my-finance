@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/insights.dart';
+import '../state/month_close.dart';
 import '../state/prefs.dart';
 import '../state/statement.dart';
 import '../services/statement_pdf.dart';
@@ -18,6 +19,7 @@ import 'add_txn_screen.dart';
 import 'debt_detail_screen.dart';
 import 'feedback.dart';
 import 'home_layout_screen.dart';
+import 'month_lock.dart';
 import 'widgets.dart';
 
 /// Look of the app and what stays private on screen.
@@ -368,6 +370,9 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   late String? _accountId = widget.accountId;
   DateTime _date = DateTime.now();
   final _actual = TextEditingController();
+
+  /// The bank's balance at the end of the month being closed.
+  final _closeBal = TextEditingController();
   final _checked = <String>{};
 
   /// Matched automatically with the statement but unticked by hand.
@@ -560,6 +565,19 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
         ),
       );
     }
+    // What is in closed months was settled when they were closed.
+    final inApp = [
+      for (final r in c.missingInApp)
+        if (!s.isClosedOn(id, r.date)) r,
+    ];
+    final inStmt = [
+      for (final g in c.missingInStatement)
+        if (!s.isClosedOn(id, g.first.date)) g,
+    ];
+    final possible = [
+      for (final p in c.possible)
+        if (!s.isClosedOn(id, p.rows.first.date)) p,
+    ];
     final compared = c.rows.length - c.beforeStart;
     final last = c.lastBalance;
     Widget diffRow(String title, Widget trailing, {VoidCallback? onTap, String? sub}) => ListTile(
@@ -612,7 +630,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                   child: Text('استعمل رصيد الكشف: ${formatMoney(last.$2)} في ${formatShortDate(last.$1)}'),
                 ),
               ),
-            if (c.missingInApp.isEmpty && c.missingInStatement.isEmpty)
+            if (inApp.isEmpty && inStmt.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
@@ -623,14 +641,14 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                   ],
                 ),
               ),
-            if (c.missingInApp.isNotEmpty)
+            if (inApp.isNotEmpty)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 initiallyExpanded: true,
-                title: Text('في الكشف وليست في التطبيق (${c.missingInApp.length})'),
+                title: Text('في الكشف وليست في التطبيق (${inApp.length})'),
                 subtitle: const Text('اضغط عملية لتسجيلها'),
                 children: [
-                  for (final r in c.missingInApp)
+                  for (final r in inApp)
                     diffRow(
                       formatShortDate(r.date),
                       AmountText(r.amount.abs(), kind: r.amount < 0 ? TxnKind.expense : TxnKind.income),
@@ -642,14 +660,14 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                     ),
                 ],
               ),
-            if (c.missingInStatement.isNotEmpty)
+            if (inStmt.isNotEmpty)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 initiallyExpanded: true,
-                title: Text('في التطبيق وليست في الكشف (${c.missingInStatement.length})'),
+                title: Text('في التطبيق وليست في الكشف (${inStmt.length})'),
                 subtitle: const Text('مكررة، أو بتاريخ أو مبلغ مختلف، أو لم تُنفّذ في البنك'),
                 children: [
-                  for (final g in c.missingInStatement)
+                  for (final g in inStmt)
                     () {
                       final amt = g.fold(0, (a, t) => a + signedFor(t, id));
                       return diffRow(
@@ -667,14 +685,14 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                     }(),
                 ],
               ),
-            if (c.possible.isNotEmpty)
+            if (possible.isNotEmpty)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 initiallyExpanded: true,
-                title: Text('مطابقات محتملة، راجعها (${c.possible.length})'),
+                title: Text('مطابقات محتملة، راجعها (${possible.length})'),
                 subtitle: const Text('لم تُعلَّم آلياً لأنها غير مؤكدة: علّم العملية بيدك إن صحّت'),
                 children: [
-                  for (final p in c.possible)
+                  for (final p in possible)
                     diffRow(
                       p.why,
                       Text(
@@ -695,6 +713,142 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               ),
             const SizedBox(height: 4),
             attach,
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// «إقفال الشهر»: the month's end balance against the bank's, a settlement
+  /// for a gap left, then the month is closed and archived.
+  Widget _closeCard(BuildContext context, AppState s, String id, DateTime month, StatementCheck? c) {
+    final theme = Theme.of(context);
+    final last = DateTime(month.year, month.month + 1, 0);
+    final mine = s.accountBalanceAt(id, last);
+    // The statement's balance on the month's last day with one.
+    (DateTime, int)? fromStmt;
+    for (final r in c?.rows ?? const <StmtRow>[]) {
+      if (r.balance == null || r.date.isAfter(last) || r.date.isBefore(month)) continue;
+      if (fromStmt == null || !r.date.isBefore(fromStmt.$1)) fromStmt = (r.date, r.balance!);
+    }
+    final bank = _signed(_closeBal.text);
+    final gap = bank == null ? null : bank - mine;
+    final unticked = [
+      for (final t in s.txns)
+        if ((t.accountId == id || t.toAccountId == id) &&
+            !t.date.isBefore(month) &&
+            !t.date.isAfter(DateTime(last.year, last.month, last.day, 23, 59)) &&
+            !_isOn(t.id))
+          t,
+    ].length;
+    final name = formatMonth(month);
+    return Card(
+      color: theme.colorScheme.tertiaryContainer.withValues(alpha: 0.5),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('إقفال $name', style: theme.textTheme.titleSmall),
+            Text(
+              'طابق الشهر مرة واحدة: اكتب رصيد البنك في نهايته، وسجّل أي فرق تسوية، ثم أقفله. '
+              'بعد الإقفال تُؤرشف عملياته فلا ترجع لمطابقتها، ولا تُعدّل حتى تفتحه من «المزيد ← الأشهر المقفلة».',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: Text('رصيد التطبيق في ${formatShortDate(last)}')),
+                AmountText(mine),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _closeBal,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              decoration: InputDecoration(labelText: 'رصيد البنك في ${formatShortDate(last)}', suffixText: 'ر.س'),
+              onChanged: (_) => setState(() {}),
+            ),
+            if (fromStmt != null && _closeBal.text.trim().isEmpty)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => setState(
+                    () => _closeBal.text = formatMoney(fromStmt!.$2, withCurrency: false).replaceAll(',', ''),
+                  ),
+                  child: Text('من الكشف: ${formatMoney(fromStmt.$2)} في ${formatShortDate(fromStmt.$1)}'),
+                ),
+              ),
+            if (gap != null && gap != 0) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(gap > 0 ? 'في البنك أكثر بـ' : 'في البنك أقل بـ', style: theme.textTheme.titleSmall),
+                  ),
+                  AmountText(gap.abs(), kind: gap > 0 ? TxnKind.income : TxnKind.expense),
+                ],
+              ),
+              Text(
+                'ابحث عن السبب في العمليات أدناه، أو سجّل الفرق تسوية بتاريخ آخر يوم في الشهر '
+                '(تصنيف «تسوية رصيد»، خارج الميزانية والمتوسطات).',
+                style: theme.textTheme.bodySmall,
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.balance_outlined),
+                  label: const Text('سجّل الفرق تسوية'),
+                  onPressed: () async {
+                    await s.adjustBalance(id, bank!, DateTime(last.year, last.month, last.day, 23, 59), atDate: true);
+                    showMessage('سُجّلت تسوية ${formatMoney(gap.abs())} في ${formatShortDate(last)}');
+                  },
+                ),
+              ),
+            ],
+            if (gap == 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.verified, color: theme.colorScheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text('$name مطابق للبنك')),
+                  ],
+                ),
+              ),
+            if (unticked > 0 && gap == 0)
+              Text(
+                '$unticked ${unticked == 1 ? 'عملية' : 'عمليات'} من الشهر لم تُعلَّم، والرصيد مطابق، فلا بأس بالإقفال.',
+                style: theme.textTheme.bodySmall,
+              ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              icon: const Icon(Icons.lock_outline),
+              label: Text('أقفل $name'),
+              onPressed: gap != 0
+                  ? null
+                  : () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (c) => AlertDialog(
+                          title: Text('إقفال $name؟'),
+                          content: Text(
+                            'تُؤرشف عمليات $name لهذا الحساب، ولا يُضاف إليه أو يُعدّل فيه شيء حتى تفتحه من «المزيد ← الأشهر المقفلة».',
+                          ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('أقفل')),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
+                      await s.closeMonth(id, month);
+                      _load();
+                      setState(() => _closeBal.clear());
+                      showMessage('أُقفل $name');
+                    },
+            ),
           ],
         ),
       ),
@@ -741,6 +895,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
   @override
   void dispose() {
     _actual.dispose();
+    _closeBal.dispose();
     // Left without choosing the account: the shared copies are not kept.
     for (final p in _pending ?? const <String>[]) {
       try {
@@ -777,6 +932,8 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
         if (!r.date.isBefore(check.start!) && r.date.isBefore(from)) from = r.date;
       }
     }
+    // Closed months are archived: their operations are not reconciled again.
+    if (id != null && s.firstOpenDay(id).isAfter(from)) from = s.firstOpenDay(id);
     final end = DateTime(_date.year, _date.month, _date.day + 1);
     final list = id == null
         ? <Txn>[]
@@ -805,6 +962,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             onChanged: (v) {
               setState(() {
                 _accountId = v;
+                _closeBal.clear();
                 _load();
               });
               if (_pending != null) _readShared();
@@ -856,6 +1014,33 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             ],
           ),
           if (id != null) ...[const SizedBox(height: 12), _statementCard(context, s, id, check)],
+          if (id != null && s.nextToClose(id) != null) ...[
+            const SizedBox(height: 12),
+            _closeCard(context, s, id, s.nextToClose(id)!, check),
+          ],
+          if (id != null && s.closedMonths(id).isNotEmpty)
+            Card(
+              margin: const EdgeInsets.only(top: 12),
+              child: ExpansionTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('أرشيف المطابقة'),
+                subtitle: Text('${s.closedMonths(id).length} شهر مقفل'),
+                children: [
+                  for (final m in s.closedMonths(id))
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.lock_outline, size: 18),
+                      title: Text(formatMonth(m)),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => _ClosedMonthScreen(accountId: id, month: m),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           if (mine != null) ...[
             const SizedBox(height: 12),
             Card(
@@ -1134,4 +1319,40 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     TxnKind.expense || TxnKind.debtOut => TxnKind.expense,
     TxnKind.transfer => t.toAccountId == id ? TxnKind.income : TxnKind.expense,
   };
+}
+
+/// One closed month of an account: its operations, as they were reconciled.
+class _ClosedMonthScreen extends StatelessWidget {
+  final String accountId;
+  final DateTime month;
+  const _ClosedMonthScreen({required this.accountId, required this.month});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final end = DateTime(month.year, month.month + 1);
+    final list = [
+      for (final t in s.txns)
+        if ((t.accountId == accountId || t.toAccountId == accountId) && !t.date.isBefore(month) && t.date.isBefore(end))
+          t,
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text('${formatMonth(month)} · ${s.account(accountId)?.name ?? ''}')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.lock_outline),
+            title: Text(
+              'مقفل · الرصيد في نهايته ${formatMoney(s.accountBalanceAt(accountId, DateTime(end.year, end.month, 0)))}',
+            ),
+            subtitle: const Text('للتعديل افتحه من «المزيد ← الأشهر المقفلة»'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ClosedMonthsScreen())),
+          ),
+          if (list.isEmpty) const EmptyHint(icon: Icons.inbox_outlined, text: 'لا عمليات في هذا الشهر'),
+          for (final t in list) TxnTile(t),
+        ],
+      ),
+    );
+  }
 }

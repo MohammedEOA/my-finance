@@ -13,6 +13,7 @@ import 'package:my_finance/services/sync.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
+import 'package:my_finance/state/month_close.dart';
 import 'package:my_finance/state/prefs.dart';
 import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/statement.dart';
@@ -625,7 +626,9 @@ void main() {
     final boxes = find.byType(Checkbox);
     expect(boxes, findsWidgets);
     expect(find.textContaining('الرصيد '), findsWidgets);
-    // Next to the box, not on it: still ticks.
+    // Next to the box, not on it: still ticks (below the month's close card).
+    await tester.ensureVisible(boxes.first);
+    await tester.pump();
     await tester.tapAt(tester.getCenter(boxes.first) + const Offset(0, 28));
     await tester.pump();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
@@ -856,5 +859,55 @@ void main() {
     final s = await seeded();
     await s.addPayment(s.debt('d1')!, 95000, s.accounts.first.id, DateTime.now(), '');
     expect(s.checkRecords().single.title, 'دين سُدد أكثر من قيمته');
+  });
+
+  testWidgets('month close: the finished month is closed from the reconcile screen, then its operations are locked', (
+    tester,
+  ) async {
+    final s = (await tester.runAsync(seeded))!;
+    final acc = s.txns.first.accountId;
+    final n = DateTime.now();
+    final last = DateTime(n.year, n.month - 1, 15);
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final old = Txn(id: 'old', kind: TxnKind.expense, amount: 5000, accountId: acc, categoryId: cat, date: last);
+    await tester.runAsync(() async {
+      // Only last month to close: nothing earlier in the account.
+      for (final t in s.txns.where((t) => t.date.isBefore(DateTime(n.year, n.month - 1))).toList()) {
+        await s.deleteTxn(t.id);
+      }
+      await s.saveTxn(old);
+    });
+    final month = DateTime(last.year, last.month);
+    expect(s.nextToClose(acc), month);
+    await show(tester, s, ReconcileScreen(accountId: acc));
+    final name = formatMonth(month);
+    expect(find.text('إقفال $name'), findsOneWidget);
+    // The bank's balance at the month's end, as in the app: the close button is on.
+    final bal = s.accountBalanceAt(acc, DateTime(month.year, month.month + 1, 0));
+    final field = find.widgetWithText(
+      TextField,
+      'رصيد البنك في ${formatShortDate(DateTime(month.year, month.month + 1, 0))}',
+    );
+    await tester.enterText(field, (bal / 100).toStringAsFixed(0));
+    await tester.pump();
+    final close = find.text('أقفل $name');
+    await tester.ensureVisible(close);
+    await tester.pump();
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('أقفل').last);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(s.closedThrough(acc), month);
+    expect(find.text('أرشيف المطابقة'), findsOneWidget);
+
+    // Its operation can't be changed now.
+    await show(tester, s, AddTxnScreen(existing: s.txns.firstWhere((t) => t.id == 'old')));
+    await tester.tap(find.byTooltip('حذف'));
+    await tester.pumpAndSettle();
+    expect(find.text('هذه العملية في شهر مقفل'), findsOneWidget);
+    await tester.tap(find.text('حسناً'));
+    await tester.pumpAndSettle();
+    expect(s.txns.any((t) => t.id == 'old'), isTrue);
   });
 }

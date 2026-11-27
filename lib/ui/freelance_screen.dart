@@ -19,6 +19,7 @@ import '../util/format.dart';
 import '../services/export.dart';
 import '../services/bank_inbox.dart';
 import '../util/error_log.dart';
+import 'month_lock.dart';
 import 'debt_detail_screen.dart';
 import 'feedback.dart';
 import 'space_switcher.dart';
@@ -354,6 +355,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
   /// A payment to the weekly party: delete it (it goes back to what is owed).
   Future<void> _paymentSheet(BuildContext context, Txn p) async {
     final s = context.read<AppState>();
+    if (!await mayTouch(context, p) || !context.mounted) return;
     if (await confirm(
       context,
       'حذف هذا السداد؟',
@@ -1034,6 +1036,7 @@ Future<void> freelanceCostSheet(BuildContext context, MishwarStore? trips, Txn c
     case 'edit':
       await addFreelanceCostSheet(context, trips, existing: c);
     case 'delete':
+      if (!await mayTouch(context, c) || !context.mounted) return;
       if (await confirm(
         context,
         'حذف المنصرف؟',
