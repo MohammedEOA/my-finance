@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/models.dart' show Account, AccountType;
 import '../../state/app_state.dart';
+import '../../state/prefs.dart' show NavTab, openTab;
 import '../../ui/freelance_screen.dart' show forName;
 import '../../state/freelance.dart';
 import '../../services/bank_inbox.dart';
@@ -2690,9 +2691,13 @@ Future<void> endSession(BuildContext context, Trip t) async {
     await chooseExcuse(context, t, arrive: false);
     if (!context.mounted) return;
   }
-  if ((choice == 'next' || choice == 'both') && s.active == null && s.drafts.isNotEmpty) {
-    await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
+  if (choice == 'next') {
+    if (s.active == null && s.drafts.isNotEmpty) {
+      await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
+    }
+    return;
   }
+  openTab.value = NavTab.freelance;
 }
 
 /// A warning when a trip of this week no longer matches the freelance records.

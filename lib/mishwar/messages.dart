@@ -45,8 +45,9 @@ String groupMessage(Trip t) {
   final l = <String>[];
   if (t.collected > 0 || t.transferred == 0) l.add('كاش ${_n(t.collected)}');
   if (t.transferred > 0) l.add('تحويل ${_n(t.transferred)}');
+  final prepaid = t.dests.isNotEmpty && t.dests.every((d) => d.prepaid);
   for (final s in t.specs) {
-    l.add('${s.name} ${_n(s.amount)}');
+    l.add(prepaid ? s.name : '${s.name} ${_n(s.amount)}');
   }
   l.add('مندوب ${_n(t.fees)}');
   for (final c in t.charges) {
