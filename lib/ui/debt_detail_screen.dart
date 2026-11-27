@@ -296,6 +296,9 @@ class _PaymentFormState extends State<_PaymentForm> {
   final _note = TextEditingController();
   String? _accountId;
   DateTime _date = DateTime.now();
+
+  /// The hour shown: the payment's own, else when it was recorded.
+  DateTime? get _timeShown => _date.hour != 0 || _date.minute != 0 ? _date : widget.payment?.createdAt;
   String? _error;
 
   /// Sent by bank transfer: its fee is recorded as an expense.
@@ -419,7 +422,20 @@ class _PaymentFormState extends State<_PaymentForm> {
                   firstDate: DateTime(2000),
                   lastDate: DateTime.now(),
                 );
-                if (d != null) setState(() => _date = d);
+                if (d != null) setState(() => _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute));
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule),
+              title: Text(_timeShown == null ? 'بدون ساعة' : formatTime(_timeShown!)),
+              subtitle: const Text('الساعة'),
+              onTap: () async {
+                final t = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay.fromDateTime(_timeShown ?? DateTime.now()),
+                );
+                if (t != null) setState(() => _date = DateTime(_date.year, _date.month, _date.day, t.hour, t.minute));
               },
             ),
             TextField(
