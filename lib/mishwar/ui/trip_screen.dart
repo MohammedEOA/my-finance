@@ -1774,7 +1774,7 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   unawaited(store.measure(t).catchError((Object _) => false));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
   // Late past what is allowed: a reason from his list, if he has one.
-  if (context.mounted && (t.arriveLate ?? 0) > arriveGrace && store.excusesFor(arrive: true).isNotEmpty) {
+  if (context.mounted && (t.arriveLate ?? 0) > arriveGrace && !t.excuseArrive) {
     await chooseExcuse(context, t, arrive: true);
   }
   return true;
@@ -2521,6 +2521,18 @@ class SessionCard extends StatelessWidget {
           over > 0 ? 'مضى ${minutesText(so)} (زادت ${minutesText(over)})' : 'مضى ${minutesText(so)}',
           style: TextStyle(fontWeight: FontWeight.w600, color: over > 0 ? Theme.of(context).colorScheme.error : null),
         ),
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: () => chooseExcuse(context, t, arrive: true),
+              child: Text(t.excuseArrive ? 'عذر الوصول: ${excuseLabel(t, arrive: true)}' : 'عذر تأخر الوصول'),
+            ),
+            TextButton(
+              onPressed: () => chooseExcuse(context, t, arrive: false),
+              child: Text(t.excuseSession ? 'عذر الجلسة: ${excuseLabel(t, arrive: false)}' : 'عذر زيادة مدة الجلسة'),
+            ),
+          ],
+        ),
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: () => endSession(context, t),
@@ -2633,7 +2645,10 @@ String minutesText(int m) {
 Future<void> endSession(BuildContext context, Trip t) async {
   final s = context.read<MishwarStore>();
   final next = s.drafts.isNotEmpty || s.active != null;
-  final back = s.returnPoints(t).length >= 2;
+  final origin = s.returnOrigin(t);
+  final stops = s.returnStops(t);
+  final missing = t.specs.where((x) => s.backLoc(x) == null).map((x) => x.name).toList();
+  final back = stops.isNotEmpty;
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -2649,6 +2664,11 @@ Future<void> endSession(BuildContext context, Trip t) async {
             Text(
               'المحددة ${minutesText(t.plannedMinutes)} · استغرقت ${minutesText(DateTime.now().difference(t.doneAt!).inMinutes)}',
             ),
+            if (missing.isNotEmpty)
+              TextButton(
+                onPressed: () => Navigator.pop(c, 'locations'),
+                child: Text('أضف مواقع الإرجاع الناقصة (${missing.length})'),
+              ),
             if (back)
               FilledButton.icon(
                 onPressed: () => Navigator.pop(c, 'back'),
@@ -2675,19 +2695,24 @@ Future<void> endSession(BuildContext context, Trip t) async {
     ),
   );
   if (choice == null || !context.mounted) return;
-  // The way back opens first: once the session ends its card (this context) is gone.
-  final pts = s.returnPoints(t);
+  if (choice == 'locations') {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => MissingDistanceScreen(tripIds: [t.id], title: 'مواقع الإرجاع')),
+    );
+    return;
+  }
+  // Open directions before the session card is removed.
   final back2 = choice == 'back' || choice == 'both';
   // Both: one route, the specialists home and on to the next trip.
   final after = choice == 'both' ? s.openTrips.where((o) => o.id != t.id).firstOrNull : null;
-  final way = after == null ? pts : s.returnThenNext(t, after);
-  if (back2 && way.length >= 2) unawaited(openLink(routeUrl(way.sublist(1), origin: way.first)));
+  final way = after == null ? stops : s.returnThenNext(t, after).skip(origin == null ? 0 : 1).toList();
+  if (back2 && way.isNotEmpty) unawaited(openLink(routeUrl(way, origin: origin)));
   final ctx = Navigator.of(context).context;
   await s.endSession(t, back: back2);
   context = ctx;
   if (!context.mounted) return;
   // The session went over what is allowed: a reason from his list, if he has one.
-  if ((t.overMinutes ?? 0) > sessionGrace && s.excusesFor(arrive: false).isNotEmpty) {
+  if ((t.overMinutes ?? 0) > sessionGrace && !t.excuseSession) {
     await chooseExcuse(context, t, arrive: false);
     if (!context.mounted) return;
   }

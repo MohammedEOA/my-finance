@@ -848,19 +848,26 @@ class MishwarStore extends ChangeNotifier {
     return whole;
   }
 
-  /// The order to take the specialists back, from the last customer.
-  List<LatLng> returnPoints(Trip t) {
-    final from = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
+  LatLng? returnOrigin(Trip t) => t.dests.where((d) => d.loc != null).lastOrNull?.loc;
+
+  List<LatLng> returnStops(Trip t) {
     final homes = [for (final x in t.specs) ?backLoc(x)];
-    if (from == null || homes.isEmpty) return const [];
-    return [from, ...bestOrder(homes, (p) => p, origin: from)];
+    return bestOrder(homes, (p) => p, origin: returnOrigin(t));
+  }
+
+  /// Return points for distance measurement, which requires a known start.
+  List<LatLng> returnPoints(Trip t) {
+    final from = returnOrigin(t);
+    if (from == null) return const [];
+    final stops = returnStops(t);
+    return stops.isEmpty ? const [] : [from, ...stops];
   }
 
   /// «أرجع المختصين ثم المشوار التالي»: one route from this customer, past the
   /// homes of the specialists not going on to [next], then [next]'s pickups
   /// and customer. Those going on stay in the car.
   List<LatLng> returnThenNext(Trip t, Trip next) {
-    final from = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final from = returnOrigin(t);
     final going = {for (final x in next.specs) x.sid};
     final homes = [
       for (final x in t.specs)
@@ -1615,12 +1622,10 @@ class MishwarStore extends ChangeNotifier {
     t.doneAt = DateTime.now();
     // A reopened trip arrives again: the session starts now, so the old end
     // (and the way back after it) no longer stands until «انتهت الجلسة».
-    if (t.sessionEnd != null && t.sessionEnd!.isBefore(t.doneAt!)) {
+    if (t.sessionEnd != null) {
       t.sessionEnd = null;
       t.returned = false;
       t.kmReturn = 0;
-      t.excuseSession = false;
-      t.excuseSessionText = '';
     }
     t.dueAt = dueOf(t, t.doneAt!);
     t.fin = fin;
