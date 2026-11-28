@@ -1,0 +1,24 @@
+name: Validate v0.9.32
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format -l 120 lib test
+      - run: flutter analyze
+      - run: flutter test --reporter expanded test/freelance_weeks_test.dart
+      - run: flutter test --reporter expanded
