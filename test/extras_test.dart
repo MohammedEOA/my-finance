@@ -908,6 +908,27 @@ void main() {
     expect(s.billLeft(s.recurring.single), 80000, reason: 'taken off this time');
   });
 
+  test('previous category-bill excess includes a partial payment made through the bill', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, 1);
+    await s.saveRecurring(Recurring(
+      id: 'partial-excess', kind: TxnKind.expense, amount: 100000, accountId: acc, categoryId: cat,
+      frequency: Frequency.monthly, startDate: due, nextDate: due, endDate: due,
+      confirm: true, fromCategory: true,
+    ));
+    await s.payBillPartly(s.recurring.single, 40000, paidOn: due);
+    await s.saveTxn(Txn(id: 'category-expense', kind: TxnKind.expense, amount: 70000,
+      accountId: acc, categoryId: cat, date: due));
+    expect(s.billExtra(s.recurring.single), 10000);
+    await s.markBillPaid(s.recurring.single);
+    expect(s.recurring.single.active, isFalse);
+    expect(s.billPrevExtra(s.recurring.single), 10000);
+    await s.settleBillExtra(s.recurring.single, previous: true, ignore: 10000);
+    expect(s.billPrevExtra(s.recurring.single), 0);
+  });
+
   test('bank transfer fees follow the bank fee table', () async {
     expect(s.transferFeeFor('x', 'y', 1), isNull);
     await s.saveAccount(Account(id: 'b1', name: 'أ', type: AccountType.bank, openingBalance: 0, color: 0));

@@ -915,7 +915,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
   int billPrevExtra(Recurring r) {
     final prev = billPrevDate(r);
     if (prev == null) return 0;
-    final old = r.copyWith(nextDate: prev, partial: 0);
+    final base = 'r-${r.id}-${dayString(prev)}';
+    final direct = _allTxns.where(
+      (t) => t.spaceId == r.spaceId && t.kind == r.kind &&
+          (t.id == base || t.id == '$base-final' || t.id.startsWith('$base-p')),
+    ).fold(0, (total, t) => total + t.amount);
+    final old = r.copyWith(nextDate: prev, partial: direct.clamp(0, r.amount));
     final extra = _billAlloc(old).$2;
     final done = _billCarry['${r.id}@${dayString(prev)}#done'] ?? 0;
     return (extra - done).clamp(0, extra);
