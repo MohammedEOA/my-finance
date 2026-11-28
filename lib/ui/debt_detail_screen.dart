@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'debt_form_screen.dart';
+import 'debt_due_date.dart';
 import 'month_lock.dart';
 import 'purchases_common.dart' show askExpense;
 import 'widgets.dart';
@@ -115,7 +116,17 @@ class DebtDetailScreen extends StatelessWidget {
               subtitle: s.nextDue(d) == null ? null : Text('القادم ${formatShortDate(s.nextDue(d)!.$1)}'),
             ),
           if (d.dueDate != null && d.mode != DebtMode.scheduled)
-            ListTile(leading: const Icon(Icons.alarm), title: Text('موعد السداد ${formatShortDate(d.dueDate!)}')),
+            ListTile(
+              leading: const Icon(Icons.alarm),
+              title: Text('موعد السداد ${formatShortDate(d.dueDate!)}'),
+              trailing: d.hasFullDueDate && remaining > 0
+                  ? IconButton(
+                      tooltip: 'تعديل الموعد',
+                      onPressed: () => editFullDebtDueDate(context, d),
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                    )
+                  : null,
+            ),
           if (opening != null)
             ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),

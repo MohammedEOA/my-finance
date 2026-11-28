@@ -118,8 +118,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final s = context.read<AppState>();
     final u = await Updater.check(s.db, force: true);
     if (u == null || !Updater.reached || _updateShown || !mounted) return;
-    if (await Updater.currentBuild() < u.minBuild) {
-      if (!mounted) return;
+    final installed = await Updater.currentBuild();
+    if (!mounted || _updateShown || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (u.requiresUpdate(installed)) {
       _updateShown = true;
       await Navigator.of(context)
           .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const UpdateScreen(required: true)));
@@ -129,7 +130,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // Optional: asked once per build until the app is closed («لاحقاً»).
     if (_laterBuild == u.build || !mounted) return;
     // Older releases had no explicit prompt setting.
-    if (!(u.promptUpdate ?? (s.freelanceVisible || !u.nothingPublic))) return;
+    if (!u.shouldPromptOptional(freelanceVisible: s.freelanceVisible)) return;
     _updateShown = true;
     final now = await showDialog<bool>(context: context, builder: (_) => UpdateDialog(u));
     _updateShown = false;

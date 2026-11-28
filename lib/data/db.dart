@@ -680,8 +680,8 @@ class AppDatabase {
   /// Updates the debt row only, leaving its schedule untouched.
   Future<void> saveDebtRow(Debt d, String spaceId) => _upsert('debts', d.toMap(), spaceId);
 
-  Future<void> saveDebt(Debt d, List<Installment> schedule, String spaceId) async {
-    await _upsert('debts', d.toMap(), spaceId);
+  Future<void> saveDebt(Debt d, List<Installment> schedule, String spaceId, {bool clearPlan = false}) async {
+    await _upsert('debts', {...d.toMap(), if (clearPlan) 'plan': null}, spaceId);
     final now = nowIso();
     await db.update(
       'installments',
