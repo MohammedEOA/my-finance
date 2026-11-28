@@ -1,7 +1,7 @@
 name: Compare release signing certificates
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: [codex/validate-0.9.32-combined]
 permissions:
   contents: read
 jobs:

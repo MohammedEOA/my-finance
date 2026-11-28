@@ -78,8 +78,9 @@ jobs:
 
       - name: Verify update signature
         env:
-          PREVIOUS_APK: https://github.com/MohammedEOA/my-finance-releases/releases/download/build-81/my-finance.apk
+          PREVIOUS_APK: https://github.com/MohammedEOA/my-finance-releases/releases/latest/download/my-finance.apk
         run: |
+          set -o pipefail
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           test -n "$signer"
           curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/previous.apk" "$PREVIOUS_APK"
