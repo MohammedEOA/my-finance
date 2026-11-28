@@ -19,4 +19,10 @@ jobs:
       - run: flutter pub get
       - run: dart format -l 120 lib test
       - run: flutter analyze
+      - name: Generate realistic synthetic bank statements
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pdf-fixtures"
+          "$RUNNER_TEMP/pdf-fixtures/bin/python" -m pip install PyMuPDF==1.26.7
+          "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py
+          "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py period
       - run: flutter test --reporter expanded
