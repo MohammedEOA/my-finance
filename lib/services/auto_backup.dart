@@ -26,9 +26,21 @@ class AutoBackup {
       final dump = await db.dumpAll();
       final json = jsonEncode({'app': 'my_finance', 'version': 1, 'created': nowIso(), 'data': dump});
       final path = '$folder/mali-backup-$today.json';
-      await File(path).writeAsString(json, flush: true);
+      final staging = await dir.createTemp('.backup-');
+      try {
+        final tmp = File('${staging.path}/backup.tmp');
+        await tmp.writeAsString(json, flush: true);
+        await tmp.rename(path);
+      } finally {
+        try {
+          await staging.delete(recursive: true);
+        } on FileSystemException {
+          // The backup itself is independent of cleaning the temporary directory.
+        }
+      }
       await db.setMeta('auto_backup_day', today);
       await db.setMeta('auto_backup_path', path);
+      await db.setMeta('auto_backup_error', null);
       await _prune(dir);
       return path;
     } catch (e) {

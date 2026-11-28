@@ -54,9 +54,10 @@ extension Prefs on AppState {
 
   bool get hideAmounts => prefs['hide_amounts'] == '1';
 
-  Future<void> setHideAmounts(bool v) {
+  Future<void> setHideAmounts(bool v) async {
     amountsHidden = v;
-    return setPref('hide_amounts', v ? '1' : null);
+    await setPref('hide_amounts', v ? '1' : null);
+    await onWidgetPrivacyChanged?.call(this);
   }
 
   /// Blocks screenshots and hides the app in the recent-apps list.

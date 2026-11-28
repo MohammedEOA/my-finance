@@ -34,7 +34,7 @@ extension Insights on AppState {
       !t.id.startsWith('r-') &&
       !t.id.startsWith('fee-') &&
       !t.id.startsWith('fl-') &&
-      !t.id.startsWith('adj-') &&
+      !isAdjustment(t) &&
       !t.id.startsWith('wish-');
 
   /// What is recorded again and again in the last three months (at least
@@ -96,7 +96,7 @@ extension Insights on AppState {
     var months = 0;
     for (var i = 1; i <= 3; i++) {
       final list = txnsInMonth(DateTime(m.year, m.month - i));
-      if (list.isEmpty) continue;
+      if (list.every(isAdjustment)) continue;
       months++;
       for (final e in byCategory(list, TxnKind.expense)) {
         before[e.key.id] = (before[e.key.id] ?? 0) + e.value;

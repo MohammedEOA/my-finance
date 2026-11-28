@@ -18,6 +18,29 @@ void main() {
     await s.load();
   });
 
+  test('income above the historical or manual forecast leaves the forecast intact', () async {
+    final now = DateTime(2026, 11, 15);
+    final cat = s.categoriesOf(TxnKind.income).first.id;
+    for (var i = 0; i <= 3; i++) {
+      await s.saveTxn(
+        Txn(
+          id: 'income-$i',
+          kind: TxnKind.income,
+          amount: i == 0 ? 620000 : 500000,
+          accountId: s.accounts.first.id,
+          categoryId: cat,
+          date: DateTime(now.year, now.month - i, 10),
+        ),
+        auto: false,
+      );
+    }
+    PlanLine line() => s.planFor(now, now: now).income.singleWhere((l) => l.categoryId == cat);
+    expect((line().expected, line().done, line().left, line().actual), (500000, 620000, 0, 620000));
+
+    await s.setPlanFixed('c:$cat', 550000, month: now, onlyThis: true);
+    expect((line().expected, line().done, line().left, line().actual), (550000, 620000, 0, 620000));
+  });
+
   test('the budget of this month and the next: recurring, debts, each category\'s usual, hints', () async {
     final n = DateTime.now();
     final acc = s.accounts.first.id;
@@ -255,6 +278,26 @@ void main() {
     expect((line().expected, line().done, line().left), (100000, 30000, 70000));
     await s.saveTxn(Txn(id: 'x', kind: TxnKind.expense, amount: 70000, accountId: acc, categoryId: cat, date: due));
     expect((line().expected, line().done, line().left), (100000, 100000, 0));
+  });
+
+  test('trust balances across accounts keep the exact remaining halalas', () async {
+    final date = DateTime(2026, 11, 28);
+    for (final id in ['a', 'b', 'c']) {
+      await s.saveAccount(Account(id: id, name: id, type: AccountType.cash, openingBalance: 0, color: 0));
+    }
+    const debtId = 'split-trust';
+    final debt = Debt(
+      id: debtId, direction: DebtDirection.iOwe, person: 'صاحب الأمانة', amount: 2, mode: DebtMode.lump,
+      startDate: date, trust: true,
+    );
+    await s.saveDebt(debt, const []);
+    for (final id in ['a', 'b']) {
+      await s.saveTxn(Txn(id: 'opening-$id', kind: debt.openingKind, amount: 1, accountId: id, debtId: debtId, date: date));
+    }
+    await s.addPayment(debt, 1, 'c', date, '', fee: false);
+    expect(s.trustHeld(), 1);
+    expect(s.trustHeld('a') + s.trustHeld('b') + s.trustHeld('c'), 1);
+    expect(s.totalBalance, 1);
   });
 
   test('a trust (أمانة) is out of the plan; a loan received shows as money in, not income', () async {

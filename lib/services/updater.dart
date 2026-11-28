@@ -31,6 +31,10 @@ class UpdateInfo {
     _ => null,
   };
 
+  bool requiresUpdate(int installedBuild) => installedBuild > 0 && installedBuild < minBuild;
+
+  bool shouldPromptOptional({required bool freelanceVisible}) => promptUpdate ?? (freelanceVisible || !nothingPublic);
+
   /// The notes to show.
   String get shownNotes => notes.replaceAll(_min, '').replaceAll(_prompt, '').trim();
 

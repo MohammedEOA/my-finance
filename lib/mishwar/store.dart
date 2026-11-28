@@ -1340,8 +1340,8 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Sessions of the finished trips in the freelance week of [t], before it.
-  int weekBefore(Trip t, DateTime Function(DateTime) weekOf) {
-    final w = weekOf(t.doneAt ?? DateTime.now());
+  int weekBefore(Trip t, DateTime Function(DateTime) weekOf, {DateTime? at}) {
+    final w = weekOf(at ?? t.doneAt ?? DateTime.now());
     return trips
         .where((x) => x.done && x.id != t.id && weekOf(x.doneAt ?? x.createdAt) == w)
         .fold(0, (a, x) => a + x.remaining);
@@ -1564,9 +1564,10 @@ class MishwarStore extends ChangeNotifier {
     required String fin,
     required String accountId,
     int costs = 0,
+    DateTime? at,
   }) async {
     t.done = true;
-    t.doneAt = DateTime.now();
+    t.doneAt = at ?? DateTime.now();
     // A reopened trip arrives again: the session starts now, so the old end
     // (and the way back after it) no longer stands until «انتهت الجلسة».
     if (t.sessionEnd != null) {

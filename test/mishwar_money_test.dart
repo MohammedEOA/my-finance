@@ -62,6 +62,37 @@ void main() {
     expect(t.charges.single.txnId, isEmpty);
   });
 
+  test('the arrival message matches the weekly amount after session fees and other freelance costs', () async {
+    final at = DateTime(2026, 11, 21, 12);
+    final first = trip()..charges.add(TripCharge(feeId: 'f', name: 'رسوم المنصة', amount: 2000, accountId: cash));
+    final second = Trip(id: 't2', no: 8, createdAt: at, specs: trip().specs, dests: trip().dests)
+      ..charges.add(TripCharge(feeId: 'f', name: 'رسوم المنصة', amount: 1000, accountId: cash));
+    m.trips.addAll([first, second]);
+
+    Future<void> arriveAt(Trip t, DateTime time) async {
+      final costs = s.tripCostsBefore(t, time);
+      final key = await s.recordTrip(t, cash, at: time);
+      await s.recordCharges(t, at: time);
+      await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: cash, costs: costs, at: time);
+    }
+
+    await arriveAt(first, at);
+    await s.addFreelanceCost('أكياس', 3500, cash, at.add(const Duration(hours: 1)));
+    final next = at.add(const Duration(hours: 2));
+    final prior = m.weekBefore(second, TripMoney.weekOfMoment, at: next);
+    final costs = s.tripCostsBefore(second, next);
+    expect(prior + second.remaining - costs - second.chargesTotal, 27500);
+
+    // The charge was already saved, but finishing this trip must only deduct it once.
+    await s.recordCharges(second, at: next.subtract(const Duration(minutes: 1)));
+    expect(s.tripCostsBefore(second, next), costs);
+    await arriveAt(second, next);
+    expect(second.weekMsg, '115\n+160\n= 275');
+    expect(s.freelanceOwed, 27500);
+    expect(second.doneAt, next);
+    expect(m.weekTrips(TripMoney.weekOfMoment(next)).sessions, 2);
+  });
+
   test('arrived: delivery is mine, two specialists paid at once, the rest owed weekly', () async {
     final before = balance();
     final t = trip();

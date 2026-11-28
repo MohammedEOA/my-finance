@@ -25,10 +25,6 @@ class _TxnsScreenState extends State<TxnsScreen> {
   String _query = '';
   final _search = TextEditingController();
 
-  /// How many filters are on (search, kind, account, category).
-  int get _filters =>
-      [_query.trim().isNotEmpty, _kind != null, _accountId != null, _categoryId != null].where((x) => x).length;
-
   @override
   void dispose() {
     _search.dispose();
@@ -47,21 +43,27 @@ class _TxnsScreenState extends State<TxnsScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final q = _query.trim();
+    final categories = [...s.categoriesOf(TxnKind.expense), ...s.categoriesOf(TxnKind.income)];
+    final accountId = s.accounts.any((a) => a.id == _accountId) ? _accountId : null;
+    final categoryId = categories.any((c) => c.id == _categoryId) ? _categoryId : null;
+    final filters = [q.isNotEmpty, _kind != null, accountId != null, categoryId != null].where((x) => x).length;
     // A search looks in every month, not only the one shown.
     final amountQuery = parseMoney(q);
+    final digits = normalizeMoneyInput(q);
+    final wholeAmount = RegExp(r'^\d+$').hasMatch(digits);
     final list = (q.isEmpty ? s.txnsDatedIn(_month) : s.txns).where((t) {
       if (_kind != null && t.kind != _kind) return false;
-      if (_accountId != null && t.accountId != _accountId && t.toAccountId != _accountId) return false;
-      if (_categoryId != null && t.categoryId != _categoryId) return false;
+      if (accountId != null && t.accountId != accountId && t.toAccountId != accountId) return false;
+      if (categoryId != null && t.categoryId != categoryId) return false;
       if (q.isEmpty) return true;
       final cat = s.category(t.categoryId)?.name ?? '';
       final person = s.debt(t.debtId)?.person ?? '';
-      final digits = q.replaceAll(',', '');
       return matchesAr(t.note, q) ||
           matchesAr(cat, q) ||
           matchesAr(person, q) ||
           matchesAr(s.account(t.accountId)?.name ?? '', q) ||
-          (amountQuery != null && (t.amount == amountQuery || '${t.amount ~/ 100}'.startsWith(digits)));
+          matchesAr(s.account(t.toAccountId)?.name ?? '', q) ||
+          (amountQuery != null && (t.amount == amountQuery || (wholeAmount && '${t.amount ~/ 100}'.startsWith(digits))));
     }).toList();
 
     final kind = _kind;
@@ -115,11 +117,12 @@ class _TxnsScreenState extends State<TxnsScreen> {
           children: [
             Column(
               children: [
-                MonthBar(
-                  month: _month,
-                  onChanged: (m) => setState(() => _month = m),
-                  archive: {for (final t in s.txns) DateTime(t.date.year, t.date.month)},
-                ),
+                if (q.isEmpty)
+                  MonthBar(
+                    month: _month,
+                    onChanged: (m) => setState(() => _month = m),
+                    archive: {for (final t in s.txns) DateTime(t.date.year, t.date.month)},
+                  ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
@@ -127,21 +130,21 @@ class _TxnsScreenState extends State<TxnsScreen> {
                       Expanded(
                         child: SearchBox(
                           controller: _search,
-                          hint: 'بحث في كل الشهور بالاسم أو المبلغ',
+                          hint: 'بحث في كل الشهور',
                           onChanged: (v) => setState(() => _query = v),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      // Shows whether a filter is on; pressing it clears them all.
-                      Badge(
-                        isLabelVisible: _filters > 0,
-                        label: Text('$_filters'),
-                        child: IconButton.filledTonal(
-                          tooltip: _filters > 0 ? 'إزالة الفلترة' : 'لا توجد فلترة',
-                          icon: Icon(_filters > 0 ? Icons.filter_alt_off : Icons.filter_alt_outlined),
-                          onPressed: _filters > 0 ? _clearFilters : null,
+                      if (filters > 0) ...[
+                        const SizedBox(width: 8),
+                        Badge.count(
+                          count: filters,
+                          child: IconButton.filledTonal(
+                            tooltip: 'مسح البحث والفلاتر',
+                            icon: const Icon(Icons.filter_alt_off),
+                            onPressed: _clearFilters,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -166,37 +169,41 @@ class _TxnsScreenState extends State<TxnsScreen> {
                             onSelected: (_) => setState(() => _kind = e.key),
                           ),
                         ),
-                      DropdownButton<String?>(
-                        value: _accountId,
-                        hint: const Text('كل الحسابات'),
-                        underline: const SizedBox(),
-                        items: [
-                          const DropdownMenuItem(value: null, child: Text('كل الحسابات')),
-                          for (final a in s.accounts) DropdownMenuItem(value: a.id, child: Text(a.name)),
-                        ],
-                        onChanged: (v) => setState(() => _accountId = v),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: accountId,
+                          hint: const Text('كل الحسابات', overflow: TextOverflow.ellipsis),
+                          underline: const SizedBox(),
+                          items: [
+                            const DropdownMenuItem(value: null, child: Text('كل الحسابات')),
+                            for (final a in s.accounts)
+                              DropdownMenuItem(value: a.id, child: Text(a.name, overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) => setState(() => _accountId = v),
+                        ),
                       ),
-                      const SizedBox(width: 12),
-                      DropdownButton<String?>(
-                        value: _categoryId,
-                        hint: const Text('كل التصنيفات'),
-                        underline: const SizedBox(),
-                        items: [
-                          const DropdownMenuItem(value: null, child: Text('كل التصنيفات')),
-                          for (final c in [...s.categoriesOf(TxnKind.expense), ...s.categoriesOf(TxnKind.income)])
-                            DropdownMenuItem(
-                              value: c.id,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(iconFor(c.icon), color: Color(c.color), size: 18),
-                                  const SizedBox(width: 6),
-                                  Text(c.name),
-                                ],
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() => _categoryId = v),
+                      Expanded(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: categoryId,
+                          hint: const Text('كل التصنيفات', overflow: TextOverflow.ellipsis),
+                          underline: const SizedBox(),
+                          items: [
+                            const DropdownMenuItem(value: null, child: Text('كل التصنيفات')),
+                            for (final c in categories)
+                              DropdownMenuItem(value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) => setState(() => _categoryId = v),
+                        ),
                       ),
                     ],
                   ),
@@ -252,7 +259,11 @@ class _TxnsScreenState extends State<TxnsScreen> {
                       ? Center(
                           child: EmptyHint(
                             icon: Icons.search_off,
-                            text: q.isEmpty ? 'لا توجد عمليات في هذا الشهر' : 'لا توجد عملية تطابق «$q»',
+                            text: q.isNotEmpty
+                                ? 'لا توجد عملية تطابق «$q»'
+                                : filters > 0
+                                ? 'لا توجد عمليات تطابق الفلاتر في هذا الشهر'
+                                : 'لا توجد عمليات في هذا الشهر',
                           ),
                         )
                       : ListView.builder(

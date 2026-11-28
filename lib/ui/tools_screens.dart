@@ -469,9 +469,17 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     var added = 0, had = 0, skipped = 0;
     final blank = <String>[];
     final empty = <String>[];
+    final unreadable = <String>[];
+    final unsaved = <String>[];
     try {
       for (final f in files) {
-        final bytes = await f.bytes();
+        final Uint8List bytes;
+        try {
+          bytes = await f.bytes();
+        } catch (_) {
+          unreadable.add(f.name);
+          continue;
+        }
         String? password;
         List<StmtRow>? rows;
         for (var tries = 0; rows == null && tries < 3; tries++) {
@@ -495,15 +503,22 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
           empty.add(f.name);
           continue;
         }
-        final (a, b) = await s.addStatement(id, rows);
-        added += a;
-        had += b;
+        try {
+          final (a, b) = await s.addStatement(id, rows);
+          added += a;
+          had += b;
+        } on StatementStorageException {
+          unsaved.add(f.name);
+        }
       }
     } finally {
       if (mounted) setState(() => _reading = false);
     }
+    if (!mounted) return;
     showMessage(
       [
+        if (unreadable.isNotEmpty) 'تعذّر فتح ${unreadable.join('، ')}. اختر الملفات مجددًا.',
+        if (unsaved.isNotEmpty) 'تعذّر حفظ ${unsaved.join('، ')} على الجوال. أعد المحاولة.',
         if (added + had > 0) 'قُرئت ${added + had} عملية: جديدة $added${had > 0 ? '، وموجودة من قبل $had' : ''}',
         if (blank.isNotEmpty) '⚠ صفحات جدولها صورة على الأغلب فلم أقرأها، والمطابقة ناقصة: ${blank.join(' · ')}',
         if (skipped > 0)
@@ -601,8 +616,12 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                   tooltip: 'احذف الكشوفات المرفقة',
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {
-                    await s.clearStatements(id);
-                    showMessage('حُذفت كشوفات هذا الحساب من الجوال');
+                    try {
+                      await s.clearStatements(id);
+                      if (mounted) showMessage('حُذفت كشوفات هذا الحساب من الجوال');
+                    } on StatementStorageException {
+                      if (mounted) showMessage('تعذّر حذف الكشوفات من الجوال. أعد المحاولة.');
+                    }
                   },
                 ),
               ],

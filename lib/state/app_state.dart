@@ -95,12 +95,16 @@ mixin FinanceQueries {
     return date.day > last - 7 ? DateTime(date.year, date.month + 1) : null;
   }
 
-  int sumOf(Iterable<Txn> list, TxnKind kind) => list.where((t) => t.kind == kind).fold(0, (s, t) => s + t.amount);
+  bool isAdjustment(Txn t) => t.id.startsWith('adj-') || category(t.categoryId)?.name == AppState.adjustmentName;
+
+  int sumOf(Iterable<Txn> list, TxnKind kind) => list
+      .where((t) => t.kind == kind && !isAdjustment(t))
+      .fold(0, (s, t) => s + t.amount);
 
   /// Expense (or income) totals per category, largest first.
   List<MapEntry<Category, int>> byCategory(Iterable<Txn> list, TxnKind kind) {
     final totals = <String, int>{};
-    for (final t in list.where((t) => t.kind == kind)) {
+    for (final t in list.where((t) => t.kind == kind && !isAdjustment(t))) {
       final key = t.categoryId ?? '';
       totals[key] = (totals[key] ?? 0) + t.amount;
     }
@@ -276,7 +280,16 @@ mixin FinanceQueries {
       final here = net[accountId] ?? 0;
       if (here <= 0 || left <= 0) continue;
       final positive = net.values.where((v) => v > 0).fold(0, (a, b) => a + b);
-      total += positive <= left ? here : (here * left / positive).round();
+      if (positive <= left) {
+        total += here;
+        continue;
+      }
+      // Round the cumulative shares so the accounts add up to the exact remainder.
+      var preceding = 0;
+      for (final entry in net.entries) {
+        if (entry.value > 0 && entry.key.compareTo(accountId) < 0) preceding += entry.value;
+      }
+      total += ((preceding + here) * left ~/ positive) - (preceding * left ~/ positive);
     }
     return total;
   }
@@ -458,6 +471,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     lockEnabled = v;
     await _db.setMeta('lock_enabled', v ? '1' : null);
     notifyListeners();
+    await onWidgetPrivacyChanged?.call(this);
   }
 
   List<Space> spaces = [];
@@ -471,6 +485,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Called after every load so reminders always match the data (set in main).
   Future<void> Function(AppState)? onChanged;
+  Future<void> Function(AppState)? onWidgetPrivacyChanged;
 
   /// Called (debounced) after a local edit so it is uploaded (set in main).
   Future<void> Function()? onLocalEdit;
@@ -493,7 +508,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allCarLogs = await _db.carLogs();
     _allHistory = await _db.shopHistory();
     spaces = await _db.spaces();
-    simpleMode = await _db.getMeta('simple_mode') == '1';
     await _wishToPersonal();
     lockEnabled = await _db.getMeta('lock_enabled') == '1';
     try {
@@ -754,7 +768,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   int spentIn(String categoryId, DateTime month) =>
       txnsInMonth(month)
-          .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId)
+          .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId && !isAdjustment(t))
           .fold(0, (s, t) => s + t.amount);
 
   /// Budgets at or above 80% this month, most used first.
@@ -902,7 +916,12 @@ class AppState extends ChangeNotifier with FinanceQueries {
   int billPrevExtra(Recurring r) {
     final prev = billPrevDate(r);
     if (prev == null) return 0;
-    final old = r.copyWith(nextDate: prev, partial: 0);
+    final base = 'r-${r.id}-${dayString(prev)}';
+    final direct = _allTxns.where(
+      (t) => t.spaceId == r.spaceId && t.kind == r.kind &&
+          (t.id == base || t.id == '$base-final' || t.id.startsWith('$base-p')),
+    ).fold(0, (total, t) => total + t.amount);
+    final old = r.copyWith(nextDate: prev, partial: direct.clamp(0, r.amount));
     final extra = _billAlloc(old).$2;
     final done = _billCarry['${r.id}@${dayString(prev)}#done'] ?? 0;
     return (extra - done).clamp(0, extra);
@@ -2358,6 +2377,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         accountId: t.accountId,
         categoryId: t.kind == TxnKind.expense && category(t.categoryId) != null ? t.categoryId : await _feeCategoryId(),
         date: t.date,
+        forMonth: t.forMonth,
         note: 'رسوم تحويل',
       ),
       currentSpaceId,
@@ -2546,6 +2566,18 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
+  /// Changes the single due date without rewriting the schedule or transactions.
+  Future<bool> setFullDebtDueDate(Debt d, DateTime date, {bool replacePlan = false}) async {
+    final current = debt(d.id);
+    if (current == null || !current.hasFullDueDate || isClosed(current)) return false;
+    if (current.plan.isNotEmpty && !replacePlan) return false;
+    await _db.updateRows('debts', [
+      {'id': current.id, 'due_date': dayString(date), if (replacePlan) 'plan': null},
+    ]);
+    await _afterLocalChange();
+    return true;
+  }
+
   /// Sets the planned payment of a debt for one month (0 removes it).
   Future<void> setDebtPlan(Debt d, String month, int amount) async {
     final plan = {...planOf(debt(d.id) ?? d)};
@@ -2608,8 +2640,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// The settlement category's name: its operations stay out of the budget and the averages.
   static const adjustmentName = 'تسوية رصيد';
 
-  bool isAdjustment(Txn t) => t.id.startsWith('adj-') || category(t.categoryId)?.name == adjustmentName;
-
   /// Records the gap to [actual] as a settlement. With [atDate], [actual] is
   /// the balance at the end of [date] (a month closed), else the balance now.
   Future<bool> adjustBalance(String accountId, int actual, DateTime date, {bool atDate = false}) async {
@@ -2643,8 +2673,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return true;
   }
 
-  Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId, String? openingId}) async {
-    await _db.saveDebt(d, schedule, currentSpaceId);
+  Future<void> saveDebt(
+    Debt d,
+    List<Installment> schedule, {
+    String? accountId,
+    String? openingId,
+    bool clearPlan = false,
+  }) async {
+    await _db.saveDebt(d, schedule, currentSpaceId, clearPlan: clearPlan);
     final existing = openingTxnOf(d);
     if (accountId == null) {
       if (existing != null) await _db.deleteTxn(existing.id);

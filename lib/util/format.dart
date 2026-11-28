@@ -18,14 +18,18 @@ String formatMoney(int halalas, {bool withCurrency = true, bool mask = true}) {
   return withCurrency ? '$text ر.س' : text;
 }
 
-/// Parses user input such as "1,250.5" or Arabic digits "١٢٥٠٫٥" into halalas.
-int? parseMoney(String input) {
+String normalizeMoneyInput(String input) {
   const arabic = '٠١٢٣٤٥٦٧٨٩';
   var s = input.trim();
   for (var i = 0; i < 10; i++) {
     s = s.replaceAll(arabic[i], '$i');
   }
-  s = s.replaceAll('٫', '.').replaceAll('٬', '').replaceAll(',', '');
+  return s.replaceAll('٫', '.').replaceAll('٬', '').replaceAll(',', '');
+}
+
+/// Parses user input such as "1,250.5" or Arabic digits "١٢٥٠٫٥" into halalas.
+int? parseMoney(String input) {
+  final s = normalizeMoneyInput(input);
   final value = double.tryParse(s) ?? _calc(s);
   if (value == null || value <= 0 || value.isNaN || value.isInfinite) return null;
   return (value * 100).round();
