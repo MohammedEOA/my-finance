@@ -84,7 +84,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final debtOut = p.debtsOut.where((x) => x.key != 'f').fold(0, (a, x) => a + x.actual);
     final freelance = p.debtsOut.where((x) => x.key == 'f').fold(0, (a, x) => a + x.actual);
     final debtIn = p.debtsIn.fold(0, (a, x) => a + x.actual);
-    final inc = p.income.fold(0, (a, x) => a + x.actual);
+    final inc = p.income.fold(0, (a, x) => a + x.expected);
     final exp = p.expenses.fold(0, (a, x) => a + x.actual);
     return Scaffold(
       appBar: AppBar(
@@ -359,6 +359,7 @@ class _Lines extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final total = lines.fold(0, (a, x) => a + x.actual);
+    final isIncome = kind == TxnKind.income;
     return Card(
       child: ExpansionTile(
         key: PageStorageKey('budget-lines-$title'),
@@ -401,7 +402,12 @@ class _Lines extends StatelessWidget {
                         if (l.limit != null && l.average > 0) 'المتوسط ${formatMoney(l.average)}',
                         if (current && l.done > 0) 'حتى الآن ${formatMoney(l.done)}',
                         if (current && l.done > 0 && l.left > 0) 'الباقي ${formatMoney(l.left)}',
-                        if (current && l.done > 0 && l.left == 0 && !(l.limit != null && l.done > l.limit!)) 'مكتمل ✓',
+                        if (current &&
+                            l.done > 0 &&
+                            l.left == 0 &&
+                            !(isIncome && l.done > l.expected) &&
+                            !(l.limit != null && l.done > l.limit!))
+                          'مكتمل ✓',
                         if (current && l.limit != null && l.done > l.limit!)
                           'تجاوزت الحد بـ ${formatMoney(l.done - l.limit!)}',
                         if (l.key == 'w')
@@ -409,10 +415,15 @@ class _Lines extends StatelessWidget {
                       ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (current && l.expected > 0)
+                    if (current && isIncome && l.done > l.expected)
+                      Text(
+                        'زيادة عن المتوقع ${formatMoney(l.done - l.expected)}',
+                        style: theme.textTheme.bodySmall?.copyWith(color: _incomeSurplusColor(context)),
+                      ),
+                    if (current && (l.expected > 0 || (isIncome && l.done > 0)))
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: ProgressSplit(done: l.done, total: l.limit ?? l.expected),
+                        child: ProgressSplit(done: l.done, total: l.limit ?? l.expected, income: isIncome),
                       ),
                   ],
                 ),
@@ -687,11 +698,14 @@ class _BudgetFormState extends State<_BudgetForm> {
   }
 }
 
-/// A bar of [total]: green what is done, light grey what is left of it, and
-/// red what went over it.
+Color _incomeSurplusColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF81C784) : const Color(0xFF1B5E20);
+
+/// A bar showing actual progress, the remainder and any amount above the target.
 class ProgressSplit extends StatelessWidget {
   final int done, total;
-  const ProgressSplit({super.key, required this.done, required this.total});
+  final bool income;
+  const ProgressSplit({super.key, required this.done, required this.total, this.income = false});
 
   @override
   Widget build(BuildContext context) {
@@ -709,7 +723,7 @@ class ProgressSplit extends StatelessWidget {
         children: [
           if (inside > 0) part(inside, incomeColor),
           if (left > 0) part(left, Theme.of(context).colorScheme.outlineVariant),
-          if (over > 0) part(over, expenseColor),
+          if (over > 0) part(over, income ? _incomeSurplusColor(context) : expenseColor),
         ],
       ),
     );
@@ -732,7 +746,8 @@ class _MonthCharts extends StatelessWidget {
     final debts = p.debtsOut.where((x) => x.key != 'f').toList();
     Widget bar(String label, List<PlanLine> l, String verb) {
       final d = done(l), t = all(l);
-      if (t == 0) return const SizedBox();
+      final isIncome = verb == 'وصل';
+      if (t == 0 && !(isIncome && d > 0)) return const SizedBox();
       return Padding(
         padding: const EdgeInsets.only(top: 10),
         child: Column(
@@ -742,18 +757,21 @@ class _MonthCharts extends StatelessWidget {
               children: [
                 Expanded(child: Text(label)),
                 Text(
-                  d > t && verb == 'صُرف'
+                  d > t && isIncome
+                      ? 'زيادة عن المتوقع ${formatMoney(d - t)}'
+                      : d > t && verb == 'صُرف'
                       ? 'صُرف ${formatMoney(d)}، زاد ${formatMoney(d - t)}'
                       : d >= t
                       ? 'مكتمل ✓'
                       : '$verb ${formatMoney(d)} من ${formatMoney(t)}',
-                  style: theme.textTheme.bodySmall,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: isIncome && d > t ? _incomeSurplusColor(context) : null,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 4),
-            // More income than expected is not «over»: the bar is all green.
-            ProgressSplit(done: d, total: verb == 'وصل' && d > t ? d : t),
+            ProgressSplit(done: d, total: t, income: isIncome),
           ],
         ),
       );
