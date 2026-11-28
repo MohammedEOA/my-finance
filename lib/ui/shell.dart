@@ -127,7 +127,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (u.requiresUpdate(installed)) {
       _updateShown = true;
       await Navigator.of(context)
-          .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const UpdateScreen(required: true)));
+          .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => UpdateScreen(initialUpdate: u)));
       _updateShown = false;
       return;
     }
