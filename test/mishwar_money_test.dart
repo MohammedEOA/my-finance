@@ -70,7 +70,7 @@ void main() {
     m.trips.addAll([first, second]);
 
     Future<void> arriveAt(Trip t, DateTime time) async {
-      final costs = s.freelanceWeekCosts(TripMoney.weekOfMoment(time), before: time);
+      final costs = s.tripCostsBefore(t, time);
       final key = await s.recordTrip(t, cash, at: time);
       await s.recordCharges(t, at: time);
       await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: cash, costs: costs, at: time);
@@ -80,9 +80,12 @@ void main() {
     await s.addFreelanceCost('أكياس', 3500, cash, at.add(const Duration(hours: 1)));
     final next = at.add(const Duration(hours: 2));
     final prior = m.weekBefore(second, TripMoney.weekOfMoment, at: next);
-    final costs = s.freelanceWeekCosts(TripMoney.weekOfMoment(next), before: next);
+    final costs = s.tripCostsBefore(second, next);
     expect(prior + second.remaining - costs - second.chargesTotal, 27500);
 
+    // The charge was already saved, but finishing this trip must only deduct it once.
+    await s.recordCharges(second, at: next.subtract(const Duration(minutes: 1)));
+    expect(s.tripCostsBefore(second, next), costs);
     await arriveAt(second, next);
     expect(second.weekMsg, '115\n+160\n= 275');
     expect(s.freelanceOwed, 27500);

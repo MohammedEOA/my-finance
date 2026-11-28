@@ -269,7 +269,7 @@ class _TripScreenState extends State<TripScreen> {
     final app = context.watch<AppState>();
     final owed = app.freelanceOwed;
     final now = DateTime.now();
-    final weeklyCosts = app.freelanceWeekCosts(TripMoney.weekOfMoment(now), before: now);
+    final weeklyCosts = app.tripCostsBefore(t, now);
     final weekBefore = s.weekBefore(t, TripMoney.weekOfMoment, at: now) - weeklyCosts;
     // From «موقعي»: no start in the link, so Google Maps starts where the phone is
     // when the route is opened (not where it was when the order was set).
@@ -1790,7 +1790,7 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   final (accountId, payAccountId) = picked;
   final at = DateTime.now();
   // The same moment determines the receipt, the expenses and the trip's week.
-  final costs = app.freelanceWeekCosts(TripMoney.weekOfMoment(at), before: at);
+  final costs = app.tripCostsBefore(t, at);
   final key = await app.recordTrip(t, accountId, at: at, payAccountId: payAccountId);
   // This session's own fees are included separately in its message.
   await app.recordCharges(t, at: at);
