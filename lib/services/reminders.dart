@@ -235,7 +235,7 @@ class Reminders {
 
   Future<void> scheduleTrip(List<({DateTime when, String title, String body})> items) {
     final next = _tripQueue.then((_) => _applyTripAlarms(items));
-    _tripQueue = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _tripQueue = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
   }
 
