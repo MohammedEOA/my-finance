@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback, mapEquals;
 
 import '../data/db.dart';
 import '../data/models.dart';
@@ -412,6 +412,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   String get myName => nameOf(me);
 
   Future<void> setPeople(Map<String, String> v) async {
+    if (mapEquals(people, v)) return;
     people = v;
     await _db.setMeta('people', jsonEncode(v));
     notifyListeners();
@@ -815,7 +816,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Creates every recurring transaction that has come due (in all spaces).
   /// Returns how many were created.
-  Future<int> runRecurring() async {
+  Future<int> runRecurring({VoidCallback? onChanged}) async {
     final today = DateTime.now();
     final end = DateTime(today.year, today.month, today.day);
     var created = 0;
@@ -836,7 +837,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
           final left = (b.remaining - coveredByCategory(b, txnsNow, all)).clamp(0, b.amount);
           b = b.copyWith(arrears: b.arrears + left, partial: 0, nextDate: following, clearSnooze: true);
         }
-        if (!identical(b, r)) await _db.saveRecurring(b, r.spaceId);
+        if (!identical(b, r)) {
+          await _db.saveRecurring(b, r.spaceId);
+          onChanged?.call();
+        }
         continue;
       }
       var next = r.nextDate;
@@ -856,10 +860,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
           r.spaceId,
         )) {
           created++;
+          onChanged?.call();
         }
         next = r.after(next);
       }
-      if (next != r.nextDate) await _db.saveRecurring(r.copyWith(nextDate: next), r.spaceId);
+      if (next != r.nextDate) {
+        await _db.saveRecurring(r.copyWith(nextDate: next), r.spaceId);
+        onChanged?.call();
+      }
     }
     return created;
   }

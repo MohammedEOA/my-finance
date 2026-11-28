@@ -229,14 +229,32 @@ class Reminders {
     ),
   );
 
-  /// «تحرّك الآن» notices of the open trip (ids 300–319, replaced each time).
-  Future<void> scheduleTrip(List<({DateTime when, String title, String body})> items) async {
+  final _tripAlarms = <int, ({DateTime when, String title, String body})>{};
+  Future<void> _tripQueue = Future.value();
+  bool _tripAlarmsLoaded = false;
+
+  Future<void> scheduleTrip(List<({DateTime when, String title, String body})> items) {
+    final next = _tripQueue.then((_) => _applyTripAlarms(items));
+    _tripQueue = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
+
+  Future<void> _applyTripAlarms(List<({DateTime when, String title, String body})> items) async {
     if (!_ready) return;
-    for (var n = 300; n < 320; n++) {
-      await _plugin.cancel(id: n);
+    final desired = items.take(20).toList();
+    if (!_tripAlarmsLoaded) {
+      for (var n = 300; n < 320; n++) {
+        await _plugin.cancel(id: n);
+      }
+      _tripAlarmsLoaded = true;
     }
-    for (var k = 0; k < items.length && k < 20; k++) {
-      final i = items[k];
+    for (final slot in _tripAlarms.keys.where((slot) => slot >= desired.length).toList()) {
+      await _plugin.cancel(id: 300 + slot);
+      _tripAlarms.remove(slot);
+    }
+    for (var k = 0; k < desired.length; k++) {
+      final i = desired[k];
+      if (_tripAlarms[k] == i) continue;
       final when = tz.TZDateTime.from(i.when, tz.local);
       try {
         await _plugin.zonedSchedule(
@@ -260,6 +278,7 @@ class Reminders {
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         );
       }
+      _tripAlarms[k] = i;
     }
   }
 }

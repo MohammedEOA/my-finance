@@ -867,13 +867,26 @@ class _TripScreenState extends State<TripScreen> {
               'لم تُحدَّد له خدمة بعد: اختره في خدمات العميل بالأسفل.',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          WhatsAppButton(
-            label: 'رسالة للمختص',
-            onPressed: () {
-              final phone = s.specialist(sp.sid)?.phone ?? '';
-              if (sp.pickup == null) toast(context, 'لم يُحسب وقت المرور بعد، فلن يُذكر في الرسالة');
-              openLink(whatsappUrl(phone.isEmpty ? '' : normPhone(phone), s.specialistMsg(t, sp)));
-            },
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              WhatsAppButton(
+                label: 'رسالة الخدمة',
+                onPressed: () {
+                  final phone = normPhone(s.specialist(sp.sid)?.phone ?? '');
+                  if (sp.pickup == null) toast(context, 'لم يُحسب وقت المرور بعد، فلن يُذكر في الرسالة');
+                  openLink(whatsappUrl(phone, s.specialistMsg(t, sp)));
+                },
+              ),
+              WhatsAppButton(
+                label: 'رسالة الوصول',
+                onPressed: () {
+                  final phone = normPhone(s.specialist(sp.sid)?.phone ?? '');
+                  openLink(whatsappUrl(phone, s.approachMsg(sp)));
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Row(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -287,17 +289,18 @@ class SyncService extends ChangeNotifier {
 
   // ---------------- sync ----------------
 
-  Future<void> sync() async {
+  Future<void> sync({bool onlyReloadOnChange = false}) async {
     if (!signedIn || syncing) return;
     syncing = true;
     notifyListeners();
+    var changed = false;
     try {
       serverOutdated = false;
-      await _refreshSpaces();
+      changed = await _refreshSpaces();
       await _refreshPeople();
       await _push();
-      await _pull();
-      if (await state.runRecurring() > 0) await _push();
+      changed = await _pull() || changed;
+      if (await state.runRecurring(onChanged: () => changed = true) > 0) await _push();
       try {
         await Receipts.uploadPending(_db, state.allTxns);
       } catch (e) {
@@ -307,17 +310,18 @@ class SyncService extends ChangeNotifier {
       await _db.setMeta('last_sync', lastSync!.toIso8601String());
       error = null;
     } catch (e) {
+      changed = true;
       debugPrint('sync failed: $e');
       error = _networkMessage(e);
     } finally {
       pending = await _db.dirtyCount();
       syncing = false;
-      await state.load();
+      if (!onlyReloadOnChange || changed) await state.load();
       notifyListeners();
     }
   }
 
-  Future<void> _refreshSpaces() async {
+  Future<bool> _refreshSpaces() async {
     final rows = (await _c.rpc('my_spaces')) as List;
     final list = [
       for (final r in rows.cast<Map<String, dynamic>>())
@@ -329,12 +333,16 @@ class SyncService extends ChangeNotifier {
           members: ((r['members'] as List?) ?? const []).cast<String>(),
         ),
     ];
-    if (list.isEmpty) return;
+    if (list.isEmpty) return false;
+    final previous = await _db.spaces();
+    String snapshot(List<Space> spaces) => jsonEncode(spaces.map((s) => s.toMap()).toList());
+    if (snapshot(previous) == snapshot(list)) return false;
     final ids = list.map((s) => s.id).toSet();
-    for (final old in await _db.spaces()) {
+    for (final old in previous) {
       if (!ids.contains(old.id)) await _db.dropSpaceLocally(old.id);
     }
     await _db.replaceSpaces(list);
+    return true;
   }
 
   /// Display names of me and the people I share spaces with.
@@ -414,10 +422,12 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pull() async {
+  Future<bool> _pull() async {
+    var changed = false;
     for (final t in syncedTables) {
       var last = int.tryParse(await _db.getMeta('rev_$t') ?? '') ?? 0;
       // A small overlap catches writes that committed out of order.
+      final previousRev = last;
       var from = last > 50 ? last - 50 : 0;
       while (true) {
         List rows;
@@ -431,17 +441,17 @@ class SyncService extends ChangeNotifier {
         for (final r in rows.cast<Map<String, dynamic>>()) {
           final rev = (r['rev'] as num).toInt();
           if (rev > last) last = rev;
-          await _db.applyRemote(
+          changed = await _db.applyRemote(
             t,
             Map<String, Object?>.of(r)
               ..remove('rev')
               ..remove('created_by'),
-          );
+          ) || changed;
         }
         if (rows.length < 1000) break;
         from = last;
       }
-      await _db.setMeta('rev_$t', '$last');
+      if (last != previousRev) await _db.setMeta('rev_$t', '$last');
     }
     // A personal space that is still empty after the first pull gets starter rows.
     final personal = await _db.getMeta('personal_space');
@@ -449,9 +459,11 @@ class SyncService extends ChangeNotifier {
       final hasAccounts = await _db.db.query('accounts', where: 'space_id = ?', whereArgs: [personal], limit: 1);
       if (hasAccounts.isEmpty) {
         await _db.seedNewSpace(personal);
+        changed = true;
         await _push();
       }
     }
+    return changed;
   }
 
   String _authMessage(AuthException e) {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -543,18 +544,21 @@ class AppDatabase {
       db.update(table, {'dirty': 0}, where: 'id = ? AND updated_at = ?', whereArgs: [id, updatedAt]);
 
   /// Applies a row from the cloud unless this phone holds a newer unsent edit.
-  Future<void> applyRemote(String table, Map<String, Object?> row) async {
+  Future<bool> applyRemote(String table, Map<String, Object?> row) async {
     final local = await db.query(table, where: 'id = ?', whereArgs: [row['id']]);
     if (local.isEmpty) {
       await db.insert(table, {...row, 'dirty': 0}, conflictAlgorithm: ConflictAlgorithm.replace);
-      return;
+      return true;
     }
     final l = local.first;
-    if (l['dirty'] == 1 && (l['updated_at'] as String).compareTo(row['updated_at'] as String) > 0) return;
+    if (l['dirty'] == 1 && (l['updated_at'] as String).compareTo(row['updated_at'] as String) > 0) return false;
     // A server without a newer column (receipt, for_month) sends rows without
     // it: the value here is kept, and stays waiting to be sent once it has it.
     final waiting = l['dirty'] == 1 && l.keys.any((k) => k != 'dirty' && !row.containsKey(k) && l[k] != null);
-    await db.insert(table, {...l, ...row, 'dirty': waiting ? 1 : 0}, conflictAlgorithm: ConflictAlgorithm.replace);
+    final merged = {...l, ...row, 'dirty': waiting ? 1 : 0};
+    if (mapEquals(l, merged)) return false;
+    await db.insert(table, merged, conflictAlgorithm: ConflictAlgorithm.replace);
+    return true;
   }
 
   // ---------- accounts ----------

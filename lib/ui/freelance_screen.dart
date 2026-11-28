@@ -50,6 +50,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     final arrears = weeks.where((w) => w.start.isBefore(current)).fold(0, (a, w) => a + w.left);
     final thisWeek = owed - arrears;
     final shown = weeks.where((w) => w.start == _week).firstOrNull;
+    final weekCosts = s.freelanceWeekCosts(_week);
     // His share of what he received himself is counted as held and given
     // back in the settlement; shown here without that round trip.
     final hisOwn = list.where((r) => r.receivedByFirst).fold<int>(0, (a, r) => a + r.firstPart);
@@ -260,9 +261,14 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                             icon: const Icon(Icons.copy, size: 20),
                             onPressed: () {
                               // «l»: the «عمل حر» debt, with the weeks before this one not paid yet.
-                              final before = weeks.where((w) => w.start.isBefore(_week)).fold(0, (a, w) => a + w.left);
+                              final before = weeks.where((w) => w.start.isBefore(_week)).fold(
+                                0,
+                                (sum, w) => sum + w.left + (w.costCoverage[_week] ?? 0),
+                              );
                               Clipboard.setData(
-                                ClipboardData(text: weekTamam(trips!.weekTrips(_week), s.freelanceOtherDebt + before)),
+                                ClipboardData(
+                                  text: weekTamam(trips!.weekTrips(_week), s.freelanceOtherDebt + before, costs: weekCosts),
+                                ),
                               );
                               showMessage('نُسخ «تمام الأسبوع»');
                             },
@@ -276,7 +282,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (owedByHim != 0) _line('حقي من المبالغ التي استلمها هو (يُخصم)', owedByHim),
                     if (heldMine != 0 && owedByHim != 0)
                       _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
-                    _line('سددتُ له', shown.covered - s.freelanceWeekCosts(_week)),
+                    if (weekCosts != 0) _line('منصرف العمل الحر هذا الأسبوع', weekCosts),
+                    _line('سددتُ له', shown.covered - shown.coveredByCost),
                     _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),
                   ],
                 ],
@@ -916,11 +923,16 @@ class ClientsScreen extends StatelessWidget {
 
 /// «تمام الأسبوع: x-(y×z)= k» and «k+l=m»: the week's sessions before the
 /// fixed extra, less the extra of each, then with what is left of the «عمل حر» debt.
-String weekTamam(({int sessions, int total, int bonus}) w, int before) {
+String weekTamam(({int sessions, int total, int bonus}) w, int before, {int costs = 0}) {
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   final x = w.total, y = w.bonus, z = w.sessions;
   final k = x - y * z;
-  return 'تمام الاسبوع: ${n(x)}-(${n(y)}×$z)= ${n(k)}\n${n(k)}+${n(before)}=${n(k + before)}';
+  final afterCosts = k - costs;
+  return [
+    'تمام الاسبوع: ${n(x)}-(${n(y)}×$z)= ${n(k)}',
+    if (costs != 0) 'منصرف العمل الحر: ${n(k)}-${n(costs)}=${n(afterCosts)}',
+    '${n(afterCosts)}+${n(before)}=${n(afterCosts + before)}',
+  ].join('\n');
 }
 
 /// «لـسعد» but «للمكتب».

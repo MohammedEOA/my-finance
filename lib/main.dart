@@ -18,7 +18,6 @@ import 'mishwar/device.dart';
 import 'mishwar/store.dart';
 import 'services/auto_backup.dart';
 import 'services/push.dart';
-import 'mishwar/approach.dart';
 import 'services/reminders.dart';
 import 'services/home_widget_sync.dart';
 import 'services/sync.dart';
@@ -89,11 +88,6 @@ Future<void> main() async {
   MishwarStore.autoPickups = true;
   MishwarStore.onAlerts = (items) => reminders.scheduleTrip(items).catchError((Object e) => logError('trip.alerts', e));
   await trips.load();
-  // «اقتربت»: WhatsApp to the next specialist a couple of minutes before reaching them.
-  ApproachWatch.notify = (title, body, payload) =>
-      reminders.showNow(title, body, payload: payload).catchError((Object e) => logError('approach', e));
-  trips.addListener(() => ApproachWatch.sync(trips));
-  ApproachWatch.sync(trips);
   await state.keepFreelanceIfUsed(hasTrips: !trips.isEmpty);
   await trips.seedJeddah().catchError((Object e) => logError('districts', e));
   unawaited(SharedIn.init());

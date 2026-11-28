@@ -38,7 +38,32 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 0;
-  Timer? _timer;
+  Timer? _syncTimer;
+  Timer? _updateTimer;
+  DateTime? _lastUpdateCheck;
+  static const _updateInterval = Duration(hours: 1);
+
+  void _startForegroundChecks() {
+    _syncTimer ??= Timer.periodic(
+      const Duration(minutes: 3),
+      (_) => context.read<SyncService>().sync(onlyReloadOnChange: true),
+    );
+    _updateTimer?.cancel();
+    final last = _lastUpdateCheck;
+    final wait = last == null ? Duration.zero : _updateInterval - DateTime.now().difference(last);
+    _updateTimer = Timer(wait.isNegative ? Duration.zero : wait, () {
+      _lastUpdateCheck = DateTime.now();
+      unawaited(_checkUpdate());
+      _startForegroundChecks();
+    });
+  }
+
+  void _stopForegroundChecks() {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    _updateTimer?.cancel();
+    _updateTimer = null;
+  }
 
   @override
   void initState() {
@@ -47,7 +72,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // Pick up changes made by family members while the app is open.
     HomeWidget.initiallyLaunchedFromHomeWidget().then(_fromWidget);
     _widgetClicks = HomeWidget.widgetClicked.listen(_fromWidget);
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => context.read<SyncService>().sync());
     Reminders.tapped.addListener(_fromNotification);
     SharedIn.text.addListener(_fromShare);
     SharedIn.files.addListener(_fromSharedPdf);
@@ -56,7 +80,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _fromNotification();
       _fromShare();
       _fromSharedPdf();
-      _checkUpdate();
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _startForegroundChecks();
       _newVersion();
       BankInbox.refresh();
     });
@@ -153,11 +177,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final p = Reminders.tapped.value;
     if (p == null || !mounted) return;
     Reminders.tapped.value = null;
-    // «اقتربت»: WhatsApp with the message to the specialist, ready to send.
-    if (p.startsWith('wa:')) {
-      openLink(p.substring(3));
-      return;
-    }
     Navigator.of(context).popUntil((r) => r.isFirst);
     if (p.startsWith('shop:')) {
       // A family request: show that space's shopping list.
@@ -238,7 +257,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     SharedIn.text.removeListener(_fromShare);
     SharedIn.files.removeListener(_fromSharedPdf);
     openTab.removeListener(_openTab);
-    _timer?.cancel();
+    _stopForegroundChecks();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -249,10 +268,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       // A keyboard left "open" in the background can shrink the screen to its top half.
       FocusManager.instance.primaryFocus?.unfocus();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
-      context.read<SyncService>().sync();
+      final sync = context.read<SyncService>();
+      final last = sync.lastSync;
+      if (last == null || DateTime.now().difference(last) >= const Duration(minutes: 1)) {
+        sync.sync(onlyReloadOnChange: true);
+      }
       AutoBackup.runDaily(context.read<AppState>().db);
-      _checkUpdate();
+      _startForegroundChecks();
       BankInbox.refresh();
+    } else {
+      _stopForegroundChecks();
     }
   }
 
