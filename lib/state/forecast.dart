@@ -46,9 +46,9 @@ class PlanLine {
     this.auto = 0,
   });
 
-  PlanLine withExpected(int v) => PlanLine(
+  PlanLine withExpected(int v, {bool keepBaseline = false}) => PlanLine(
     name,
-    v < done ? done : v,
+    v < done && !keepBaseline ? done : v,
     done: done,
     basis: 'يدوي',
     categoryId: categoryId,
@@ -476,7 +476,7 @@ extension Forecast on AppState {
       }
       if (expected == 0 && done == 0 && planFixed('c:${c.id}', m) == null) return null;
       // A limit stays the limit: spending above it shows as over the limit, not a bigger limit.
-      final keep = limit != null && !billCategories.containsKey(c.id);
+      final keep = kind == TxnKind.income || (limit != null && !billCategories.containsKey(c.id));
       return PlanLine(
         c.name,
         expected < done && !keep ? done : expected,
@@ -549,11 +549,11 @@ extension Forecast on AppState {
       );
     }
     // Amounts set by hand win over what was worked out.
-    List<PlanLine> fixed(List<PlanLine> l) => [
+    List<PlanLine> fixed(List<PlanLine> l, {bool keepBaseline = false}) => [
       for (final x in l)
-        if (planFixed(x.key, m) case final v?) x.withExpected(v) else x,
+        if (planFixed(x.key, m) case final v?) x.withExpected(v, keepBaseline: keepBaseline) else x,
     ];
-    return MonthPlan(m, fixed(income), fixed(expenses), fixed(out), fixed(inn), startBalance ?? totalBalance);
+    return MonthPlan(m, fixed(income, keepBaseline: true), fixed(expenses), fixed(out), fixed(inn), startBalance ?? totalBalance);
   }
 
   /// This month and the [count] − 1 after it, each starting from the last one's end.

@@ -18,6 +18,29 @@ void main() {
     await s.load();
   });
 
+  test('income above the historical or manual forecast leaves the forecast intact', () async {
+    final now = DateTime(2026, 11, 15);
+    final cat = s.categoriesOf(TxnKind.income).first.id;
+    for (var i = 0; i <= 3; i++) {
+      await s.saveTxn(
+        Txn(
+          id: 'income-$i',
+          kind: TxnKind.income,
+          amount: i == 0 ? 620000 : 500000,
+          accountId: s.accounts.first.id,
+          categoryId: cat,
+          date: DateTime(now.year, now.month - i, 10),
+        ),
+        auto: false,
+      );
+    }
+    PlanLine line() => s.planFor(now, now: now).income.singleWhere((l) => l.categoryId == cat);
+    expect((line().expected, line().done, line().left, line().actual), (500000, 620000, 0, 620000));
+
+    await s.setPlanFixed('c:$cat', 550000, month: now, onlyThis: true);
+    expect((line().expected, line().done, line().left, line().actual), (550000, 620000, 0, 620000));
+  });
+
   test('the budget of this month and the next: recurring, debts, each category\'s usual, hints', () async {
     final n = DateTime.now();
     final acc = s.accounts.first.id;
