@@ -921,17 +921,15 @@ class ClientsScreen extends StatelessWidget {
   }
 }
 
-/// «تمام الأسبوع: x-(y×z)= k» and «k+l=m»: the week's sessions before the
-/// fixed extra, less the extra of each, then with what is left of the «عمل حر» debt.
+/// Two lines: the week's total after expenses, less the fixed extras,
+/// then the amount including the outstanding balance from before this week.
 String weekTamam(({int sessions, int total, int bonus}) w, int before, {int costs = 0}) {
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
-  final x = w.total, y = w.bonus, z = w.sessions;
-  final k = x - y * z;
-  final afterCosts = k - costs;
+  final total = w.total - costs;
+  final afterBonus = total - w.bonus * w.sessions;
   return [
-    'تمام الاسبوع: ${n(x)}-(${n(y)}×$z)= ${n(k)}',
-    if (costs != 0) 'منصرف العمل الحر: ${n(k)}-${n(costs)}=${n(afterCosts)}',
-    '${n(afterCosts)}+${n(before)}=${n(afterCosts + before)}',
+    'تمام الاسبوع: ${n(total)}-(${n(w.bonus)}×${w.sessions})= ${n(afterBonus)}',
+    '${n(afterBonus)}+${n(before)}=${n(afterBonus + before)}',
   ].join('\n');
 }
 

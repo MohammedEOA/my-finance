@@ -188,8 +188,13 @@ void main() {
     expect(selected.left, 0);
     final carry = previous.left + (previous.costCoverage[current] ?? 0);
     final message = weekTamam((sessions: 1, total: 2000, bonus: 0), carry, costs: s.freelanceWeekCosts(current));
-    expect(message, contains('منصرف العمل الحر: 20-50=-30'));
-    expect(message, endsWith('-30+80=50'));
+    expect(message, 'تمام الاسبوع: -30-(0×1)= -30\n-30+80=50');
+  });
+
+  test('the copied week has two lines and starts with the net trip total before bonuses', () {
+    final trips = (sessions: 2, total: 120000, bonus: 5000);
+    expect(weekTamam(trips, 30000, costs: 7500), 'تمام الاسبوع: 1125-(50×2)= 1025\n1025+300=1325');
+    expect(weekTamam(trips, 30000), 'تمام الاسبوع: 1200-(50×2)= 1100\n1100+300=1400');
   });
 
   test('an expense on Saturday before 4 am is of the week that ends then', () async {
