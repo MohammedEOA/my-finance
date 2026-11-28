@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import '../util/error_log.dart';
 import 'debt_form_screen.dart';
+import 'feedback.dart';
 import 'month_lock.dart';
 import 'purchases_common.dart' show askExpense;
 import 'widgets.dart';
@@ -300,6 +302,7 @@ class _PaymentFormState extends State<_PaymentForm> {
   /// The hour shown: the payment's own, else when it was recorded.
   DateTime? get _timeShown => _date.hour != 0 || _date.minute != 0 ? _date : widget.payment?.createdAt;
   String? _error;
+  bool _saving = false;
 
   /// Sent by bank transfer: its fee is recorded as an expense.
   bool _fee = false;
@@ -321,7 +324,30 @@ class _PaymentFormState extends State<_PaymentForm> {
     _amount.text = formatMoney(suggested, withCurrency: false);
   }
 
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
   Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await _savePayment();
+    } catch (error, stack) {
+      logError('debt.payment.save', error, stack);
+      if (mounted) setState(() => _error = 'تعذّر إكمال الحفظ. راجع سجل الدين قبل إعادة المحاولة.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _savePayment() async {
     final s = context.read<AppState>();
     final amount = parseMoney(_amount.text);
     final remaining = s.remainingOf(widget.debt) + (widget.payment?.amount ?? 0);
@@ -346,7 +372,10 @@ class _PaymentFormState extends State<_PaymentForm> {
         return;
       }
       await s.editDebtEntry(widget.debt, p, amount, _accountId!, _date, _note.text.trim());
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        Navigator.pop(context);
+        showMessage('حُفظ تعديل الدين');
+      }
       return;
     }
     if (amount > remaining) {
@@ -370,7 +399,10 @@ class _PaymentFormState extends State<_PaymentForm> {
         fee: _feeShown(s) && _fee,
       );
     }
-    if (mounted) Navigator.pop(context);
+    if (!mounted) return;
+    Navigator.pop(context);
+    final action = widget.debt.direction == DebtDirection.owedToMe ? 'التحصيل' : 'السداد';
+    showMessage(p == null ? 'سُجّل $action بمبلغ ${formatMoney(amount)}' : 'حُفظ تعديل $action');
   }
 
   /// A payment I send from a bank account (not a part of the debt itself).
@@ -383,81 +415,89 @@ class _PaymentFormState extends State<_PaymentForm> {
     final owed = widget.debt.direction == DebtDirection.owedToMe;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.entry
-                  ? 'تعديل جزء من دين ${widget.debt.person}'
-                  : '${widget.payment != null ? 'تعديل ' : ''}${owed ? 'تحصيل من' : 'سداد لـ'} ${widget.debt.person}',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _amount,
-              onTap: () => cursorToEnd(_amount),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _accountId,
-              // A part of the debt moves money the other way from a payment.
-              decoration: InputDecoration(labelText: owed != widget.entry ? 'استلمته في حساب' : 'دفعته من حساب'),
-              items: [
-                for (final a in s.accounts.where((a) => !a.archived || a.id == _accountId))
-                  DropdownMenuItem(value: a.id, child: Text(a.name)),
+      child: AbsorbPointer(
+        absorbing: _saving,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.entry
+                    ? 'تعديل جزء من دين ${widget.debt.person}'
+                    : '${widget.payment != null ? 'تعديل ' : ''}${owed ? 'تحصيل من' : 'سداد لـ'} ${widget.debt.person}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _amount,
+                onTap: () => cursorToEnd(_amount),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _accountId,
+                // A part of the debt moves money the other way from a payment.
+                decoration: InputDecoration(labelText: owed != widget.entry ? 'استلمته في حساب' : 'دفعته من حساب'),
+                items: [
+                  for (final a in s.accounts.where((a) => !a.archived || a.id == _accountId))
+                    DropdownMenuItem(value: a.id, child: Text(a.name)),
+                ],
+                onChanged: (v) => setState(() => _accountId = v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.event),
+                title: Text(formatShortDate(_date)),
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: _date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime.now(),
+                  );
+                  if (d != null) setState(() => _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute));
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule),
+                title: Text(_timeShown == null ? 'بدون ساعة' : formatTime(_timeShown!)),
+                subtitle: const Text('الساعة'),
+                onTap: () async {
+                  final t = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay.fromDateTime(_timeShown ?? DateTime.now()),
+                  );
+                  if (t != null) setState(() => _date = DateTime(_date.year, _date.month, _date.day, t.hour, t.minute));
+                },
+              ),
+              TextField(
+                controller: _note,
+                decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+              ),
+              if (_feeShown(s)) ...[
+                const SizedBox(height: 8),
+                FeeChip(
+                  fee: s.sendFeeFor(_accountId, parseMoney(_amount.text) ?? 0),
+                  selected: _fee,
+                  onChanged: (v) => setState(() => _fee = v),
+                ),
               ],
-              onChanged: (v) => setState(() => _accountId = v),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event),
-              title: Text(formatShortDate(_date)),
-              onTap: () async {
-                final d = await showDatePicker(
-                  context: context,
-                  initialDate: _date,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime.now(),
-                );
-                if (d != null) setState(() => _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute));
-              },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.schedule),
-              title: Text(_timeShown == null ? 'بدون ساعة' : formatTime(_timeShown!)),
-              subtitle: const Text('الساعة'),
-              onTap: () async {
-                final t = await showTimePicker(
-                  context: context,
-                  initialTime: TimeOfDay.fromDateTime(_timeShown ?? DateTime.now()),
-                );
-                if (t != null) setState(() => _date = DateTime(_date.year, _date.month, _date.day, t.hour, t.minute));
-              },
-            ),
-            TextField(
-              controller: _note,
-              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
-            ),
-            if (_feeShown(s)) ...[
-              const SizedBox(height: 8),
-              FeeChip(
-                fee: s.sendFeeFor(_accountId, parseMoney(_amount.text) ?? 0),
-                selected: _fee,
-                onChanged: (v) => setState(() => _fee = v),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_error!, style: const TextStyle(color: expenseColor)),
+                ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(
+                  _saving ? 'جارٍ الحفظ…' : widget.payment != null ? 'حفظ التعديل' : owed ? 'تسجيل التحصيل' : 'تسجيل السداد',
+                ),
               ),
             ],
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!, style: const TextStyle(color: expenseColor)),
-              ),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: _save, child: const Text('حفظ')),
-          ],
+          ),
         ),
       ),
     );
