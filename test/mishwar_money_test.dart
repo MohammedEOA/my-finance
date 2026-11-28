@@ -401,38 +401,11 @@ void main() {
     expect(balance() - before, -30000, reason: 'the two paid now, from cash');
   });
 
-  test('«اقتربت»: the next specialist to pick up, a couple of minutes away', () {
-    m.specialists.addAll([
-      Specialist(id: 'a', name: 'سارة', phone: '0551111111', loc: const LatLng(24.70, 46.70)),
-      Specialist(id: 'b', name: 'نورة', phone: '0552222222', loc: const LatLng(24.75, 46.70)),
-    ]);
-    final t = Trip(
-      id: 'ap',
-      no: 1,
-      createdAt: DateTime.now(),
-      specs: [
-        TripSpec(sid: 'a', name: 'سارة'),
-        TripSpec(sid: 'b', name: 'نورة'),
-      ],
-    );
-    m.trips.add(t);
-    expect(m.approachDue.single.$2.sid, 'a', reason: 'only the next one');
-    // 3 km away at 40 km/h: about 6 minutes.
-    expect(m.closeTo(const LatLng(24.673, 46.70), speedKmh: 40), isNull);
-    // 1 km away at 40 km/h: about 2 minutes.
-    expect(m.closeTo(const LatLng(24.691, 46.70), speedKmh: 40)?.$2.sid, 'a');
-    t.specs.first.nearSent = true;
-    expect(m.approachDue.single.$2.sid, 'b');
-    expect(m.approachMsg(t.specs[1]), "I'm 2 minutes away, please be ready 🚗", reason: 'no name needed');
-    // Not before the set time to leave: following waits for it.
-    t.leaveAt = DateTime.now().add(const Duration(minutes: 20));
-    expect(m.approachDue, isEmpty);
-    expect(m.approachNextStart, t.leaveAt);
-    t.leaveAt = DateTime.now().subtract(const Duration(minutes: 1));
-    expect(m.approachDue.single.$2.sid, 'b');
-    expect(m.approachNextStart, isNull);
-    m.setApproach(on: false);
-    expect(m.approachDue, isEmpty);
+  test('the manual arrival message uses the selected specialist and configured minutes', () {
+    final specialist = TripSpec(sid: 'b', name: 'نورة');
+    expect(m.approachMsg(specialist), "I'm 2 minutes away, please be ready 🚗");
+    m.setApproach(minutes: 5, template: 'Hi {الاسم}, I am {الدقائق} minutes away');
+    expect(m.approachMsg(specialist), 'Hi نورة, I am 5 minutes away');
   });
 
   test('moving the first pickup by hand moves the time to leave too', () {

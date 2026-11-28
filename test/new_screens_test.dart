@@ -51,7 +51,7 @@ class _NoSync extends SyncService {
   @override
   bool get configured => false;
   @override
-  Future<void> sync() async {}
+  Future<void> sync({bool onlyReloadOnChange = false}) async {}
 }
 
 /// The new screens build with the real Arabic typeface on a phone-sized

@@ -63,6 +63,7 @@ class GemmaEngine implements SmartEngine {
   static String _loadedId = '';
   static Timer? _idle;
   static int _activeRequests = 0;
+  static Future<void>? _idleClose;
 
   static Future<void> _init() async {
     if (_ready) return;
@@ -85,6 +86,7 @@ class GemmaEngine implements SmartEngine {
   }
 
   static Future<void> remove(SmartModel m) async {
+    await _idleClose;
     await _init();
     if (_loadedId == m.id) {
       await _loaded?.close();
@@ -95,6 +97,7 @@ class GemmaEngine implements SmartEngine {
   }
 
   Future<InferenceModel> _open() async {
+    await _idleClose;
     if (_loaded != null && _loadedId == model.id) return _loaded!;
     await _loaded?.close();
     _loaded = null;
@@ -108,6 +111,17 @@ class GemmaEngine implements SmartEngine {
     }
     _loadedId = model.id;
     return _loaded!;
+  }
+
+  static Future<void> _closeIdleModel() async {
+    final model = _loaded;
+    _loaded = null;
+    _loadedId = '';
+    try {
+      await model?.close();
+    } catch (_) {
+      // The plugin may already have freed the native model.
+    }
   }
 
   @override
@@ -125,15 +139,8 @@ class GemmaEngine implements SmartEngine {
       }
     } finally {
       if (--_activeRequests == 0) {
-        _idle = Timer(const Duration(minutes: 2), () async {
-          final model = _loaded;
-          _loaded = null;
-          _loadedId = '';
-          try {
-            await model?.close();
-          } catch (e) {
-            // The plugin may already have freed the native model.
-          }
+        _idle = Timer(const Duration(minutes: 2), () {
+          _idleClose = _closeIdleModel();
         });
       }
     }

@@ -116,7 +116,9 @@ void main() {
       await s.load();
       expect(s.accounts.first.name, cash.name);
 
-      await db.applyRemote('accounts', {...remote, 'updated_at': '2999-01-01T00:00:00Z'});
+      final newer = {...remote, 'updated_at': '2999-01-01T00:00:00Z'};
+      expect(await db.applyRemote('accounts', newer), isTrue);
+      expect(await db.applyRemote('accounts', newer), isFalse);
       await s.load();
       expect(s.accounts.first.name, 'من السحابة');
       expect((await db.dirtyRows('accounts')), isEmpty);
