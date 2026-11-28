@@ -134,13 +134,17 @@ class _TxnsScreenState extends State<TxnsScreen> {
                           onChanged: (v) => setState(() => _query = v),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      if (filters > 0)
-                        IconButton.filledTonal(
-                          tooltip: 'مسح البحث والفلاتر',
-                          icon: const Icon(Icons.filter_alt_off),
-                          onPressed: _clearFilters,
+                      if (filters > 0) ...[
+                        const SizedBox(width: 8),
+                        Badge.count(
+                          count: filters,
+                          child: IconButton.filledTonal(
+                            tooltip: 'مسح البحث والفلاتر',
+                            icon: const Icon(Icons.filter_alt_off),
+                            onPressed: _clearFilters,
+                          ),
                         ),
+                      ],
                     ],
                   ),
                 ),
