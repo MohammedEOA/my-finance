@@ -7,6 +7,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,4 +26,8 @@ jobs:
           "$RUNNER_TEMP/pdf-fixtures/bin/python" -m pip install PyMuPDF==1.26.7
           "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py
           "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py period
-      - run: flutter test --reporter expanded
+      - name: Validate statement imports and generated PDFs
+        run: timeout 120s flutter test --reporter expanded test/extras_test.dart test/external_statements_test.dart test/bank_statement_layouts_test.dart
+      - name: Run the full Flutter suite
+        if: success()
+        run: timeout 360s flutter test --reporter expanded

@@ -171,7 +171,7 @@ class StatementStore {
 extension Statements on AppState {
   /// Reads the statements file, and moves rows an earlier version kept in the
   /// settings (which go into backups) to it.
-  Future<void> loadStatements() => StatementStore._serialize(() async {
+  Future<void> loadStatements() async {
     // Read once per app start (load() runs after every edit).
     if (identical(StatementStore._owner, this)) return;
     StatementStore._owner = this;
@@ -195,7 +195,7 @@ extension Statements on AppState {
         await setPref(k, null);
       }
     }
-  });
+  }
 
   /// The statement rows kept for an account (on this phone only).
   List<StmtRow> statementOf(String accountId) => StatementStore._rows[accountId] ?? const [];
