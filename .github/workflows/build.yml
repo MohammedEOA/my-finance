@@ -85,7 +85,9 @@ jobs:
           test -n "$signer"
           curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/previous.apk" "$PREVIOUS_APK"
           cert_digest() {
-            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+            "$signer" verify --print-certs "$1" |
+              sed -nE 's/^.*[Ss]igner.*certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\1/p' |
+              tr 'A-F' 'a-f' | sort -u
           }
           previous=$(cert_digest "$RUNNER_TEMP/previous.apk")
           current=$(cert_digest my-finance.apk)
