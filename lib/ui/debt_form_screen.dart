@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'month_lock.dart';
 import 'widgets.dart';
 
 class DebtFormScreen extends StatefulWidget {
@@ -111,13 +112,20 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
       setState(() => _error = error);
       return;
     }
+    if (widget.existing case final existing?) {
+      final opening = s.openingTxnOf(existing);
+      if (opening != null && !await mayTouch(context, opening)) return;
+      if (!mounted) return;
+    }
+    final startDate = _linkAccount ? await openDateFor(context, [_accountId], _start) : _start;
+    if (startDate == null || !mounted) return;
     final debt = Debt(
       id: widget.existing?.id ?? newId(),
       direction: _direction,
       person: person,
       amount: amount!,
       mode: _mode,
-      startDate: _start,
+      startDate: startDate,
       dueDate: _mode == DebtMode.scheduled ? null : _due,
       note: _note.text.trim(),
       payWeekday: _mode == DebtMode.scheduled ? null : _weekday,

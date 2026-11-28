@@ -675,6 +675,19 @@ void main() {
     expect(s.balanceOf('b'), 100000);
   });
 
+  test('deleting a debt restores the linked balance including its bank fee', () async {
+    final date = DateTime(2026, 11, 28);
+    const id = 'debt-with-fee';
+    await s.saveAccount(const Account(id: 'bank', name: 'بنك', type: AccountType.bank, openingBalance: 10000, color: 0));
+    await s.saveDebt(Debt(id: id, direction: DebtDirection.iOwe, person: 'أحمد', amount: 3000,
+      mode: DebtMode.lump, startDate: date), const [], accountId: 'bank');
+    await s.addPayment(s.debt(id)!, 1000, 'bank', date, '', fee: true);
+    expect(s.balanceOf('bank'), 11942);
+    await s.deleteDebt(id);
+    expect(s.balanceOf('bank'), 10000);
+    expect(s.txns.where((t) => t.id.startsWith('fee-')), isEmpty);
+  });
+
   test('shared income splits into my income and a debt named after the category', () async {
     final cat = s.categoriesOf(TxnKind.income).first;
     final cash = s.accounts.first.id;

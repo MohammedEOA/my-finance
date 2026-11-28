@@ -57,10 +57,12 @@ class DebtDetailScreen extends StatelessWidget {
                   ],
                 ),
               );
-              if (ok == true && context.mounted) {
-                Navigator.of(context).pop();
-                await context.read<AppState>().deleteDebt(d.id);
+              if (ok != true || !context.mounted) return;
+              for (final t in s.txnsOfDebt(d.id)) {
+                if (!await mayTouch(context, t) || !context.mounted) return;
               }
+              await s.deleteDebt(d.id);
+              if (context.mounted) Navigator.of(context).pop();
             },
           ),
         ],
