@@ -54,27 +54,36 @@ class BankInbox {
     try {
       await granted();
       final raw = await _ch.invokeMethod<String>('pending') ?? '[]';
+      final previous = messages.value;
+      final known = {for (final message in previous) message.id: message};
       final out = <BankMessage>[];
       for (final o in jsonDecode(raw) as List) {
         final m = o as Map<String, dynamic>;
         final at = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
         final body = '${m['body']}';
-        out.add(BankMessage('${m['id']}', '${m['sender']}', body, at, parseBankSms(body, now: at)));
+        final id = '${m['id']}', sender = '${m['sender']}';
+        final before = known[id];
+        out.add(
+          before != null && before.sender == sender && before.body == body && before.at == at
+              ? before
+              : BankMessage(id, sender, body, at, parseBankSms(body, now: at)),
+        );
       }
       out.sort((a, b) => b.at.compareTo(a.at));
       // Anything that is not a transaction (a code, an offer), or that is
       // already recorded (a trip's money), is not kept on the phone.
-      final done = [
+      final done = {
         for (final m in out)
           if (m.parsed == null || (isRecorded?.call(m) ?? false)) m.id,
-      ];
+      };
       for (final id in done) {
         await _call('remove', id);
       }
-      messages.value = [
+      final remaining = [
         for (final m in out)
           if (!done.contains(m.id)) m,
       ];
+      if (!listEquals(messages.value, remaining)) messages.value = remaining;
     } on MissingPluginException {
       // Not on Android (tests).
     } catch (e, st) {

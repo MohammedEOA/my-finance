@@ -1,9 +1,56 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_finance/services/bank_inbox.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/util/bank_sms.dart';
 import 'package:my_finance/util/format.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('refresh reuses an unchanged message but still checks whether it was recorded', () async {
+    const channel = MethodChannel('mali/sms');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var removed = false;
+    var checked = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'status') return {'enabled': true, 'granted': true};
+      if (call.method == 'remove') {
+        removed = true;
+        return null;
+      }
+      if (call.method == 'pending') {
+        return jsonEncode([
+          {
+            'id': 'sample',
+            'sender': 'BANK',
+            'body': 'شراء عبر نقاط البيع بمبلغ 25 ريال من بطاقة ***9876 لدى PANDA',
+            'at': 1795250000000,
+          },
+        ]);
+      }
+      return null;
+    });
+    BankInbox.isRecorded = (_) => ++checked == 3;
+    addTearDown(() {
+      BankInbox.isRecorded = null;
+      BankInbox.messages.value = [];
+      BankInbox.enabled.value = false;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    await BankInbox.refresh();
+    final first = BankInbox.messages.value.single;
+    await BankInbox.refresh();
+    expect(identical(BankInbox.messages.value.single, first), isTrue);
+    await BankInbox.refresh();
+    expect(checked, 3);
+    expect(removed, isTrue);
+    expect(BankInbox.messages.value, isEmpty);
+  });
+
   test('purchase message in Arabic', () {
     final m = parseBankSms('شراء\nبطاقة:1234;مدى-ابل باي\nمبلغ:SAR 25.50\nلدى:STARBUCKS\nفي:26-11-16 14:20')!;
     expect(m.amount, 2550);

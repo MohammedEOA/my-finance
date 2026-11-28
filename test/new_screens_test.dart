@@ -204,6 +204,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('one-off debt keeps its payment history as either screen changes the shared due date', () async {
+    final s = await seeded();
+    final now = DateTime.now();
+    final initial = DateTime(now.year, now.month, 15);
+    final later = DateTime(now.year, now.month + 1, 20);
+    final bank = s.accounts.first.id;
+    final debt = Debt(
+      id: 'fixed-date',
+      direction: DebtDirection.iOwe,
+      person: 'موعد واحد',
+      amount: 300000,
+      mode: DebtMode.lump,
+      startDate: DateTime(now.year, now.month, 1),
+      dueDate: initial,
+    );
+    await s.saveDebt(debt, const [], accountId: bank);
+    await s.addPayment(s.debt(debt.id)!, 100000, bank, debt.startDate, 'دفعة أولى');
+    final opening = s.openingTxnOf(debt)?.id;
+    await s.replaceDebtPlan(debt, {FinanceQueries.monthKey(initial): 200000});
+    expect(await s.setFullDebtDueDate(debt, later), isFalse);
+    expect(s.debt(debt.id)!.dueDate, initial);
+
+    expect(await s.setFullDebtDueDate(debt, later, replacePlan: true), isTrue);
+    final changed = s.debt(debt.id)!;
+    expect(changed.dueDate, later);
+    expect(changed.plan, isEmpty);
+    expect(s.plannedLeft(changed, initial), 0);
+    expect(s.plannedLeft(changed, later), 200000);
+
+    // The full form also saves the due date on the debt row itself.
+    await s.saveDebt(
+      Debt(
+        id: changed.id,
+        direction: changed.direction,
+        person: changed.person,
+        amount: changed.amount,
+        mode: changed.mode,
+        startDate: changed.startDate,
+        dueDate: initial,
+      ),
+      const [],
+      accountId: bank,
+    );
+    final restored = s.debt(debt.id)!;
+    expect(s.plannedLeft(restored, initial), 200000);
+    expect(s.plannedLeft(restored, later), 0);
+    expect(s.openingTxnOf(restored)?.id, opening);
+    expect(s.paymentsOf(restored).single.note, 'دفعة أولى');
+  });
+
   testWidgets('a debt due in full on a date sits with the installments of its month in the plan', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     final n = DateTime.now();

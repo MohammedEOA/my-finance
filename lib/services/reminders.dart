@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -108,7 +110,15 @@ class Reminders {
     ),
   );
 
-  Future<void> sync(AppState s) async {
+  Future<void> _reminderQueue = Future.value();
+
+  Future<void> sync(AppState s) {
+    final next = _reminderQueue.then((_) => _syncAlarms(s));
+    _reminderQueue = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<void> _syncAlarms(AppState s) async {
     if (!_ready) return;
     final items = <({String key, DateTime when, String title, String body})>[];
     final now = tz.TZDateTime.now(tz.local);
@@ -190,19 +200,20 @@ class Reminders {
     final upcoming = items.where((i) => i.when.isAfter(now)).toList()..sort((a, b) => a.when.compareTo(b.when));
     // Android limits pending alarms per app; the nearest 50 are plenty.
     final chosen = upcoming.take(50).toList();
-    final signature = chosen.map((i) => '${i.key}|${i.body}').join(';');
-    if (signature == _lastSignature) return;
-    _lastSignature = signature;
-
-    for (var n = 0; n < 50; n++) {
-      await _plugin.cancel(id: n);
-    }
-    final billIds = {for (final r in s.allRecurring) r.id};
+     final billIds = {for (final r in s.allRecurring) r.id};
     String payloadOf(String key) => key.startsWith('close-')
         ? 'reconcile'
         : key.startsWith('req-')
         ? 'shop:${reqSpace[key] ?? ''}'
         : (billIds.any((id) => key.startsWith('$id-')) ? 'bill' : 'debt');
+    final signature = jsonEncode([
+      for (final i in chosen) [i.key, i.when.toIso8601String(), i.title, i.body, payloadOf(i.key)],
+    ]);
+    if (signature == _lastSignature) return;
+    _lastSignature = '';
+    for (var n = 0; n < 50; n++) {
+      await _plugin.cancel(id: n);
+    }
     await s.setPlannedNotifs([for (final i in chosen) NotifEntry(i.title, i.body, i.when, payloadOf(i.key))]);
     for (var n = 0; n < chosen.length; n++) {
       final i = chosen[n];
@@ -216,6 +227,7 @@ class Reminders {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
+    _lastSignature = signature;
   }
 
   static const _tripDetails = NotificationDetails(

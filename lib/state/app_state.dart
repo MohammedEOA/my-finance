@@ -458,6 +458,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     lockEnabled = v;
     await _db.setMeta('lock_enabled', v ? '1' : null);
     notifyListeners();
+    await onWidgetPrivacyChanged?.call(this);
   }
 
   List<Space> spaces = [];
@@ -471,6 +472,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Called after every load so reminders always match the data (set in main).
   Future<void> Function(AppState)? onChanged;
+  Future<void> Function(AppState)? onWidgetPrivacyChanged;
 
   /// Called (debounced) after a local edit so it is uploaded (set in main).
   Future<void> Function()? onLocalEdit;
@@ -493,7 +495,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allCarLogs = await _db.carLogs();
     _allHistory = await _db.shopHistory();
     spaces = await _db.spaces();
-    simpleMode = await _db.getMeta('simple_mode') == '1';
     await _wishToPersonal();
     lockEnabled = await _db.getMeta('lock_enabled') == '1';
     try {
@@ -2546,6 +2547,18 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _afterLocalChange();
   }
 
+  /// Changes the single due date without rewriting the schedule or transactions.
+  Future<bool> setFullDebtDueDate(Debt d, DateTime date, {bool replacePlan = false}) async {
+    final current = debt(d.id);
+    if (current == null || !current.hasFullDueDate || isClosed(current)) return false;
+    if (current.plan.isNotEmpty && !replacePlan) return false;
+    await _db.updateRows('debts', [
+      {'id': current.id, 'due_date': dayString(date), if (replacePlan) 'plan': null},
+    ]);
+    await _afterLocalChange();
+    return true;
+  }
+
   /// Sets the planned payment of a debt for one month (0 removes it).
   Future<void> setDebtPlan(Debt d, String month, int amount) async {
     final plan = {...planOf(debt(d.id) ?? d)};
@@ -2643,8 +2656,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return true;
   }
 
-  Future<void> saveDebt(Debt d, List<Installment> schedule, {String? accountId, String? openingId}) async {
-    await _db.saveDebt(d, schedule, currentSpaceId);
+  Future<void> saveDebt(
+    Debt d,
+    List<Installment> schedule, {
+    String? accountId,
+    String? openingId,
+    bool clearPlan = false,
+  }) async {
+    await _db.saveDebt(d, schedule, currentSpaceId, clearPlan: clearPlan);
     final existing = openingTxnOf(d);
     if (accountId == null) {
       if (existing != null) await _db.deleteTxn(existing.id);

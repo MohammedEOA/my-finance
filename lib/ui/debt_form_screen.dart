@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
+import 'debt_due_date.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'widgets.dart';
@@ -126,7 +127,14 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     final schedule = _mode == DebtMode.scheduled
         ? AppState.buildSchedule(debt.id, amount, count!, _firstInstallment)
         : <Installment>[];
-    await s.saveDebt(debt, schedule, accountId: _linkAccount ? _accountId : null);
+    final old = widget.existing == null ? null : s.debt(widget.existing!.id);
+    final clearPlan = old != null &&
+        debt.hasFullDueDate &&
+        old.plan.isNotEmpty &&
+        (old.dueDate != debt.dueDate || !old.hasFullDueDate);
+    if (clearPlan && !await confirmReplaceDebtPlan(context, old, debt.dueDate!)) return;
+    if (!mounted) return;
+    await s.saveDebt(debt, schedule, accountId: _linkAccount ? _accountId : null, clearPlan: clearPlan);
     if (mounted) Navigator.of(context).pop(true);
   }
 
@@ -230,7 +238,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
                 _trust
                     ? 'موعد التسليم (اختياري، للتذكير)'
                     : _mode == DebtMode.lump
-                    ? 'موعد السداد (اختياري، للتذكير)'
+                    ? 'موعد السداد الكامل (يظهر في خطة السداد)'
                     : 'موعد نهائي (اختياري، للتذكير)',
               ),
               trailing: _due == null
