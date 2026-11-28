@@ -882,7 +882,16 @@ void main() {
     await settle(tester);
     expect(find.text('بدأت الجلسة (الوصول)'), findsOneWidget);
     expect(find.text('لم تنتهِ'), findsOneWidget);
-    await tester.tap(find.text('حفظ'));
+    await tester.tap(find.text('بدأت الجلسة (الوصول)'));
+    await settle(tester);
+    expect(find.text('اعتماد الوقت'), findsOneWidget);
+    expect(find.text('حفظ أوقات الجلسة').hitTestable(), findsNothing);
+    await tester.tapAt(const Offset(8, 8));
+    await settle(tester);
+    expect(find.text('اعتماد الوقت'), findsOneWidget);
+    await tester.tap(find.text('إلغاء').last);
+    await settle(tester);
+    await tester.tap(find.text('حفظ أوقات الجلسة'));
     await settle(tester);
     expect(t.sessionEnd, isNull);
     final start = t.doneAt!;
