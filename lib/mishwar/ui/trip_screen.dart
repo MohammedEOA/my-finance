@@ -129,6 +129,7 @@ class _TripScreenState extends State<TripScreen> {
   final _scroll = ScrollController();
   PageController? _pages;
   bool _left = false;
+  bool _arriving = false;
 
   @override
   void initState() {
@@ -265,7 +266,11 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   List<Widget> _trip(MishwarStore s, Trip t) {
-    final owed = context.watch<AppState>().freelanceOwed;
+    final app = context.watch<AppState>();
+    final owed = app.freelanceOwed;
+    final now = DateTime.now();
+    final weeklyCosts = app.tripCostsBefore(t, now);
+    final weekBefore = s.weekBefore(t, TripMoney.weekOfMoment, at: now) - weeklyCosts;
     // From «موقعي»: no start in the link, so Google Maps starts where the phone is
     // when the route is opened (not where it was when the order was set).
     final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? null : t.startLoc);
@@ -462,7 +467,7 @@ class _TripScreenState extends State<TripScreen> {
           _row('الجلسة', formatMoney(t.remaining - t.chargesTotal), bold: true, color: gold),
           _row(
             'الإجمالي هذا الأسبوع',
-            formatMoney(s.weekBefore(t, TripMoney.weekOfMoment) + t.remaining - t.chargesTotal),
+            formatMoney(weekBefore + t.remaining - t.chargesTotal),
           ),
           if (t.rates.bonus > 0)
             Text(
@@ -472,9 +477,17 @@ class _TripScreenState extends State<TripScreen> {
           _row('مستحق للعمل الحر الآن (قبل المشوار)', formatMoney(owed)),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: () async {
-              if (await arrive(context, t)) _toTop();
-            },
+            onPressed: _arriving
+                ? null
+                : () async {
+                    if (_arriving) return;
+                    setState(() => _arriving = true);
+                    try {
+                      if (await arrive(context, t) && mounted) _toTop();
+                    } finally {
+                      if (mounted) setState(() => _arriving = false);
+                    }
+                  },
             icon: const Icon(Icons.check_circle_outline),
             label: const Text('وصلت — جهّز رسالة المجموعة', style: TextStyle(fontSize: 16)),
           ),
@@ -1775,12 +1788,13 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   );
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
-  final key = await app.recordTrip(t, accountId, payAccountId: payAccountId);
-  // The week's freelance expenses so far come off the week's total in the message.
-  final costs = app.freelanceWeekCosts(TripMoney.weekOfMoment(DateTime.now()), before: DateTime.now());
-  // This session's own fees: in its message, recorded after the count above.
-  await app.recordCharges(t);
-  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs);
+  final at = DateTime.now();
+  // The same moment determines the receipt, the expenses and the trip's week.
+  final costs = app.tripCostsBefore(t, at);
+  final key = await app.recordTrip(t, accountId, at: at, payAccountId: payAccountId);
+  // This session's own fees are included separately in its message.
+  await app.recordCharges(t, at: at);
+  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs, at: at);
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
   // The kilometres for the reports, in the background.

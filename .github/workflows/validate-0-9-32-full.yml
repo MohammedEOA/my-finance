@@ -1,0 +1,29 @@
+name: Validate combined v0.9.32
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format -l 120 lib test
+      - run: flutter analyze
+      - name: Generate the synthetic statement fixtures
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pdf-fixtures"
+          "$RUNNER_TEMP/pdf-fixtures/bin/python" -m pip install PyMuPDF==1.26.7
+          "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py
+          "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py period
+      - run: flutter test --reporter expanded

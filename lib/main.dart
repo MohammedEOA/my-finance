@@ -59,17 +59,22 @@ Future<void> main() async {
     logError('reminders.init', e, st);
   }
   final widget = HomeWidgetSync();
+  Future<void> updateWidget(AppState s) async {
+    try {
+      await widget.update(s);
+    } catch (e, st) {
+      logError('widget', e, st);
+    }
+  }
+
+  state.onWidgetPrivacyChanged = updateWidget;
   state.onChanged = (s) async {
     try {
       await reminders.sync(s);
     } catch (e, st) {
       logError('reminders', e, st);
     }
-    try {
-      await widget.update(s);
-    } catch (e, st) {
-      logError('widget', e, st);
-    }
+    await updateWidget(s);
   };
   state.onAlert = (title, body, [payload]) {
     reminders.showNow(title, body, payload: payload).catchError((Object e) => logError('notify', e));

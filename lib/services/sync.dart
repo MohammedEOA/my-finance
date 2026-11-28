@@ -341,6 +341,14 @@ class SyncService extends ChangeNotifier {
     for (final old in previous) {
       if (!ids.contains(old.id)) await _db.dropSpaceLocally(old.id);
     }
+    final previousIds = previous.map((s) => s.id).toSet();
+    if (list.any((s) => !previousIds.contains(s.id))) {
+      // A membership added on another device can expose rows older than the cursor.
+      // Reset before persisting the spaces so a failed refresh can safely retry.
+      for (final t in syncedTables) {
+        await _db.setMeta('rev_$t', null);
+      }
+    }
     await _db.replaceSpaces(list);
     return true;
   }

@@ -147,7 +147,7 @@ extension Reports on AppState {
 
   /// The biggest expenses in [list].
   List<Txn> biggestExpenses(Iterable<Txn> list, [int n = 5]) =>
-      (list.where((t) => t.kind == TxnKind.expense).toList()..sort((a, b) => b.amount.compareTo(a.amount)))
+      (list.where((t) => t.kind == TxnKind.expense && !isAdjustment(t)).toList()..sort((a, b) => b.amount.compareTo(a.amount)))
           .take(n)
           .toList();
 }

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
+import 'debt_due_date.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'month_lock.dart';
 import 'widgets.dart';
 
 class DebtFormScreen extends StatefulWidget {
@@ -111,13 +113,20 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
       setState(() => _error = error);
       return;
     }
+    if (widget.existing case final existing?) {
+      final opening = s.openingTxnOf(existing);
+      if (opening != null && !await mayTouch(context, opening)) return;
+      if (!mounted) return;
+    }
+    final startDate = _linkAccount ? await openDateFor(context, [_accountId], _start) : _start;
+    if (startDate == null || !mounted) return;
     final debt = Debt(
       id: widget.existing?.id ?? newId(),
       direction: _direction,
       person: person,
       amount: amount!,
       mode: _mode,
-      startDate: _start,
+      startDate: startDate,
       dueDate: _mode == DebtMode.scheduled ? null : _due,
       note: _note.text.trim(),
       payWeekday: _mode == DebtMode.scheduled ? null : _weekday,
@@ -126,7 +135,14 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     final schedule = _mode == DebtMode.scheduled
         ? AppState.buildSchedule(debt.id, amount, count!, _firstInstallment)
         : <Installment>[];
-    await s.saveDebt(debt, schedule, accountId: _linkAccount ? _accountId : null);
+    final old = widget.existing == null ? null : s.debt(widget.existing!.id);
+    final clearPlan = old != null &&
+        debt.hasFullDueDate &&
+        old.plan.isNotEmpty &&
+        (old.dueDate != debt.dueDate || !old.hasFullDueDate);
+    if (clearPlan && !await confirmReplaceDebtPlan(context, old, debt.dueDate!)) return;
+    if (!mounted) return;
+    await s.saveDebt(debt, schedule, accountId: _linkAccount ? _accountId : null, clearPlan: clearPlan);
     if (mounted) Navigator.of(context).pop(true);
   }
 
@@ -230,7 +246,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
                 _trust
                     ? 'موعد التسليم (اختياري، للتذكير)'
                     : _mode == DebtMode.lump
-                    ? 'موعد السداد (اختياري، للتذكير)'
+                    ? 'موعد السداد الكامل (يظهر في خطة السداد)'
                     : 'موعد نهائي (اختياري، للتذكير)',
               ),
               trailing: _due == null

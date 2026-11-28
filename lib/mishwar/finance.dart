@@ -64,6 +64,15 @@ extension TripMoney on AppState {
   /// The freelance week of a moment (Saturday 4 am to Saturday 4 am).
   static DateTime weekOfMoment(DateTime d) => freelanceWeekOf(freelanceWorkDay(d));
 
+  /// Expenses already counted this week. The current trip's charges are
+  /// subtracted separately, including when the user retries saving the trip.
+  int tripCostsBefore(Trip t, DateTime at) {
+    final ownCharges = {for (final charge in t.charges) charge.txnId};
+    return freelanceWeekCostList(TripMoney.weekOfMoment(at), before: at)
+        .where((cost) => !ownCharges.contains(cost.id))
+        .fold(0, (total, cost) => total + cost.amount);
+  }
+
   /// The session's fees of [t], each paid from its account: they come off what
   /// the weekly party is owed for the week, like a freelance expense.
   Future<void> recordCharges(Trip t, {DateTime? at}) async {

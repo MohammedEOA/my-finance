@@ -35,6 +35,19 @@ void main() {
     expect(const UpdateInfo(76, '0.9.29', '', '• شيء').nothingPublic, isFalse);
   });
 
+  test('normal, optional popup and mandatory releases follow distinct rules', () {
+    const normal = UpdateInfo(82, '0.9.32', '', '• إصلاح\n\nprompt_update: 0\n\nmin_build: 73');
+    const optional = UpdateInfo(82, '0.9.32', '', 'prompt_update: 1');
+    const mandatory = UpdateInfo(82, '0.9.32', '', 'prompt_update: 0\n\nmin_build: 82');
+    expect(normal.shouldPromptOptional(freelanceVisible: true), isFalse);
+    expect(normal.requiresUpdate(81), isFalse);
+    expect(normal.requiresUpdate(72), isTrue);
+    expect(optional.shouldPromptOptional(freelanceVisible: false), isTrue);
+    expect(mandatory.requiresUpdate(81), isTrue);
+    expect(mandatory.requiresUpdate(82), isFalse);
+    expect(mandatory.requiresUpdate(0), isFalse);
+  });
+
   testWidgets('an optional update asks «حدّث الآن» or «لاحقاً»', (t) async {
     bool? picked;
     await t.pumpWidget(

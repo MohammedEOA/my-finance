@@ -55,8 +55,10 @@ class RecurringList extends StatelessWidget {
         ],
         for (final r in others)
           Card(
-            child: ListTile(
-              leading: r.kind == TxnKind.transfer
+            child: Column(
+              children: [
+                ListTile(
+                  leading: r.kind == TxnKind.transfer
                   ? const CircleAvatar(child: Icon(Icons.swap_horiz))
                   : CategoryAvatar(
                       icon: s.category(r.categoryId)?.icon ?? 'other_out',
@@ -75,7 +77,10 @@ class RecurringList extends StatelessWidget {
                     : '${r.frequencyLabel} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
               ),
               trailing: AmountText(r.amount, kind: r.kind),
-              onTap: () => openRecurringForm(context, r),
+                  onTap: () => openRecurringForm(context, r),
+                ),
+                if (r.confirm && r.fromCategory) _BillExtraActions(bill: r),
+              ],
             ),
           ),
       ],
@@ -536,6 +541,44 @@ String billName(AppState s, Recurring r) => r.note.isNotEmpty
     ? 'تحويل'
     : s.category(r.categoryId)?.name ?? '';
 
+class _BillExtraActions extends StatelessWidget {
+  final Recurring bill;
+  const _BillExtraActions({required this.bill});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final r = bill;
+    return Column(
+      children: [
+          for (final previous in [true, false])
+            if ((previous ? s.billPrevExtra(r) : s.billExtra(r)) > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) => ChangeNotifierProvider.value(
+                      value: context.read<AppState>(),
+                      child: _ExtraSheet(bill: r, previous: previous),
+                    ),
+                  ),
+                  icon: const Icon(Icons.call_split, size: 18),
+                  label: Text(
+                    previous
+                        ? 'زيادة المرة السابقة (${formatMoney(s.billPrevExtra(r))}): ماذا أفعل بها؟'
+                        : 'ماذا أفعل بالزيادة (${formatMoney(s.billExtra(r))})؟',
+                  ),
+                ),
+              ),
+      ],
+    );
+  }
+}
+
 /// A bill that waits for confirmation, with pay / postpone actions.
 class BillTile extends StatelessWidget {
   final Recurring bill;
@@ -609,29 +652,7 @@ class BillTile extends StatelessWidget {
                 : AmountText(s.billLeft(r), kind: r.kind),
             onTap: onEdit,
           ),
-          for (final previous in [true, false])
-            if ((previous ? s.billPrevExtra(r) : s.billExtra(r)) > 0)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    showDragHandle: true,
-                    builder: (_) => ChangeNotifierProvider.value(
-                      value: context.read<AppState>(),
-                      child: _ExtraSheet(bill: r, previous: previous),
-                    ),
-                  ),
-                  icon: const Icon(Icons.call_split, size: 18),
-                  label: Text(
-                    previous
-                        ? 'زيادة المرة السابقة (${formatMoney(s.billPrevExtra(r))}): ماذا أفعل بها؟'
-                        : 'ماذا أفعل بالزيادة (${formatMoney(s.billExtra(r))})؟',
-                  ),
-                ),
-              ),
+          _BillExtraActions(bill: r),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: Row(
@@ -821,6 +842,8 @@ class _ExtraSheetState extends State<_ExtraSheet> {
     final s = context.watch<AppState>();
     final r = widget.bill;
     final extra = widget.previous ? s.billPrevExtra(r) : s.billExtra(r);
+    final carryTo = widget.previous ? r.nextDate : r.after(r.nextDate);
+    final canCarry = r.endDate == null || !carryTo.isAfter(r.endDate!);
     final ignore = (extra - _next - _debt).clamp(0, extra);
     final over = _next + _debt > extra;
     final debts = s.debts.where((d) => s.remainingOf(d) > 0).toList();
@@ -833,10 +856,11 @@ class _ExtraSheetState extends State<_ExtraSheet> {
         children: [
           Text('الزيادة على ${billName(s, r)}: ${formatMoney(extra)}', style: Theme.of(context).textTheme.titleMedium),
           const Text('قسّمها كما تريد، وما يتبقى يُترك (لا يُحسب لشيء).'),
-          MoneyInput(
-            label: widget.previous ? 'تُحسب من هذه المرة' : 'تُحسب من المرة القادمة',
-            onChanged: (v) => setState(() => _next = v),
-          ),
+          if (canCarry)
+            MoneyInput(
+              label: widget.previous ? 'تُحسب من هذه المرة' : 'تُحسب من المرة القادمة',
+              onChanged: (v) => setState(() => _next = v),
+            ),
           if (debts.isNotEmpty) ...[
             DropdownButtonFormField<String>(
               initialValue: _debtId,
