@@ -84,7 +84,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final debtOut = p.debtsOut.where((x) => x.key != 'f').fold(0, (a, x) => a + x.actual);
     final freelance = p.debtsOut.where((x) => x.key == 'f').fold(0, (a, x) => a + x.actual);
     final debtIn = p.debtsIn.fold(0, (a, x) => a + x.actual);
-    final inc = p.income.fold(0, (a, x) => a + x.actual);
+    final inc = p.income.fold(0, (a, x) => a + x.expected);
     final exp = p.expenses.fold(0, (a, x) => a + x.actual);
     return Scaffold(
       appBar: AppBar(
