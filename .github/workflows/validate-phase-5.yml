@@ -1,0 +1,24 @@
+name: Validate phase 5
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format -l 120 lib test
+      - run: flutter analyze
+      - run: flutter test --reporter expanded test/mishwar_money_test.dart test/mishwar_reopen_test.dart test/mishwar_prepaid_message_test.dart test/mishwar_timing_test.dart test/mishwar_ui_test.dart test/freelance_weeks_test.dart
+      - run: flutter test --reporter expanded
