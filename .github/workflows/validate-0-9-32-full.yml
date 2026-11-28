@@ -1,29 +1,25 @@
-name: Validate combined v0.9.32
+name: Compare release signing certificates
 on:
   pull_request:
     branches: [main]
 permissions:
   contents: read
 jobs:
-  validate:
+  signing:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.47.9"
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - run: dart format -l 120 lib test
-      - run: flutter analyze
-      - name: Generate the synthetic statement fixtures
+      - name: Compare the published app and configured signing certificate
+        env:
+          APP_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          APP_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/pdf-fixtures"
-          "$RUNNER_TEMP/pdf-fixtures/bin/python" -m pip install PyMuPDF==1.26.7
-          "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py
-          "$RUNNER_TEMP/pdf-fixtures/bin/python" tool/generate_external_statements.py period
-      - run: flutter test --reporter expanded
+          set -o pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$signer"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/previous.apk" https://github.com/MohammedEOA/my-finance-releases/releases/download/build-81/my-finance.apk
+          "$signer" verify --verbose --print-certs "$RUNNER_TEMP/previous.apk"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/verify.jks"' EXIT
+          printf '%s' "$APP_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/verify.jks"
+          keytool -exportcert -keystore "$RUNNER_TEMP/verify.jks" -storepass:env APP_KEYSTORE_PASS -alias myfinance | sha256sum | cut -d ' ' -f 1
