@@ -657,6 +657,24 @@ void main() {
     expect(s.txns, isEmpty);
   });
 
+  test('a transfer fee follows the selected budget month but keeps the actual posting date', () async {
+    final date = DateTime(2026, 11, 25, 10);
+    for (final id in ['a', 'b']) {
+      await s.saveAccount(Account(id: id, name: id, type: AccountType.bank, openingBalance: 100000, color: 0));
+    }
+    final transfer = Txn(id: 'future-fee', kind: TxnKind.transfer, amount: 5000, accountId: 'a', toAccountId: 'b', date: date);
+    await s.saveTxn(transfer.withMonth(DateTime(2026, 12)));
+    expect(s.sumOf(s.txnsInMonth(DateTime(2026, 11)), TxnKind.expense), 0);
+    expect(s.sumOf(s.txnsInMonth(DateTime(2026, 12)), TxnKind.expense), 58);
+    expect(s.balanceOf('a'), 94942);
+    expect(s.balanceOf('b'), 105000);
+    await s.saveTxn(transfer);
+    expect(s.sumOf(s.txnsInMonth(DateTime(2026, 11)), TxnKind.expense), 58);
+    await s.deleteTxn(transfer.id);
+    expect(s.balanceOf('a'), 100000);
+    expect(s.balanceOf('b'), 100000);
+  });
+
   test('shared income splits into my income and a debt named after the category', () async {
     final cat = s.categoriesOf(TxnKind.income).first;
     final cash = s.accounts.first.id;

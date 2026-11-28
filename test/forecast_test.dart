@@ -257,6 +257,26 @@ void main() {
     expect((line().expected, line().done, line().left), (100000, 100000, 0));
   });
 
+  test('trust balances across accounts keep the exact remaining halalas', () async {
+    final date = DateTime(2026, 11, 28);
+    for (final id in ['a', 'b', 'c']) {
+      await s.saveAccount(Account(id: id, name: id, type: AccountType.cash, openingBalance: 0, color: 0));
+    }
+    const debtId = 'split-trust';
+    final debt = Debt(
+      id: debtId, direction: DebtDirection.iOwe, person: 'صاحب الأمانة', amount: 2, mode: DebtMode.lump,
+      startDate: date, trust: true,
+    );
+    await s.saveDebt(debt, const []);
+    for (final id in ['a', 'b']) {
+      await s.saveTxn(Txn(id: 'opening-$id', kind: debt.openingKind, amount: 1, accountId: id, debtId: debtId, date: date));
+    }
+    await s.addPayment(debt, 1, 'c', date, '', fee: false);
+    expect(s.trustHeld(), 1);
+    expect(s.trustHeld('a') + s.trustHeld('b') + s.trustHeld('c'), 1);
+    expect(s.totalBalance, 1);
+  });
+
   test('a trust (أمانة) is out of the plan; a loan received shows as money in, not income', () async {
     final n = DateTime.now();
     await s.saveAccount(const Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 0, color: 0));

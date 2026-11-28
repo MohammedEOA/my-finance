@@ -372,7 +372,10 @@ extension Forecast on AppState {
     final months = n.difference(first).inHours / 24 / (365.25 / 12);
     final avg = (sum / (months < 1 ? 1 : months) / 100).round() * 100; // whole riyals
     final last = txnsInMonth(DateTime(n.year, n.month - 1))
-        .where((t) => t.kind == kind && t.categoryId == categoryId && t.debtId == null && !t.id.startsWith('r-'))
+        .where(
+          (t) => t.kind == kind && t.categoryId == categoryId && t.debtId == null &&
+              !t.id.startsWith('r-') && !isAdjustment(t),
+        )
         .fold(0, (a, t) => a + t.amount);
     return (avg, last);
   }

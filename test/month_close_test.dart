@@ -6,6 +6,7 @@ import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/month_close.dart';
+import 'package:my_finance/state/reports.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -41,6 +42,15 @@ void main() {
     final adj = s.txns.singleWhere((t) => s.isAdjustment(t));
     expect(adj.id, startsWith('adj-'));
     expect(adj.amount, 5000);
+    final month = DateTime(two.year, two.month);
+    final ledger = s.txnsInMonth(month);
+    expect(s.sumOf(ledger, TxnKind.expense), 10000);
+    expect(s.byCategory(ledger, TxnKind.expense).map((line) => line.value), [10000]);
+    expect(s.biggestExpenses(ledger).map((t) => t.id), ['a']);
+    expect(s.spentIn(adj.categoryId!, month), 0);
+    await s.adjustBalance('bank', -12000, last, atDate: true);
+    expect(s.accountBalanceAt('bank', last), -12000);
+    expect(s.sumOf(s.txnsInMonth(month), TxnKind.income), 0);
     expect(s.averageOf(adj.categoryId!, TxnKind.expense), 0, reason: 'the settlement is out of the averages');
     expect(
       s.planFor(DateTime(n.year, n.month)).expenses.where((l) => l.name == AppState.adjustmentName),

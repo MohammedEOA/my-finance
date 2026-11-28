@@ -95,12 +95,16 @@ mixin FinanceQueries {
     return date.day > last - 7 ? DateTime(date.year, date.month + 1) : null;
   }
 
-  int sumOf(Iterable<Txn> list, TxnKind kind) => list.where((t) => t.kind == kind).fold(0, (s, t) => s + t.amount);
+  bool isAdjustment(Txn t) => t.id.startsWith('adj-') || category(t.categoryId)?.name == AppState.adjustmentName;
+
+  int sumOf(Iterable<Txn> list, TxnKind kind) => list
+      .where((t) => t.kind == kind && !isAdjustment(t))
+      .fold(0, (s, t) => s + t.amount);
 
   /// Expense (or income) totals per category, largest first.
   List<MapEntry<Category, int>> byCategory(Iterable<Txn> list, TxnKind kind) {
     final totals = <String, int>{};
-    for (final t in list.where((t) => t.kind == kind)) {
+    for (final t in list.where((t) => t.kind == kind && !isAdjustment(t))) {
       final key = t.categoryId ?? '';
       totals[key] = (totals[key] ?? 0) + t.amount;
     }
@@ -276,7 +280,16 @@ mixin FinanceQueries {
       final here = net[accountId] ?? 0;
       if (here <= 0 || left <= 0) continue;
       final positive = net.values.where((v) => v > 0).fold(0, (a, b) => a + b);
-      total += positive <= left ? here : (here * left / positive).round();
+      if (positive <= left) {
+        total += here;
+        continue;
+      }
+      // Round the cumulative shares so the accounts add up to the exact remainder.
+      var preceding = 0;
+      for (final entry in net.entries) {
+        if (entry.value > 0 && entry.key.compareTo(accountId) < 0) preceding += entry.value;
+      }
+      total += ((preceding + here) * left ~/ positive) - (preceding * left ~/ positive);
     }
     return total;
   }
@@ -754,7 +767,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   int spentIn(String categoryId, DateTime month) =>
       txnsInMonth(month)
-          .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId)
+          .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId && !isAdjustment(t))
           .fold(0, (s, t) => s + t.amount);
 
   /// Budgets at or above 80% this month, most used first.
@@ -2358,6 +2371,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
         accountId: t.accountId,
         categoryId: t.kind == TxnKind.expense && category(t.categoryId) != null ? t.categoryId : await _feeCategoryId(),
         date: t.date,
+        forMonth: t.forMonth,
         note: 'رسوم تحويل',
       ),
       currentSpaceId,
@@ -2607,8 +2621,6 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// (deleting it undoes the adjustment). Returns false when nothing changed.
   /// The settlement category's name: its operations stay out of the budget and the averages.
   static const adjustmentName = 'تسوية رصيد';
-
-  bool isAdjustment(Txn t) => t.id.startsWith('adj-') || category(t.categoryId)?.name == adjustmentName;
 
   /// Records the gap to [actual] as a settlement. With [atDate], [actual] is
   /// the balance at the end of [date] (a month closed), else the balance now.
