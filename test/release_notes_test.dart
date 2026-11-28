@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_finance/services/updater.dart';
 import 'package:my_finance/ui/update_screen.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
   test('freelance notes show only to whom sees the freelance work', () {
@@ -46,6 +47,40 @@ void main() {
     expect(mandatory.requiresUpdate(81), isTrue);
     expect(mandatory.requiresUpdate(82), isFalse);
     expect(mandatory.requiresUpdate(0), isFalse);
+  });
+
+  testWidgets('build 81 cannot return from a confirmed required update to build 83', (t) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'مالي',
+      packageName: 'com.mohammedeoa.my_finance',
+      version: '0.9.31',
+      buildNumber: '81',
+      buildSignature: '',
+    );
+    const required = UpdateInfo(83, '0.9.32', '', 'prompt_update: 0\n\nmin_build: 83');
+    Updater.reached = true;
+    Updater.available.value = required;
+    addTearDown(() {
+      Updater.reached = false;
+      Updater.available.value = null;
+    });
+
+    final navigator = GlobalKey<NavigatorState>();
+    await t.pumpWidget(MaterialApp(navigatorKey: navigator, home: const Scaffold(body: Text('الرئيسية'))));
+    navigator.currentState!.push(MaterialPageRoute(builder: (_) => const UpdateScreen(initialUpdate: required)));
+    await t.pumpAndSettle();
+    expect(find.text('تحديث مطلوب'), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+    await navigator.currentState!.maybePop();
+    await t.pumpAndSettle();
+    expect(find.text('تحديث مطلوب'), findsOneWidget);
+
+    Updater.available.value = const UpdateInfo(83, '0.9.32', '', 'prompt_update: 0\n\nmin_build: 81');
+    await t.pumpAndSettle();
+    expect(find.text('تحديث التطبيق'), findsOneWidget);
+    await navigator.currentState!.maybePop();
+    await t.pumpAndSettle();
+    expect(find.text('الرئيسية'), findsOneWidget);
   });
 
   testWidgets('an optional update asks «حدّث الآن» or «لاحقاً»', (t) async {
