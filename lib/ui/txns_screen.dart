@@ -64,6 +64,14 @@ class _TxnsScreenState extends State<TxnsScreen> {
           (amountQuery != null && (t.amount == amountQuery || '${t.amount ~/ 100}'.startsWith(digits)));
     }).toList();
 
+    final kind = _kind;
+    final totalLabel = switch (kind) {
+      TxnKind.debtIn => 'مجموع الديون الداخلة',
+      TxnKind.debtOut => 'مجموع الديون الخارجة',
+      TxnKind.transfer => 'مجموع التحويلات',
+      _ => null,
+    };
+
     final due = s.billsDue().length;
     return DefaultTabController(
       length: 2,
@@ -195,31 +203,38 @@ class _TxnsScreenState extends State<TxnsScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          child: Row(
-                            children: [
-                              const Text('الدخل: '),
-                              AmountText(s.sumOf(list, TxnKind.income), kind: TxnKind.income),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: FittedBox(
-                          child: Row(
-                            children: [
-                              const Text('المصروف: '),
-                              AmountText(s.sumOf(list, TxnKind.expense), kind: TxnKind.expense),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: totalLabel != null && kind != null
+                      ? Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [Text(totalLabel), AmountText(s.sumOf(list, kind))],
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: FittedBox(
+                                child: Row(
+                                  children: [
+                                    const Text('الدخل: '),
+                                    AmountText(s.sumOf(list, TxnKind.income), kind: TxnKind.income),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: FittedBox(
+                                child: Row(
+                                  children: [
+                                    const Text('المصروف: '),
+                                    AmountText(s.sumOf(list, TxnKind.expense), kind: TxnKind.expense),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                   ),
                 ),
                 if (q.isNotEmpty)
