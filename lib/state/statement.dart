@@ -83,6 +83,10 @@ int signedFor(Txn t, String id) => switch (t.kind) {
   TxnKind.transfer => t.toAccountId == id ? t.amount : -t.amount,
 };
 
+class StatementStorageException implements Exception {
+  const StatementStorageException();
+}
+
 /// The statement rows of every account, in a file of their own that Android
 /// leaves out of its backups and phone transfers (res/xml/backup_rules.xml),
 /// like the bank messages: they never leave this phone, not even in a backup.
@@ -98,13 +102,20 @@ class StatementStore {
   static Map<String, List<(DateTime, DateTime)>> _periods = {};
   static bool _loaded = false;
   static Object? _owner;
+  static Future<void> _pending = Future.value();
+
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final operation = _pending.then((_) => action());
+    _pending = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return operation;
+  }
 
   static Future<File?> _file() async {
     try {
       final d = dir ?? await getApplicationSupportDirectory();
       return File('${d.path}/$fileName');
     } catch (_) {
-      return null; // no files (a test without a folder): kept in memory only
+      return null;
     }
   }
 
@@ -129,15 +140,18 @@ class StatementStore {
   /// Writes the file whole through a temporary one (also kept out of
   /// backups), read back before it takes the old one's place: true when the
   /// rows are now in the file.
-  static Future<bool> _save() async {
+  static Future<bool> _save(
+    Map<String, List<StmtRow>> rows,
+    Map<String, List<(DateTime, DateTime)>> periods,
+  ) async {
     final f = await _file();
     if (f == null) return false;
     final text = jsonEncode({
-      for (final e in _rows.entries)
+      for (final e in rows.entries)
         e.key: {
           'rows': [for (final r in e.value) r.toJson()],
           'periods': [
-            for (final p in _periods[e.key] ?? const <(DateTime, DateTime)>[])
+            for (final p in periods[e.key] ?? const <(DateTime, DateTime)>[])
               [StmtRow(p.$1, 0).day, StmtRow(p.$2, 0).day],
           ],
         },
@@ -157,7 +171,7 @@ class StatementStore {
 extension Statements on AppState {
   /// Reads the statements file, and moves rows an earlier version kept in the
   /// settings (which go into backups) to it.
-  Future<void> loadStatements() async {
+  Future<void> loadStatements() => StatementStore._serialize(() async {
     // Read once per app start (load() runs after every edit).
     if (identical(StatementStore._owner, this)) return;
     StatementStore._owner = this;
@@ -176,19 +190,20 @@ extension Statements on AppState {
       } catch (_) {} // unreadable: left in the settings, nothing is lost
     }
     // The settings let go of the rows only once the file surely holds them.
-    if (moved.isNotEmpty && await StatementStore._save()) {
+    if (moved.isNotEmpty && await StatementStore._save(StatementStore._rows, StatementStore._periods)) {
       for (final k in moved) {
         await setPref(k, null);
       }
     }
-  }
+  });
 
   /// The statement rows kept for an account (on this phone only).
   List<StmtRow> statementOf(String accountId) => StatementStore._rows[accountId] ?? const [];
 
   /// Adds the rows of one more statement file. Rows already there (a statement
   /// covering days attached before) are not added twice: (added, already there).
-  Future<(int, int)> addStatement(String accountId, List<StmtRow> rows) async {
+  Future<(int, int)> addStatement(String accountId, List<StmtRow> rows) => StatementStore._serialize(() async {
+    if (rows.isEmpty) return (0, 0);
     if (!StatementStore._loaded) await StatementStore.load();
     final have = statementOf(accountId);
     // The n-th time the same day, amount and balance come (in what is kept / in this file).
@@ -210,26 +225,36 @@ extension Statements on AppState {
       for (var i = 0; i < rows.length; i++)
         if (!known.contains(fresh[i])) rows[i],
     ];
-    StatementStore._rows[accountId] = [...have, ...add]..sort((a, b) => a.date.compareTo(b.date));
-    if (rows.isNotEmpty) {
-      var from = rows.first.date, to = rows.first.date;
-      for (final r in rows) {
-        if (r.date.isBefore(from)) from = r.date;
-        if (r.date.isAfter(to)) to = r.date;
-      }
-      (StatementStore._periods[accountId] ??= []).add((from, to));
+    var from = rows.first.date, to = rows.first.date;
+    for (final r in rows) {
+      if (r.date.isBefore(from)) from = r.date;
+      if (r.date.isAfter(to)) to = r.date;
     }
-    await StatementStore._save();
+    final periods = StatementStore._periods[accountId] ?? const <(DateTime, DateTime)>[];
+    final period = (from, to);
+    if (add.isEmpty && periods.contains(period)) return (0, rows.length);
+
+    final allRows = {...StatementStore._rows, accountId: [...have, ...add]..sort((a, b) => a.date.compareTo(b.date))};
+    final allPeriods = {
+      ...StatementStore._periods,
+      accountId: [...periods, if (!periods.contains(period)) period],
+    };
+    if (!await StatementStore._save(allRows, allPeriods)) throw const StatementStorageException();
+    StatementStore._rows = allRows;
+    StatementStore._periods = allPeriods;
     changed();
     return (add.length, rows.length - add.length);
-  }
+  });
 
-  Future<void> clearStatements(String accountId) async {
-    StatementStore._rows.remove(accountId);
-    StatementStore._periods.remove(accountId);
-    await StatementStore._save();
+  Future<void> clearStatements(String accountId) => StatementStore._serialize(() async {
+    if (!StatementStore._loaded) await StatementStore.load();
+    final allRows = Map.of(StatementStore._rows)..remove(accountId);
+    final allPeriods = Map.of(StatementStore._periods)..remove(accountId);
+    if (!await StatementStore._save(allRows, allPeriods)) throw const StatementStorageException();
+    StatementStore._rows = allRows;
+    StatementStore._periods = allPeriods;
     changed();
-  }
+  });
 
   /// Matches the statement against the app: the same day and the same amount
   /// (the hour doesn't matter). A freelance receipt split in the app counts as

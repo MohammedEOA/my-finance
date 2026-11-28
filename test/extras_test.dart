@@ -25,11 +25,23 @@ void main() {
   setUpAll(() => initializeDateFormatting('ar'));
 
   late AppState s;
+  late Directory statementDir;
   setUp(() async {
+    statementDir = await Directory.systemTemp.createTemp('stmt');
+    StatementStore.dir = statementDir;
     await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
     final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
     s = AppState(db);
     await s.load();
+  });
+
+  tearDown(() async {
+    final active = StatementStore.dir;
+    StatementStore.dir = null;
+    if (active != null && active.path != statementDir.path && await active.exists()) {
+      await active.delete(recursive: true);
+    }
+    await statementDir.delete(recursive: true);
   });
 
   Txn expense(int amount, String cat, {DateTime? date}) => Txn(
@@ -1036,12 +1048,33 @@ void main() {
     expect(x.prefs['stmt_a1'], row);
     expect(x.statementOf('a1').single.amount, -4200);
 
-    StatementStore.dir = Directory.systemTemp.createTempSync('stmt');
+    StatementStore.dir = keep;
     x = await reopen();
     expect(x.prefs['stmt_a1'], isNull);
     expect(File('${StatementStore.dir!.path}/${StatementStore.fileName}').readAsStringSync(), contains('-4200'));
     expect(File('${StatementStore.dir!.path}/${StatementStore.fileName}.tmp').existsSync(), isFalse);
     StatementStore.dir = keep;
+  });
+
+  test('statement storage errors preserve saved rows and imports can be retried', () async {
+    final acc = s.accounts.first.id;
+    final day = DateTime(2026, 11, 10);
+    final rows = [StmtRow(day, -5000), StmtRow(day, -5000)];
+    expect(await s.addStatement(acc, rows), (2, 0));
+    StatementStore.dir = Directory('${statementDir.path}/missing');
+    await expectLater(s.addStatement(acc, [StmtRow(day, -1000)]), throwsA(isA<StatementStorageException>()));
+    await expectLater(s.clearStatements(acc), throwsA(isA<StatementStorageException>()));
+    expect(s.statementOf(acc).map((r) => r.amount), [-5000, -5000]);
+
+    StatementStore.dir = statementDir;
+    final results = await Future.wait([
+      s.addStatement(acc, [StmtRow(day, -1000)]),
+      s.addStatement(acc, [...rows, StmtRow(day, -1000)]),
+    ]);
+    expect(results, [(1, 0), (0, 3)]);
+    final reopened = AppState(s.db);
+    await reopened.load();
+    expect(reopened.statementOf(acc).map((r) => r.amount), unorderedEquals([-5000, -5000, -1000]));
   });
 
   test('statement: doubtful matches are only possible, a fee and its VAT tick only for a fee', () async {
