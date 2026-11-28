@@ -119,7 +119,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final u = await Updater.check(s.db, force: true);
     if (u == null || !Updater.reached || _updateShown || !mounted) return;
     final installed = await Updater.currentBuild();
-    if (!mounted || _updateShown || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (!mounted || _updateShown) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _lastUpdateCheck = null;
+      return;
+    }
     if (u.requiresUpdate(installed)) {
       _updateShown = true;
       await Navigator.of(context)

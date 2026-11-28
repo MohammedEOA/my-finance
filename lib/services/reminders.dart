@@ -110,7 +110,15 @@ class Reminders {
     ),
   );
 
-  Future<void> sync(AppState s) async {
+  Future<void> _reminderQueue = Future.value();
+
+  Future<void> sync(AppState s) {
+    final next = _reminderQueue.then((_) => _syncAlarms(s));
+    _reminderQueue = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<void> _syncAlarms(AppState s) async {
     if (!_ready) return;
     final items = <({String key, DateTime when, String title, String body})>[];
     final now = tz.TZDateTime.now(tz.local);
