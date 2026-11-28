@@ -282,7 +282,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     if (owedByHim != 0) _line('حقي من المبالغ التي استلمها هو (يُخصم)', owedByHim),
                     if (heldMine != 0 && owedByHim != 0)
                       _line(shown.due >= 0 ? 'صافي حقه هذا الأسبوع' : 'صافي حقي عنده', shown.due.abs()),
-                    if (weekCosts != 0) _line('منصرف العمل الحر هذا الأسبوع', weekCosts),
+                    if (weekCosts != 0) _line('منصرفات أخرى له', weekCosts),
                     _line('سددتُ له', shown.covered - shown.coveredByCost),
                     _line(shown.left >= 0 ? 'المتبقي له' : 'زيادة لي عنده', shown.left.abs(), bold: true),
                   ],
