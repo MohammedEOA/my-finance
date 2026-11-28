@@ -12,13 +12,13 @@ import 'more_screen.dart' show appVersion;
 
 /// Checks for a newer version and installs it from inside the app.
 class UpdateScreen extends StatefulWidget {
-  const UpdateScreen({super.key, this.required = false, this.start = false});
+  const UpdateScreen({super.key, this.initialUpdate, this.start = false});
 
   /// Starts the download as soon as the newer build is found («حدّث الآن»).
   final bool start;
 
-  /// Opened by itself for a newer build: no way back until it is installed.
-  final bool required;
+  /// Already confirmed by the foreground check, so opening this page needs no second request.
+  final UpdateInfo? initialUpdate;
 
   @override
   State<UpdateScreen> createState() => _UpdateScreenState();
@@ -35,7 +35,11 @@ class _UpdateScreenState extends State<UpdateScreen> {
   void initState() {
     super.initState();
     Updater.currentBuild().then((b) => mounted ? setState(() => _build = b) : null);
-    _check();
+    if (widget.initialUpdate == null) {
+      _check();
+    } else {
+      _checked = true;
+    }
   }
 
   Future<void> _check() async {
@@ -104,18 +108,24 @@ class _UpdateScreenState extends State<UpdateScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return PopScope(
-      // Offline the download can't happen: don't hold the app.
-      canPop: !widget.required || Updater.available.value == null || !Updater.reached,
-      child: _page(theme),
+    return ValueListenableBuilder<UpdateInfo?>(
+      valueListenable: Updater.available,
+      builder: (context, available, _) {
+        final update = available ?? widget.initialUpdate;
+        final required = Updater.reached && (update?.requiresUpdate(_build) ?? false);
+        return PopScope(
+          canPop: !required,
+          child: _page(theme, update, required: required),
+        );
+      },
     );
   }
 
-  Widget _page(ThemeData theme) {
+  Widget _page(ThemeData theme, UpdateInfo? u, {required bool required}) {
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !widget.required || !Updater.reached,
-        title: Text(widget.required ? 'تحديث مطلوب' : 'تحديث التطبيق'),
+        automaticallyImplyLeading: !required,
+        title: Text(required ? 'تحديث مطلوب' : 'تحديث التطبيق'),
         actions: [
           IconButton(
             tooltip: 'سجل الإصدارات',
@@ -125,9 +135,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
           ),
         ],
       ),
-      body: ValueListenableBuilder<UpdateInfo?>(
-        valueListenable: Updater.available,
-        builder: (context, u, _) => ListView(
+      body: ListView(
           padding: const EdgeInsets.all(24),
           children: [
             Icon(u == null ? Icons.verified_outlined : Icons.system_update, size: 64, color: theme.colorScheme.primary),
@@ -137,7 +145,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
             if (_checking)
               const Center(child: CircularProgressIndicator())
             else if (u != null) ...[
-              if (widget.required)
+              if (required)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
@@ -183,16 +191,11 @@ class _UpdateScreenState extends State<UpdateScreen> {
               Text('بياناتك تبقى كما هي بعد التحديث.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
             ] else if (_checked) ...[
               const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
-              if (widget.required) ...[
-                const SizedBox(height: 16),
-                FilledButton(onPressed: () => Navigator.pop(context), child: const Text('متابعة')),
-              ],
               const SizedBox(height: 16),
               OutlinedButton(onPressed: _check, child: const Text('تحقق مرة أخرى')),
               TextButton(onPressed: () => showWhatsNew(context), child: const Text('ما الجديد في هذه النسخة')),
             ],
           ],
-        ),
       ),
     );
   }
