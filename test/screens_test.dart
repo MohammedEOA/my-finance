@@ -7,6 +7,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/ui/change_log_screen.dart';
+import 'package:my_finance/ui/search_box.dart';
 import 'package:my_finance/ui/freelance_screen.dart';
 import 'package:my_finance/ui/reports_screen.dart';
 import 'package:my_finance/ui/txns_screen.dart';
@@ -89,6 +90,40 @@ void main() {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const FreelanceScreen());
     expect(find.textContaining('خالد'), findsWidgets);
+  });
+
+  testWidgets('search finds older transfers by destination and Arabic amount prefix', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      await s.saveAccount(const Account(id: 'destination', name: 'المحفظة', type: AccountType.bank, openingBalance: 0, color: 0));
+      final now = DateTime.now();
+      await s.saveTxn(
+        Txn(
+          id: 'old-transfer',
+          kind: TxnKind.transfer,
+          amount: 12345,
+          accountId: s.accounts.firstWhere((a) => a.id != 'destination').id,
+          toAccountId: 'destination',
+          note: 'تحويل قديم',
+          date: DateTime(now.year, now.month - 2, 10),
+        ),
+      );
+    });
+    await show(tester, s, const TxnsScreen());
+    final field = find.descendant(of: find.byType(SearchBox), matching: find.byType(TextField));
+    await tester.enterText(field, 'المحفظة');
+    await tester.pump();
+    expect(find.text('1 نتيجة في كل الشهور'), findsOneWidget);
+    expect(find.textContaining('تحويل قديم'), findsOneWidget);
+
+    await tester.enterText(field, '١٢');
+    await tester.pump();
+    expect(find.text('1 نتيجة في كل الشهور'), findsOneWidget);
+    expect(find.textContaining('تحويل قديم'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('مسح البحث والفلاتر'));
+    await tester.pump();
+    expect(find.textContaining('تحويل قديم'), findsNothing);
   });
 
   testWidgets('transactions and change log', (tester) async {

@@ -10,6 +10,7 @@ import '../state/insights.dart';
 import '../services/bank_inbox.dart';
 import '../util/bank_sms.dart';
 import '../util/format.dart';
+import '../util/error_log.dart';
 import '../services/receipts.dart';
 import 'debt_form_screen.dart';
 import 'month_lock.dart';
@@ -56,6 +57,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   late DateTime _date;
 
   String? _error;
+  bool _saving = false;
   late final String _id = widget.existing?.id ?? newId();
   late String? _receipt = widget.existing?.receipt;
 
@@ -289,6 +291,22 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await _saveTxn();
+    } catch (error, stack) {
+      logError('transaction.save', error, stack);
+      if (mounted) setState(() => _error = 'تعذّر إكمال الحفظ. راجع العمليات قبل إعادة المحاولة.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveTxn() async {
     final s = context.read<AppState>();
     final amount = parseMoney(_amount.text);
     String? error;
@@ -400,6 +418,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
     if (others != null && _freelanceCat(s)) {
       showMessage('سُجّل في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}');
+    } else {
+      showMessage(widget.existing == null ? 'حُفظت العملية' : 'حُفظ تعديل العملية');
     }
     hapticOk();
     if (mounted) Navigator.of(context).pop();
@@ -541,7 +561,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       // Decided at the moment of leaving, so every edit counts (not only ones that rebuilt the screen).
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop || _saving) return;
         if (!_dirty) {
           Navigator.of(context).pop();
           return;
@@ -556,379 +576,382 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
           title: Text(widget.existing == null ? 'عملية جديدة' : 'تعديل العملية'),
           actions: [
             if (widget.existing == null)
-              IconButton(tooltip: 'لصق رسالة البنك', icon: const Icon(Icons.sms_outlined), onPressed: _pasteSms),
+              IconButton(tooltip: 'لصق رسالة البنك', icon: const Icon(Icons.sms_outlined), onPressed: _saving ? null : _pasteSms),
             if (widget.existing != null)
-              IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+              IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _saving ? null : _delete),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            SegmentedButton<TxnKind>(
-              segments: const [
-                ButtonSegment(value: TxnKind.expense, label: Text('مصروف'), icon: Icon(Icons.arrow_upward)),
-                ButtonSegment(value: TxnKind.income, label: Text('دخل'), icon: Icon(Icons.arrow_downward)),
-                ButtonSegment(value: TxnKind.transfer, label: Text('تحويل'), icon: Icon(Icons.swap_horiz)),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (v) => setState(() {
-                _kind = v.first;
-                _categoryId = null;
-                _error = null;
-              }),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _amount,
-              onTap: () => cursorToEnd(_amount),
-              autofocus:
-                  widget.existing == null &&
-                  widget.quick?.amount == null &&
-                  widget.copyOf == null &&
-                  widget.bankMessage == null,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: Theme.of(context).textTheme.headlineMedium,
-              decoration: InputDecoration(
-                labelText: 'المبلغ',
-                suffixText: 'ر.س',
-                helperText: isCalculation(_amount.text)
-                    ? (amountNow == null ? 'أكمل العملية الحسابية' : '= ${formatMoney(amountNow, mask: false)}')
-                    : null,
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-            // A small calculator: 35+12.5 or 120÷3 is worked out on save.
-            Row(
-              children: [
-                for (final op in const ['+', '−', '×', '÷'])
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 8, top: 4),
-                    child: ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(op, style: const TextStyle(fontSize: 18)),
-                      onPressed: () => _typeOperator(op),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              key: ValueKey('account-$_accountId'),
-              initialValue: _accountId,
-              decoration: InputDecoration(
-                labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب',
-                helperText: _fromSms && _accountId != null
-                    ? 'من رسالة البنك${_smsCard != null ? ' (بطاقة/حساب $_smsCard)' : ''}، غيّره إن لزم'
-                    : null,
-              ),
-              items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-              onChanged: (v) => setState(() {
-                _accountId = v;
-                _fromSms = false;
-              }),
-            ),
-            if (_accountId == null && s.account(_usualAccount) != null)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: ActionChip(
-                    avatar: const Icon(Icons.touch_app_outlined, size: 18),
-                    label: Text(
-                      '${_smsCard != null ? 'بطاقة $_smsCard' : 'المعتاد'}: ${s.account(_usualAccount)!.name}',
-                    ),
-                    onPressed: () => setState(() => _accountId = _usualAccount),
-                  ),
-                ),
-              ),
-            if (_kind == TxnKind.transfer) ...[
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                key: ValueKey('to-$_toAccountId'),
-                initialValue: _toAccountId,
-                decoration: const InputDecoration(labelText: 'إلى حساب'),
-                items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-                onChanged: (v) => setState(() => _toAccountId = v),
-              ),
-              if (fee != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'تُخصم رسوم تحويل ${formatMoney(fee)} من الحساب المرسل تلقائياً.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-            ],
-            if (cats.isNotEmpty && _bill(s) == null) ...[
-              const SizedBox(height: 16),
-              Text('التصنيف', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final c in cats)
-                    ChoiceChip(
-                      avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
-                      label: Text(c.name),
-                      selected: _categoryId == c.id,
-                      onSelected: (_) {
-                        setState(() {
-                          _categoryId = c.id;
-                          _catFromSms = false;
-                        });
-                        _toFreelanceForm(s);
-                      },
-                    ),
+        body: AbsorbPointer(
+          absorbing: _saving,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SegmentedButton<TxnKind>(
+                segments: const [
+                  ButtonSegment(value: TxnKind.expense, label: Text('مصروف'), icon: Icon(Icons.arrow_upward)),
+                  ButtonSegment(value: TxnKind.income, label: Text('دخل'), icon: Icon(Icons.arrow_downward)),
+                  ButtonSegment(value: TxnKind.transfer, label: Text('تحويل'), icon: Icon(Icons.swap_horiz)),
                 ],
-              ),
-              if (_catFromSms && _categoryId != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    'التصنيف حسب اختيارك السابق لـ«${_note.text}»، غيّره إن لزم',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-            ],
-            if (_kind == TxnKind.income && widget.existing == null) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilterChip(
-                    avatar: const Icon(Icons.person_outline, size: 18),
-                    label: const Text('جزء لجهة أخرى'),
-                    selected: _parties == 1,
-                    onSelected: (v) => setState(() => _parties = v ? 1 : 0),
-                  ),
-                  FilterChip(
-                    avatar: const Icon(Icons.people_outline, size: 18),
-                    label: const Text('جزء لجهتين'),
-                    selected: _parties == 2,
-                    onSelected: (v) => setState(() => _parties = v ? 2 : 0),
-                  ),
-                ],
-              ),
-              if (_parties > 0) ...[
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _othersPart,
-                  onTap: () => cursorToEnd(_othersPart),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: _parties == 1 ? 'المبلغ الذي لغيري' : 'الجهة الأولى: «$debtName»',
-                    helperText: 'يُسجَّل ديناً عليك باسم «$debtName»',
-                    suffixText: 'ر.س',
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ],
-              if (_parties == 2) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _secondPart,
-                  onTap: () => cursorToEnd(_secondPart),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'الجهة الثانية',
-                    helperText: 'تصل معك ديناً لها وتُسدَّد في نفس العملية',
-                    suffixText: 'ر.س',
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _secondName,
-                  decoration: const InputDecoration(labelText: 'اسم الجهة الثانية'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _secondAccount,
-                  decoration: const InputDecoration(labelText: 'صُرف لها من حساب'),
-                  items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
-                  onChanged: (v) => setState(() => _secondAccount = v),
-                ),
-              ],
-              if (_parties > 0 && amountNow != null)
-                Builder(
-                  builder: (context) {
-                    final a = _parties == 2 ? _moneyOrZero(_othersPart) : parseMoney(_othersPart.text);
-                    final b = _parties == 2 ? _moneyOrZero(_secondPart) : 0;
-                    if (a == null || b == null) return const SizedBox();
-                    final mine = amountNow - a - b;
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'حصتي: ${formatMoney(mine)}',
-                        style: TextStyle(color: mine < 0 ? Theme.of(context).colorScheme.error : null),
-                      ),
-                    );
-                  },
-                ),
-            ],
-            if (_kind == TxnKind.expense && s.sendFeeFor(_accountId, 1) != null) ...[
-              const SizedBox(height: 12),
-              FeeChip(
-                fee: s.sendFeeFor(_accountId, amountNow ?? 0),
-                selected: _withFee,
-                onChanged: (v) => setState(() => _withFee = v),
-              ),
-              if (_withFee)
-                Text(
-                  'تُسجّل الرسوم كمصروف منفصل في التصنيف نفسه، فتظهر في إحصائياته.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-            ],
-            // Money that went out to hand over a trust: a payment of it, not an expense.
-            if ((widget.bankMessage != null || widget.fromStatement != null) &&
-                widget.existing == null &&
-                _kind == TxnKind.expense &&
-                _openTrusts(s).isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.handshake_outlined),
-                  label: const Text('هذا تسليم أمانة'),
-                  onPressed: () => _handOverTrust(s),
-                ),
-              ),
-            ],
-            // Money that came in for someone else: a trust, not income.
-            if ((widget.bankMessage != null || widget.fromStatement != null) &&
-                widget.existing == null &&
-                _kind == TxnKind.income) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.handshake_outlined),
-                  label: const Text('هذه أمانة لغيري'),
-                  onPressed: () async {
-                    final nav = Navigator.of(context);
-                    final saved = await nav.push<bool>(
-                      MaterialPageRoute(
-                        builder: (_) => DebtFormScreen(
-                          direction: DebtDirection.iOwe,
-                          trust: true,
-                          amount: parseMoney(_amount.text),
-                          date: _date,
-                          accountId: _accountId,
-                        ),
-                      ),
-                    );
-                    if (saved != true) return;
-                    if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
-                    if (mounted) nav.pop();
-                  },
-                ),
-              ),
-            ],
-            // After the category and before the date (his order).
-            if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                key: ValueKey('bill-$_billId'),
-                initialValue: _billId ?? '',
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'هل هي فاتورة أو اشتراك؟',
-                  helperText: _billId == null
-                      ? null
-                      : _billSuggested
-                      ? 'اقترحتُها لتشابه المبلغ أو الجهة، غيّرها إن لزم. تُسجَّل سداداً لها لا عمليةً جديدة.'
-                      : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
-                  helperMaxLines: 3,
-                ),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('لا، عملية جديدة')),
-                  for (final r in s.billChoices)
-                    DropdownMenuItem(
-                      value: r.id,
-                      child: Text(_billName(s, r), overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => setState(() {
-                  _billId = v == null || v.isEmpty ? null : v;
-                  _billSuggested = false;
+                selected: {_kind},
+                onSelectionChanged: (v) => setState(() {
+                  _kind = v.first;
+                  _categoryId = null;
+                  _error = null;
                 }),
               ),
-            ],
-            const SizedBox(height: 16),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event),
-              title: Text(formatShortDate(_isFreelance(s) ? _freelanceDate : _date)),
-              subtitle: const Text('التاريخ'),
-              onTap: () async {
-                final d = await showDatePicker(
-                  context: context,
-                  initialDate: _date,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime.now().add(const Duration(days: 365)),
-                );
-                if (d != null) {
-                  setState(() {
-                    // The day changes; the hour stays.
-                    _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute);
-                    _dateTouched = true;
-                  });
-                }
-              },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.schedule),
-              title: Text(_timeShown == null ? 'بدون ساعة' : formatTime(_timeShown!)),
-              subtitle: const Text('الساعة'),
-              onTap: () async {
-                final t = await showTimePicker(
-                  context: context,
-                  initialTime: TimeOfDay.fromDateTime(_timeShown ?? DateTime.now()),
-                );
-                if (t != null) {
-                  setState(() {
-                    _date = DateTime(_date.year, _date.month, _date.day, t.hour, t.minute);
-                    _dateTouched = true;
-                  });
-                }
-              },
-            ),
-            if (_isFreelance(s))
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
-                child: Text(
-                  'يُحسب في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.primary),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _amount,
+                onTap: () => cursorToEnd(_amount),
+                autofocus:
+                    widget.existing == null &&
+                    widget.quick?.amount == null &&
+                    widget.copyOf == null &&
+                    widget.bankMessage == null,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: Theme.of(context).textTheme.headlineMedium,
+                decoration: InputDecoration(
+                  labelText: 'المبلغ',
+                  suffixText: 'ر.س',
+                  helperText: isCalculation(_amount.text)
+                      ? (amountNow == null ? 'أكمل العملية الحسابية' : '= ${formatMoney(amountNow, mask: false)}')
+                      : null,
                 ),
+                onChanged: (_) => setState(() {}),
               ),
-            TextField(
-              controller: _note,
-              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
-            ),
-            const SizedBox(height: 12),
-            _ReceiptField(
-              txn: widget.existing,
-              receipt: _receipt,
-              onPick: (camera) async {
-                final name = await Receipts.pick(camera: camera, txnId: _id);
-                if (name != null) setState(() => _receipt = name);
-              },
-              onRemove: () => setState(() => _receipt = null),
-            ),
-            if (_error != null) ...[
+              // A small calculator: 35+12.5 or 120÷3 is worked out on save.
+              Row(
+                children: [
+                  for (final op in const ['+', '−', '×', '÷'])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8, top: 4),
+                      child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(op, style: const TextStyle(fontSize: 18)),
+                        onPressed: () => _typeOperator(op),
+                      ),
+                    ),
+                ],
+              ),
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: expenseColor)),
+              DropdownButtonFormField<String>(
+                key: ValueKey('account-$_accountId'),
+                initialValue: _accountId,
+                decoration: InputDecoration(
+                  labelText: _kind == TxnKind.transfer ? 'من حساب' : 'الحساب',
+                  helperText: _fromSms && _accountId != null
+                      ? 'من رسالة البنك${_smsCard != null ? ' (بطاقة/حساب $_smsCard)' : ''}، غيّره إن لزم'
+                      : null,
+                ),
+                items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                onChanged: (v) => setState(() {
+                  _accountId = v;
+                  _fromSms = false;
+                }),
+              ),
+              if (_accountId == null && s.account(_usualAccount) != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: ActionChip(
+                      avatar: const Icon(Icons.touch_app_outlined, size: 18),
+                      label: Text(
+                        '${_smsCard != null ? 'بطاقة $_smsCard' : 'المعتاد'}: ${s.account(_usualAccount)!.name}',
+                      ),
+                      onPressed: () => setState(() => _accountId = _usualAccount),
+                    ),
+                  ),
+                ),
+              if (_kind == TxnKind.transfer) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('to-$_toAccountId'),
+                  initialValue: _toAccountId,
+                  decoration: const InputDecoration(labelText: 'إلى حساب'),
+                  items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                  onChanged: (v) => setState(() => _toAccountId = v),
+                ),
+                if (fee != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'تُخصم رسوم تحويل ${formatMoney(fee)} من الحساب المرسل تلقائياً.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+              if (cats.isNotEmpty && _bill(s) == null) ...[
+                const SizedBox(height: 16),
+                Text('التصنيف', style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in cats)
+                      ChoiceChip(
+                        avatar: Icon(iconFor(c.icon), color: Color(c.color), size: 18),
+                        label: Text(c.name),
+                        selected: _categoryId == c.id,
+                        onSelected: (_) {
+                          setState(() {
+                            _categoryId = c.id;
+                            _catFromSms = false;
+                          });
+                          _toFreelanceForm(s);
+                        },
+                      ),
+                  ],
+                ),
+                if (_catFromSms && _categoryId != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'التصنيف حسب اختيارك السابق لـ«${_note.text}»، غيّره إن لزم',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+              if (_kind == TxnKind.income && widget.existing == null) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilterChip(
+                      avatar: const Icon(Icons.person_outline, size: 18),
+                      label: const Text('جزء لجهة أخرى'),
+                      selected: _parties == 1,
+                      onSelected: (v) => setState(() => _parties = v ? 1 : 0),
+                    ),
+                    FilterChip(
+                      avatar: const Icon(Icons.people_outline, size: 18),
+                      label: const Text('جزء لجهتين'),
+                      selected: _parties == 2,
+                      onSelected: (v) => setState(() => _parties = v ? 2 : 0),
+                    ),
+                  ],
+                ),
+                if (_parties > 0) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _othersPart,
+                    onTap: () => cursorToEnd(_othersPart),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: _parties == 1 ? 'المبلغ الذي لغيري' : 'الجهة الأولى: «$debtName»',
+                      helperText: 'يُسجَّل ديناً عليك باسم «$debtName»',
+                      suffixText: 'ر.س',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+                if (_parties == 2) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _secondPart,
+                    onTap: () => cursorToEnd(_secondPart),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'الجهة الثانية',
+                      helperText: 'تصل معك ديناً لها وتُسدَّد في نفس العملية',
+                      suffixText: 'ر.س',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _secondName,
+                    decoration: const InputDecoration(labelText: 'اسم الجهة الثانية'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _secondAccount,
+                    decoration: const InputDecoration(labelText: 'صُرف لها من حساب'),
+                    items: [for (final a in accounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                    onChanged: (v) => setState(() => _secondAccount = v),
+                  ),
+                ],
+                if (_parties > 0 && amountNow != null)
+                  Builder(
+                    builder: (context) {
+                      final a = _parties == 2 ? _moneyOrZero(_othersPart) : parseMoney(_othersPart.text);
+                      final b = _parties == 2 ? _moneyOrZero(_secondPart) : 0;
+                      if (a == null || b == null) return const SizedBox();
+                      final mine = amountNow - a - b;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'حصتي: ${formatMoney(mine)}',
+                          style: TextStyle(color: mine < 0 ? Theme.of(context).colorScheme.error : null),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+              if (_kind == TxnKind.expense && s.sendFeeFor(_accountId, 1) != null) ...[
+                const SizedBox(height: 12),
+                FeeChip(
+                  fee: s.sendFeeFor(_accountId, amountNow ?? 0),
+                  selected: _withFee,
+                  onChanged: (v) => setState(() => _withFee = v),
+                ),
+                if (_withFee)
+                  Text(
+                    'تُسجّل الرسوم كمصروف منفصل في التصنيف نفسه، فتظهر في إحصائياته.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+              ],
+              // Money that went out to hand over a trust: a payment of it, not an expense.
+              if ((widget.bankMessage != null || widget.fromStatement != null) &&
+                  widget.existing == null &&
+                  _kind == TxnKind.expense &&
+                  _openTrusts(s).isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.handshake_outlined),
+                    label: const Text('هذا تسليم أمانة'),
+                    onPressed: () => _handOverTrust(s),
+                  ),
+                ),
+              ],
+              // Money that came in for someone else: a trust, not income.
+              if ((widget.bankMessage != null || widget.fromStatement != null) &&
+                  widget.existing == null &&
+                  _kind == TxnKind.income) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.handshake_outlined),
+                    label: const Text('هذه أمانة لغيري'),
+                    onPressed: () async {
+                      final nav = Navigator.of(context);
+                      final saved = await nav.push<bool>(
+                        MaterialPageRoute(
+                          builder: (_) => DebtFormScreen(
+                            direction: DebtDirection.iOwe,
+                            trust: true,
+                            amount: parseMoney(_amount.text),
+                            date: _date,
+                            accountId: _accountId,
+                          ),
+                        ),
+                      );
+                      if (saved != true) return;
+                      if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
+                      if (mounted) nav.pop();
+                    },
+                  ),
+                ),
+              ],
+              // After the category and before the date (his order).
+              if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('bill-$_billId'),
+                  initialValue: _billId ?? '',
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'هل هي فاتورة أو اشتراك؟',
+                    helperText: _billId == null
+                        ? null
+                        : _billSuggested
+                        ? 'اقترحتُها لتشابه المبلغ أو الجهة، غيّرها إن لزم. تُسجَّل سداداً لها لا عمليةً جديدة.'
+                        : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
+                    helperMaxLines: 3,
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('لا، عملية جديدة')),
+                    for (final r in s.billChoices)
+                      DropdownMenuItem(
+                        value: r.id,
+                        child: Text(_billName(s, r), overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _billId = v == null || v.isEmpty ? null : v;
+                    _billSuggested = false;
+                  }),
+                ),
+              ],
+              const SizedBox(height: 16),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.event),
+                title: Text(formatShortDate(_isFreelance(s) ? _freelanceDate : _date)),
+                subtitle: const Text('التاريخ'),
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: _date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (d != null) {
+                    setState(() {
+                      // The day changes; the hour stays.
+                      _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute);
+                      _dateTouched = true;
+                    });
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule),
+                title: Text(_timeShown == null ? 'بدون ساعة' : formatTime(_timeShown!)),
+                subtitle: const Text('الساعة'),
+                onTap: () async {
+                  final t = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay.fromDateTime(_timeShown ?? DateTime.now()),
+                  );
+                  if (t != null) {
+                    setState(() {
+                      _date = DateTime(_date.year, _date.month, _date.day, t.hour, t.minute);
+                      _dateTouched = true;
+                    });
+                  }
+                },
+              ),
+              if (_isFreelance(s))
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
+                  child: Text(
+                    'يُحسب في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.primary),
+                  ),
+                ),
+              TextField(
+                controller: _note,
+                decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+              ),
+              const SizedBox(height: 12),
+              _ReceiptField(
+                txn: widget.existing,
+                receipt: _receipt,
+                onPick: (camera) async {
+                  final name = await Receipts.pick(camera: camera, txnId: _id);
+                  if (name != null) setState(() => _receipt = name);
+                },
+                onRemove: () => setState(() => _receipt = null),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(color: expenseColor)),
+              ],
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _saving ? null : _save,
+                icon: const Icon(Icons.check),
+                label: Padding(padding: const EdgeInsets.all(12), child: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ')),
+              ),
             ],
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.check),
-              label: const Padding(padding: EdgeInsets.all(12), child: Text('حفظ')),
-            ),
-          ],
+          ),
         ),
       ),
     );

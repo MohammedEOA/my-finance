@@ -457,77 +457,120 @@ Future<void> _editLine(
   }
 
   var onlyThis = fixed && s.planFixedMonthOnly(l.key, month);
+  String? error;
+  var saving = false;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (c) => StatefulBuilder(
       builder: (c, set) => Padding(
         padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(c).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 10,
-          children: [
-            Text('المتوقع: ${l.name}', style: Theme.of(c).textTheme.titleMedium),
-            if (!adding)
-              Text('التلقائي ${formatMoney(fixed ? l.auto : l.expected)}', style: Theme.of(c).textTheme.bodySmall),
-            if (kind != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    label: Text('المتوسط الشهري منذ البداية ${formatMoney(avg)}', style: const TextStyle(fontSize: 12)),
-                    onPressed: () => use(avg),
-                  ),
-                  ActionChip(
-                    label: Text('الشهر السابق ${formatMoney(last)}', style: const TextStyle(fontSize: 12)),
-                    onPressed: () => use(last),
-                  ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Text('المتوقع: ${l.name}', style: Theme.of(c).textTheme.titleMedium),
+              if (!adding)
+                Text('التلقائي ${formatMoney(fixed ? l.auto : l.expected)}', style: Theme.of(c).textTheme.bodySmall),
+              if (kind != null)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ActionChip(
+                      label: Text('المتوسط الشهري منذ البداية ${formatMoney(avg)}', style: const TextStyle(fontSize: 12)),
+                      onPressed: () => use(avg),
+                    ),
+                    ActionChip(
+                      label: Text('الشهر السابق ${formatMoney(last)}', style: const TextStyle(fontSize: 12)),
+                      onPressed: () => use(last),
+                    ),
+                  ],
+                ),
+              TextField(
+                controller: amount,
+                autofocus: true,
+                onTap: () => cursorToEnd(amount),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                enabled: !saving,
+                decoration: InputDecoration(labelText: 'المبلغ المتوقع في الشهر', suffixText: 'ر.س', errorText: error),
+                onChanged: (_) {
+                  if (error != null) set(() => error = null);
+                },
+              ),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: true, label: Text('${formatMonth(month)} فقط')),
+                  const ButtonSegment(value: false, label: Text('وكل الأشهر القادمة')),
                 ],
+                selected: {onlyThis},
+                onSelectionChanged: saving ? null : (v) => set(() => onlyThis = v.first),
               ),
-            TextField(
-              controller: amount,
-              autofocus: true,
-              onTap: () => cursorToEnd(amount),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'المبلغ المتوقع في الشهر', suffixText: 'ر.س'),
-            ),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: true, label: Text('${formatMonth(month)} فقط')),
-                const ButtonSegment(value: false, label: Text('وكل الأشهر القادمة')),
-              ],
-              selected: {onlyThis},
-              onSelectionChanged: (v) => set(() => onlyThis = v.first),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final v = parseMoney(amount.text);
-                if (v == null || v < 0) return;
-                await s.setPlanFixed(l.key, v, month: month, onlyThis: onlyThis);
-                if (c.mounted) Navigator.pop(c);
-              },
-              child: const Text('حفظ'),
-            ),
-            if (fixed)
-              OutlinedButton(
-                onPressed: () async {
-                  await s.setPlanFixed(l.key, null, month: month, onlyThis: true);
-                  if (!onlyThis) await s.setPlanFixed(l.key, null, month: month);
-                  if (c.mounted) Navigator.pop(c);
+              FilledButton(
+                onPressed: saving ? null : () async {
+                  if (saving) return;
+                  final input = normalizeMoneyInput(amount.text);
+                  final value = RegExp(r'^0+(?:\.0+)?$').hasMatch(input) ? 0 : parseMoney(amount.text);
+                  if (value == null) {
+                    set(() => error = 'أدخل صفراً أو مبلغاً صحيحاً أكبر منه');
+                    return;
+                  }
+                  set(() {
+                    saving = true;
+                    error = null;
+                  });
+                  try {
+                    await s.setPlanFixed(l.key, value, month: month, onlyThis: onlyThis);
+                    if (c.mounted) {
+                      Navigator.pop(c);
+                      showMessage(onlyThis ? 'حُفظ المتوقع لهذا الشهر' : 'حُفظ المتوقع لهذا الشهر والأشهر القادمة');
+                    }
+                  } catch (_) {
+                    if (c.mounted) {
+                      set(() {
+                        saving = false;
+                        error = 'تعذّر إكمال الحفظ. راجع الميزانية قبل إعادة المحاولة.';
+                      });
+                    }
+                  }
                 },
-                child: const Text('رجوع للتلقائي'),
+                child: Text(saving ? 'جارٍ الحفظ…' : 'حفظ المتوقع'),
               ),
-            if (limit && l.categoryId != null)
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(c);
-                  editBudget(context, s.budgetFor(l.categoryId), categoryId: l.categoryId, amount: l.average);
-                },
-                child: Text(s.budgetFor(l.categoryId) == null ? 'ضع حداً لهذا التصنيف' : 'عدّل حد هذا التصنيف'),
-              ),
-          ],
+              if (fixed)
+                OutlinedButton(
+                  onPressed: saving ? null : () async {
+                    if (saving) return;
+                    set(() => saving = true);
+                    try {
+                      await s.setPlanFixed(l.key, null, month: month, onlyThis: true);
+                      if (!onlyThis) await s.setPlanFixed(l.key, null, month: month);
+                      if (c.mounted) {
+                        Navigator.pop(c);
+                        showMessage('أُعيد حساب المتوقع تلقائيًا');
+                      }
+                    } catch (_) {
+                      if (c.mounted) {
+                        set(() {
+                          saving = false;
+                          error = 'تعذّر تغيير طريقة الحساب. راجع الميزانية قبل إعادة المحاولة.';
+                        });
+                      }
+                    }
+                  },
+                  child: const Text('رجوع للتلقائي'),
+                ),
+              if (limit && l.categoryId != null)
+                TextButton(
+                  onPressed: saving ? null : () {
+                    Navigator.pop(c);
+                    editBudget(context, s.budgetFor(l.categoryId), categoryId: l.categoryId, amount: l.average);
+                  },
+                  child: Text(s.budgetFor(l.categoryId) == null ? 'ضع حداً لهذا التصنيف' : 'عدّل حد هذا التصنيف'),
+                ),
+            ],
+          ),
         ),
       ),
     ),
@@ -624,7 +667,10 @@ class _BudgetFormState extends State<_BudgetForm> {
       return;
     }
     await s.saveBudget(Budget(id: widget.existing?.id ?? newId(), categoryId: _categoryId!, amount: amount));
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      Navigator.pop(context);
+      showMessage('حُفظ الحد الشهري');
+    }
   }
 
   @override
