@@ -91,6 +91,27 @@ void main() {
     expect(s.freelanceOwed, 27500);
     expect(second.doneAt, next);
     expect(m.weekTrips(TripMoney.weekOfMoment(next)).sessions, 2);
+    expect(s.tripWeekMessage(m, second), second.weekMsg);
+
+    await s.unrecordTrip(first);
+    await m.deleteTrip(first);
+    expect(s.tripWeekMessage(m, second), '-35\n+160\n= 125');
+    expect(s.freelanceOwed, 12500);
+  });
+
+  test('repricing an open trip uses the new district price and keeps completed trips intact', () {
+    final district = District(id: 'district', tier: 0);
+    m.districts.add(district);
+    m.tierPrices = [3000, 5000, 7000];
+    final open = trip(dests: [Dest(id: 'open', amount: 50000, fee: 3000, districtId: district.id)]);
+    final finished = trip(dests: [Dest(id: 'finished', amount: 50000, fee: 3000, districtId: district.id)])
+      ..done = true;
+    district.tier = 2;
+    m.refreshDistrictFees(open);
+    m.refreshDistrictFees(finished);
+    expect(open.fees, 7000);
+    expect(open.remaining, 13000);
+    expect(finished.fees, 3000);
   });
 
   test('arrived: delivery is mine, two specialists paid at once, the rest owed weekly', () async {

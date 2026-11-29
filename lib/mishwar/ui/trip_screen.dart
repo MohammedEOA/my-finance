@@ -23,6 +23,7 @@ import '../parser.dart' show ParsedOrder, afterNow, districtOfPlace, norm, normP
 import '../smart.dart' show smartNeeded;
 import '../store.dart';
 import '../text.dart';
+import 'history_screen.dart' show TripDetailScreen;
 import 'report_screen.dart';
 import 'measure_screen.dart';
 import 'widgets.dart';
@@ -277,6 +278,8 @@ class _TripScreenState extends State<TripScreen> {
     final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
+      for (var i = 0; i < t.dests.length; i++)
+        _ArrivalControls(key: ValueKey(t.dests[i].id), trip: t, dest: t.dests[i], index: i),
       // Back to what was read, at the top (one button per customer).
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -774,6 +777,7 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   Widget _specTile(MishwarStore s, Trip t, TripSpec sp) {
+    final dial = s.specialist(sp.sid)?.dialNumber ?? '';
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.all(12),
@@ -891,6 +895,11 @@ class _TripScreenState extends State<TripScreen> {
                   if (sp.pickup == null) toast(context, 'لم يُحسب وقت المرور بعد، فلن يُذكر في الرسالة');
                   openLink(whatsappUrl(phone, s.specialistMsg(t, sp)));
                 },
+              ),
+              IconButton.filledTonal(
+                tooltip: 'اتصل بالمختص',
+                icon: const Icon(Icons.call_outlined),
+                onPressed: dial.isEmpty ? null : () => openLink('tel:${telNumber(dial)}'),
               ),
               WhatsAppButton(
                 label: 'رسالة الوصول',
@@ -1300,6 +1309,100 @@ extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
 }
 
+class _ArrivalControls extends StatefulWidget {
+  const _ArrivalControls({super.key, required this.trip, required this.dest, required this.index});
+
+  final Trip trip;
+  final Dest dest;
+  final int index;
+
+  @override
+  State<_ArrivalControls> createState() => _ArrivalControlsState();
+}
+
+class _ArrivalControlsState extends State<_ArrivalControls> {
+  bool _timing = false;
+
+  /// The arrival time +/- move from.
+  DateTime? _base(Dest d) => d.eta ?? parseClock(d.time, DateTime.now());
+
+  /// From here, past the specialists, to this customer; rounded up to 5 minutes.
+  Future<void> _timeFromRoute(MishwarStore s, Trip t, Dest d) async {
+    if (d.loc == null) return toast(context, 'حدّد موقع العميل أولاً');
+    setState(() => _timing = true);
+    final here = await currentLocation();
+    final pts = s.drivePoints(t, d, here);
+    final min = await driveMinutes(pts, googleKey: s.mapsKey);
+    if (!mounted || !t.dests.contains(d) || t.done) return;
+    setState(() => _timing = false);
+    if (min == null) return toast(context, 'تعذّر حساب مدة الطريق. اكتب الوقت بنفسك.');
+    s.setEta(d, DateTime.now().add(Duration(minutes: roundUp5(min))));
+    toast(
+      context,
+      'الطريق ${roundUp5(min)} دقيقة${here == null ? ' (من أول مختص، لم يُحدَّد موقعك)' : ''}${s.mapsKey.isEmpty ? ' · بدون حساب الزحام' : ''}',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final t = widget.trip, d = widget.dest;
+    final k = 'd-${d.id}';
+    return Section(
+      title: t.dests.length > 1 ? 'الوصول للعميل ${widget.index + 1}' : 'الوصول',
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: ValueKey('$k-time'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () async {
+                  final at = await pickClock(context, d.eta ?? parseClock(d.time, DateTime.now()));
+                  if (at != null) s.setEta(d, at);
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'وقت الوصول',
+                    isDense: true,
+                    suffixIcon: Icon(Icons.schedule, size: 20),
+                  ),
+                  child: Text(d.time.isEmpty ? 'اضغط لتختار الوقت' : d.time),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'أبكر 5 دقائق',
+              visualDensity: VisualDensity.compact,
+              onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.subtract(const Duration(minutes: 5))),
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            IconButton(
+              tooltip: 'أبعد 5 دقائق',
+              visualDensity: VisualDensity.compact,
+              onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.add(const Duration(minutes: 5))),
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ],
+        ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+          onPressed: _timing ? null : () => _timeFromRoute(s, t, d),
+          icon: _timing
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.route_outlined, size: 18),
+          label: const Text('احسب الوصول من الطريق'),
+        ),
+        if (d.byRoute && d.eta == null)
+          Text(
+            'الرسالة تقول إن الوقت حسب الطريق: اضغط «من الطريق» قبل إرسال رسالة الموعد.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
+    );
+  }
+}
+
 /// One customer of the trip: every field can be corrected.
 class DestCard extends StatefulWidget {
   final Trip trip;
@@ -1313,30 +1416,9 @@ class DestCard extends StatefulWidget {
 
 class _DestCardState extends State<DestCard> {
   bool _busy = false;
-  bool _timing = false;
 
   static String _hoursText(double h) => h == h.roundToDouble() ? '${h.toInt()}' : '$h';
   String _distIgnored = '';
-
-  /// The arrival time +/- move from.
-  DateTime? _base(Dest d) => d.eta ?? parseClock(d.time, DateTime.now());
-
-  /// From here, past the specialists, to this customer; rounded up to 5 minutes.
-  Future<void> _timeFromRoute(MishwarStore s, Trip t, Dest d) async {
-    if (d.loc == null) return toast(context, 'حدّد موقع العميل أولاً');
-    setState(() => _timing = true);
-    final here = await currentLocation();
-    final pts = s.drivePoints(t, d, here);
-    final min = await driveMinutes(pts, googleKey: s.mapsKey);
-    if (!mounted) return;
-    setState(() => _timing = false);
-    if (min == null) return toast(context, 'تعذّر حساب مدة الطريق. اكتب الوقت بنفسك.');
-    s.setEta(d, DateTime.now().add(Duration(minutes: roundUp5(min))));
-    toast(
-      context,
-      'الطريق ${roundUp5(min)} دقيقة${here == null ? ' (من أول مختص، لم يُحدَّد موقعك)' : ''}${s.mapsKey.isEmpty ? ' · بدون حساب الزحام' : ''}',
-    );
-  }
 
   Widget? _mismatch(MishwarStore s, Dest d) {
     final at = d.loc == null
@@ -1388,76 +1470,22 @@ class _DestCardState extends State<DestCard> {
             save();
           },
         ),
-        Row(
-          children: [
-            Expanded(
-              child: InkWell(
-                key: ValueKey('$k-time'),
-                borderRadius: BorderRadius.circular(8),
-                onTap: () async {
-                  final at = await pickClock(context, d.eta ?? parseClock(d.time, DateTime.now()));
-                  if (at != null) s.setEta(d, at);
-                },
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'وقت الوصول',
-                    isDense: true,
-                    suffixIcon: Icon(Icons.schedule, size: 20),
-                  ),
-                  child: Text(d.time.isEmpty ? 'اضغط لتختار الوقت' : d.time),
+        SizedBox(
+          width: 120,
+          child: d.jobs.isNotEmpty
+              ? InputDecorator(
+                  decoration: const InputDecoration(labelText: 'مدة الجلسة', isDense: true),
+                  child: Text(_hoursText(d.hours)),
+                )
+              : FieldText(
+                  key: ValueKey('$k-hours'),
+                  value: d.hours == 0 ? '' : _hoursText(d.hours),
+                  label: 'مدة الجلسة',
+                  hint: '1',
+                  keyboard: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (v) => s.setHours(t, d, double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0),
                 ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'أبكر 5 دقائق',
-              visualDensity: VisualDensity.compact,
-              onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.subtract(const Duration(minutes: 5))),
-              icon: const Icon(Icons.remove_circle_outline),
-            ),
-            IconButton(
-              tooltip: 'أبعد 5 دقائق',
-              visualDensity: VisualDensity.compact,
-              onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.add(const Duration(minutes: 5))),
-              icon: const Icon(Icons.add_circle_outline),
-            ),
-          ],
         ),
-        Row(
-          children: [
-            SizedBox(
-              width: 120,
-              child: d.jobs.isNotEmpty
-                  ? InputDecorator(
-                      decoration: const InputDecoration(labelText: 'مدة الجلسة', isDense: true),
-                      child: Text(_hoursText(d.hours)),
-                    )
-                  : FieldText(
-                      key: ValueKey('$k-hours'),
-                      value: d.hours == 0 ? '' : _hoursText(d.hours),
-                      label: 'مدة الجلسة',
-                      hint: '1',
-                      keyboard: const TextInputType.numberWithOptions(decimal: true),
-                      onChanged: (v) => s.setHours(t, d, double.tryParse(westernDigits(v).replaceAll(',', '.')) ?? 0),
-                    ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                onPressed: _timing ? null : () => _timeFromRoute(s, t, d),
-                icon: _timing
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.route_outlined, size: 18),
-                label: const Text('احسب الوصول من الطريق'),
-              ),
-            ),
-          ],
-        ),
-        if (d.byRoute && d.eta == null)
-          Text(
-            'الرسالة تقول إن الوقت حسب الطريق: اضغط «من الطريق» قبل إرسال رسالة الموعد.',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
         if (d.jobs.isNotEmpty)
           JobsEditor(
             keyPrefix: '$k-job',
@@ -1680,12 +1708,14 @@ class GroupMessageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final store = context.watch<MishwarStore>();
+    final weekMessage = context.watch<AppState>().tripWeekMessage(store, trip);
     return Section(
       title: 'رسالة المجموعة — مشوار ${trip.no}',
       trailing: onHide == null ? null : TextButton(onPressed: onHide, child: const Text('إخفاء')),
       children: [
         GroupMessageBox(label: 'الرسالة الأولى', text: trip.groupMsg),
-        if (trip.weekMsg.isNotEmpty) GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: trip.weekMsg),
+        if (weekMessage.isNotEmpty) GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: weekMessage),
         Text(
           'كل رسالة تُنسخ أو تُرسل وحدها. زر الإرسال يفتح واتساب لتختار المجموعة.',
           style: Theme.of(context).textTheme.bodySmall,
@@ -1763,6 +1793,7 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   }
   await app.toPersonalSpace();
   if (!context.mounted) return false;
+  store.refreshDistrictFees(t);
   final paidNow = [
     for (final x in t.specs)
       if (x.paidNow && x.amount > 0) x,
@@ -1788,6 +1819,7 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   );
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
+  store.refreshDistrictFees(t);
   final at = DateTime.now();
   // The same moment determines the receipt, the expenses and the trip's week.
   final costs = app.tripCostsBefore(t, at);
@@ -2494,7 +2526,8 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
 /// «A session in progress»: its set length, the time so far, and «انتهت الجلسة».
 class SessionCard extends StatefulWidget {
   final Trip trip;
-  const SessionCard({super.key, required this.trip});
+  final bool showOpen;
+  const SessionCard({super.key, required this.trip, this.showOpen = true});
 
   @override
   State<SessionCard> createState() => _SessionCardState();
@@ -2587,6 +2620,14 @@ class _SessionCardState extends State<SessionCard> {
             ),
           ],
         ),
+        if (widget.showOpen)
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => TripDetailScreen(tripId: t.id)),
+            ),
+            icon: const Icon(Icons.open_in_full),
+            label: const Text('افتح الجلسة'),
+          ),
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: () => endSession(context, t),

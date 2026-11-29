@@ -13,7 +13,7 @@ import '../store.dart';
 import '../text.dart';
 import 'measure_screen.dart';
 import 'report_screen.dart' show chooseExcuse, excuseLabel;
-import 'trip_screen.dart' show GroupMessageBox, TripScreen, editSessionTimes, minutesText;
+import 'trip_screen.dart' show GroupMessageBox, SessionCard, TripScreen, editSessionTimes, minutesText;
 import 'widgets.dart';
 
 /// What a trip brought me (the delivery and the fixed bonus).
@@ -128,11 +128,13 @@ class TripDetailScreen extends StatelessWidget {
     }
 
     final bad = app.tripMismatches([t]);
+    final weekMessage = app.tripWeekMessage(s, t);
     return Scaffold(
       appBar: AppBar(title: Text(tripTitle(s, t))),
       body: ListView(
         padding: const EdgeInsets.only(top: 6, bottom: 32),
         children: [
+          if (t.inSession) SessionCard(trip: t, showOpen: false),
           Section(
             title: '${formatShortDate(at)} ${clockText(at)}',
             children: [
@@ -188,7 +190,7 @@ class TripDetailScreen extends StatelessWidget {
             title: 'الرسائل',
             children: [
               GroupMessageBox(label: 'الرسالة الأولى', text: t.groupMsg),
-              if (t.weekMsg.isNotEmpty) GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: t.weekMsg),
+              if (weekMessage.isNotEmpty) GroupMessageBox(label: 'الرسالة الثانية (الأسبوع)', text: weekMessage),
             ],
           ),
           Padding(
