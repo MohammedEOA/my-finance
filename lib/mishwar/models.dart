@@ -664,6 +664,7 @@ class Trip {
   /// The freelance receipt recorded at «وصلت» (its key), and the account the cash went to.
   String fin;
   String accountId;
+  String? payAccountId;
   List<TripSpec> specs;
   List<Dest> dests;
 
@@ -739,6 +740,7 @@ class Trip {
     this.doneAt,
     this.fin = '',
     this.accountId = '',
+    this.payAccountId,
     List<TripSpec>? specs,
     List<Dest>? dests,
     this.groupMsg = '',
@@ -836,6 +838,7 @@ class Trip {
     'doneAt': doneAt?.toIso8601String(),
     'fin': fin,
     'accountId': accountId,
+    if (payAccountId != null) 'payAccountId': payAccountId,
     'specs': specs.map((e) => e.toJson()).toList(),
     'dests': dests.map((e) => e.toJson()).toList(),
     'groupMsg': groupMsg,
@@ -873,6 +876,7 @@ class Trip {
     doneAt: DateTime.tryParse('${j['doneAt']}'),
     fin: (j['fin'] ?? '') as String,
     accountId: (j['accountId'] ?? '') as String,
+    payAccountId: j['payAccountId'] as String?,
     specs: [for (final s in (j['specs'] as List? ?? const [])) TripSpec.fromJson(Map<String, dynamic>.from(s as Map))],
     dests: [for (final d in (j['dests'] as List? ?? const [])) Dest.fromJson(Map<String, dynamic>.from(d as Map))],
     groupMsg: (j['groupMsg'] ?? '') as String,

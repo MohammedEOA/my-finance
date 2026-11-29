@@ -1581,21 +1581,25 @@ class MishwarStore extends ChangeNotifier {
     required DateTime Function(DateTime) weekOf,
     required String fin,
     required String accountId,
+    String? payAccountId,
     int costs = 0,
     DateTime? at,
+    bool keepSessionTimes = false,
   }) async {
     t.done = true;
-    t.doneAt = at ?? DateTime.now();
-    // A reopened trip arrives again: the session starts now, so the old end
-    // (and the way back after it) no longer stands until «انتهت الجلسة».
-    if (t.sessionEnd != null) {
-      t.sessionEnd = null;
-      t.returned = false;
-      t.kmReturn = 0;
+    if (!keepSessionTimes || t.doneAt == null) {
+      t.doneAt = at ?? DateTime.now();
+      // A new arrival starts another session, including after reopening.
+      if (t.sessionEnd != null) {
+        t.sessionEnd = null;
+        t.returned = false;
+        t.kmReturn = 0;
+      }
+      t.dueAt = dueOf(t, t.doneAt!);
     }
-    t.dueAt = dueOf(t, t.doneAt!);
     t.fin = fin;
     t.accountId = accountId;
+    t.payAccountId = payAccountId;
     t.groupMsg = groupMessage(t);
     t.weekMsg = weekMessage(t, previous: weekBefore(t, weekOf) - costs);
     lastDoneId = t.id;

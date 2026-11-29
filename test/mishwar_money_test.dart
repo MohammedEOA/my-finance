@@ -103,9 +103,12 @@ void main() {
     final district = District(id: 'district', tier: 0);
     m.districts.add(district);
     m.tierPrices = [3000, 5000, 7000];
-    final open = trip(dests: [Dest(id: 'open', amount: 50000, fee: 3000, districtId: district.id)]);
-    final finished = trip(dests: [Dest(id: 'finished', amount: 50000, fee: 3000, districtId: district.id)])
-      ..done = true;
+    final open = trip(
+      dests: [Dest(id: 'open', amount: 50000, fee: 3000, districtId: district.id)],
+    );
+    final finished = trip(
+      dests: [Dest(id: 'finished', amount: 50000, fee: 3000, districtId: district.id)],
+    )..done = true;
     district.tier = 2;
     m.refreshDistrictFees(open);
     m.refreshDistrictFees(finished);
@@ -570,6 +573,50 @@ void main() {
       dests: [Dest(id: 'e', amount: 50000, loc: d2)],
     );
     expect(m.returnThenNext(t, next).map((p) => p.text), [d1.text, a.text, c.text, d2.text]);
+  });
+
+  test('correcting a reopened trip keeps the session times and replaces the receipt on the original day', () async {
+    final start = DateTime(2026, 11, 21, 12);
+    final end = start.add(const Duration(hours: 1));
+    final due = start.subtract(const Duration(minutes: 10));
+    final t = trip()
+      ..returned = true
+      ..kmReturn = 5;
+    m.trips.add(t);
+    const bank = 'corrected-trip-bank';
+    await s.saveAccount(Account(id: bank, name: 'البنك', type: AccountType.bank, openingBalance: 0, color: 0));
+    final original = await s.recordTrip(t, cash, at: start, payAccountId: bank);
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: original, accountId: cash, at: start);
+    t.sessionEnd = end;
+    t.dueAt = due;
+
+    await s.reopenTrip(m, t);
+    expect(t.payAccountId, bank, reason: 'legacy trips recover the account from the old payment');
+    expect(Trip.fromJson(t.toJson()).payAccountId, bank);
+    expect(s.freelanceReceipts, isEmpty);
+    t.specs[0] = TripSpec(sid: 'replacement', name: 'ليلى', amount: 12000);
+
+    final corrected = await s.recordTrip(t, bank, at: t.doneAt, payAccountId: cash);
+    await m.finish(
+      t,
+      weekOf: TripMoney.weekOfMoment,
+      fin: corrected,
+      accountId: bank,
+      payAccountId: cash,
+      keepSessionTimes: true,
+    );
+
+    expect((t.doneAt, t.sessionEnd, t.dueAt), (start, end, due));
+    expect((t.returned, t.kmReturn), (true, 5.0));
+    expect(t.inSession, isFalse);
+    expect(t.groupMsg, contains('ليلى 120'));
+    expect(t.accountId, bank);
+    expect(t.payAccountId, cash);
+    expect(s.freelanceReceipts.single.id, corrected);
+    expect(s.freelanceReceipts.single.secondPart, 27000);
+    final receipt = s.txns.singleWhere((txn) => txn.id == 'fl-$corrected');
+    expect(receipt.accountId, bank);
+    expect(receipt.date, freelanceWorkDay(start));
   });
 
   test('a reopened trip that arrives again starts a new session, not an ended one', () async {

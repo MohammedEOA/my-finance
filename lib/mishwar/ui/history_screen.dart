@@ -204,13 +204,12 @@ class TripDetailScreen extends StatelessWidget {
                     if (!await confirm(
                       context,
                       'إعادة فتح المشوار؟',
-                      'يُلغى ما سُجّل له في العمل الحر، وتسجّله من جديد عند «وصلت».',
+                      'يُفك تسجيله مؤقتًا من العمل الحر. بعد التعديل يمكنك حفظه بأوقات الجلسة الأصلية أو تسجيل وصول جديد.',
                       yes: 'إعادة فتح',
                     )) {
                       return;
                     }
-                    await app.unrecordTrip(t);
-                    await s.reopen(t);
+                    await app.reopenTrip(s, t);
                     if (context.mounted) {
                       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
                     }

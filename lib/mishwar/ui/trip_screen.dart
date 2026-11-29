@@ -269,9 +269,26 @@ class _TripScreenState extends State<TripScreen> {
   List<Widget> _trip(MishwarStore s, Trip t) {
     final app = context.watch<AppState>();
     final owed = app.freelanceOwed;
-    final now = DateTime.now();
-    final weeklyCosts = app.tripCostsBefore(t, now);
-    final weekBefore = s.weekBefore(t, TripMoney.weekOfMoment, at: now) - weeklyCosts;
+    final at = t.doneAt ?? DateTime.now();
+    final weeklyCosts = app.tripCostsBefore(t, at);
+    final weekBefore = s.weekBefore(t, TripMoney.weekOfMoment, at: at) - weeklyCosts;
+
+    Future<void> saveArrival({bool keepSessionTimes = false}) async {
+      if (_arriving) return;
+      setState(() => _arriving = true);
+      try {
+        final saved = await arrive(context, t, keepSessionTimes: keepSessionTimes);
+        if (!saved || !mounted) return;
+        if (keepSessionTimes && !t.inSession) {
+          Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => TripDetailScreen(tripId: t.id)));
+        } else {
+          _toTop();
+        }
+      } finally {
+        if (mounted) setState(() => _arriving = false);
+      }
+    }
+
     // From «موقعي»: no start in the link, so Google Maps starts where the phone is
     // when the route is opened (not where it was when the order was set).
     final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? null : t.startLoc);
@@ -468,10 +485,7 @@ class _TripScreenState extends State<TripScreen> {
           for (final f in s.sessionFees.where((f) => f.name.trim().isNotEmpty)) _chargeTile(s, t, f),
           const Divider(height: 1),
           _row('الجلسة', formatMoney(t.remaining - t.chargesTotal), bold: true, color: gold),
-          _row(
-            'الإجمالي هذا الأسبوع',
-            formatMoney(weekBefore + t.remaining - t.chargesTotal),
-          ),
+          _row('الإجمالي هذا الأسبوع', formatMoney(weekBefore + t.remaining - t.chargesTotal)),
           if (t.rates.bonus > 0)
             Text(
               'ومبلغك الإضافي الثابت (${formatMoney(t.rates.bonus)}) يُخصم مما تدين به للعمل الحر، ولا يُكتب في الرسالة.',
@@ -480,20 +494,15 @@ class _TripScreenState extends State<TripScreen> {
           _row('مستحق للعمل الحر الآن (قبل المشوار)', formatMoney(owed)),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: _arriving
-                ? null
-                : () async {
-                    if (_arriving) return;
-                    setState(() => _arriving = true);
-                    try {
-                      if (await arrive(context, t) && mounted) _toTop();
-                    } finally {
-                      if (mounted) setState(() => _arriving = false);
-                    }
-                  },
+            onPressed: _arriving ? null : () => saveArrival(keepSessionTimes: t.doneAt != null),
             icon: const Icon(Icons.check_circle_outline),
-            label: const Text('وصلت — جهّز رسالة المجموعة', style: TextStyle(fontSize: 16)),
+            label: Text(
+              t.doneAt == null ? 'وصلت — جهّز رسالة المجموعة' : 'حفظ التعديلات مع إبقاء أوقات الجلسة',
+              style: const TextStyle(fontSize: 16),
+            ),
           ),
+          if (t.doneAt != null)
+            OutlinedButton(onPressed: _arriving ? null : () => saveArrival(), child: const Text('سجّل وصولًا جديدًا')),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
             onPressed: () async {
@@ -1783,7 +1792,7 @@ class GroupMessageBox extends StatelessWidget {
 
 /// «وصلت»: asks where the cash went, records the trip in the freelance
 /// records and shows the group message. False when cancelled.
-Future<bool> arrive(BuildContext context, Trip t) async {
+Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false}) async {
   final app = context.read<AppState>();
   final store = context.read<MishwarStore>();
   final noAccount = t.charges.where((c) => c.amount > 0 && c.accountId.isEmpty).firstOrNull;
@@ -1815,25 +1824,35 @@ Future<bool> arrive(BuildContext context, Trip t) async {
       weekly: app.tripWeeklyName,
       paidNow: paidNow,
       quietAccount: quiet,
+      keepSessionTimes: keepSessionTimes,
     ),
   );
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
   store.refreshDistrictFees(t);
-  final at = DateTime.now();
+  final at = (keepSessionTimes ? t.doneAt : null) ?? DateTime.now();
   // The same moment determines the receipt, the expenses and the trip's week.
   final costs = app.tripCostsBefore(t, at);
   final key = await app.recordTrip(t, accountId, at: at, payAccountId: payAccountId);
   // This session's own fees are included separately in its message.
   await app.recordCharges(t, at: at);
-  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs, at: at);
+  await store.finish(
+    t,
+    weekOf: TripMoney.weekOfMoment,
+    fin: key,
+    accountId: accountId,
+    payAccountId: payAccountId,
+    costs: costs,
+    at: at,
+    keepSessionTimes: keepSessionTimes,
+  );
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
   // The kilometres for the reports, in the background.
   unawaited(store.measure(t).catchError((Object _) => false));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
   // Late past what is allowed: a reason from his list, if he has one.
-  if (context.mounted && (t.arriveLate ?? 0) > arriveGrace && !t.excuseArrive) {
+  if (context.mounted && !keepSessionTimes && (t.arriveLate ?? 0) > arriveGrace && !t.excuseArrive) {
     await chooseExcuse(context, t, arrive: true);
   }
   return true;
@@ -1844,6 +1863,7 @@ class _ArriveSheet extends StatefulWidget {
   final List<Account> accounts;
   final String weekly;
   final List<TripSpec> paidNow;
+  final bool keepSessionTimes;
 
   /// Used when no money moves now (prepaid, every specialist on the account).
   final String? quietAccount;
@@ -1852,6 +1872,7 @@ class _ArriveSheet extends StatefulWidget {
     required this.accounts,
     required this.weekly,
     required this.paidNow,
+    required this.keepSessionTimes,
     this.quietAccount,
   });
 
@@ -1876,6 +1897,16 @@ class _ArriveSheetState extends State<_ArriveSheet> {
     ...widget.accounts.where((a) => a.type == AccountType.cash),
     ...widget.accounts.where((a) => a.type != AccountType.cash),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.keepSessionTimes) return;
+    final t = widget.trip;
+    final previous = t.collected == 0 && t.paidNow > 0 ? t.payAccountId ?? t.accountId : t.accountId;
+    if (widget.accounts.any((account) => account.id == previous)) _account = previous;
+    if (widget.accounts.any((account) => account.id == t.payAccountId)) _pay = t.payAccountId;
+  }
 
   Widget _radios(String? value, List<Account> list, ValueChanged<String?> pick) => RadioGroup<String>(
     groupValue: value,
@@ -1909,7 +1940,10 @@ class _ArriveSheetState extends State<_ArriveSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('وصلت — مشوار ${t.no}', style: theme.textTheme.titleLarge),
+              Text(
+                widget.keepSessionTimes ? 'حفظ تعديل المشوار ${t.no}' : 'وصلت — مشوار ${t.no}',
+                style: theme.textTheme.titleLarge,
+              ),
               const SizedBox(height: 8),
               Text('يُسجَّل في العمل الحر هكذا:', style: theme.textTheme.bodyMedium),
               const SizedBox(height: 6),
@@ -1954,7 +1988,7 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                     ? null
                     : () => Navigator.pop(context, (_account!, _two ? _pay : null)),
                 icon: const Icon(Icons.check_circle_outline),
-                label: const Text('سجّل وجهّز رسالة المجموعة'),
+                label: Text(widget.keepSessionTimes ? 'حفظ التعديلات' : 'سجّل وجهّز رسالة المجموعة'),
               ),
             ],
           ),
@@ -2622,9 +2656,8 @@ class _SessionCardState extends State<SessionCard> {
         ),
         if (widget.showOpen)
           OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => TripDetailScreen(tripId: t.id)),
-            ),
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => TripDetailScreen(tripId: t.id))),
             icon: const Icon(Icons.open_in_full),
             label: const Text('افتح الجلسة'),
           ),
@@ -2676,6 +2709,7 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
             if (c.mounted) set(() => pickingTime = false);
           }
         }
+
         final len = end?.difference(start).inMinutes;
         return SafeArea(
           child: Padding(
@@ -2737,10 +2771,7 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                   maintainSize: true,
                   maintainAnimation: true,
                   maintainState: true,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(c, true),
-                    child: const Text('حفظ أوقات الجلسة'),
-                  ),
+                  child: FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ أوقات الجلسة')),
                 ),
               ],
             ),
@@ -2816,7 +2847,9 @@ Future<void> endSession(BuildContext context, Trip t) async {
   if (choice == null || !context.mounted) return;
   if (choice == 'locations') {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => MissingDistanceScreen(tripIds: [t.id], title: 'مواقع الإرجاع')),
+      MaterialPageRoute(
+        builder: (_) => MissingDistanceScreen(tripIds: [t.id], title: 'مواقع الإرجاع'),
+      ),
     );
     return;
   }

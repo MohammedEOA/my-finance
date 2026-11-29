@@ -70,9 +70,10 @@ extension TripMoney on AppState {
   /// subtracted separately, including when the user retries saving the trip.
   int tripCostsBefore(Trip t, DateTime at) {
     final ownCharges = {for (final charge in t.charges) charge.txnId};
-    return freelanceWeekCostList(TripMoney.weekOfMoment(at), before: at)
-        .where((cost) => !ownCharges.contains(cost.id))
-        .fold(0, (total, cost) => total + cost.amount);
+    return freelanceWeekCostList(
+      TripMoney.weekOfMoment(at),
+      before: at,
+    ).where((cost) => !ownCharges.contains(cost.id)).fold(0, (total, cost) => total + cost.amount);
   }
 
   /// Rebuilds the message against the trips and expenses still in the register.
@@ -98,6 +99,16 @@ extension TripMoney on AppState {
         await setPref('cost_at_$id', when.toIso8601String());
       }
     }
+  }
+
+  /// Saves the specialist payout account for trips recorded before it was stored on the trip.
+  Future<void> reopenTrip(MishwarStore store, Trip t) async {
+    await toPersonalSpace();
+    if (t.fin.isNotEmpty) {
+      t.payAccountId ??= freelanceReceipts.where((receipt) => receipt.id == t.fin).firstOrNull?.secondAccountId;
+    }
+    await unrecordTrip(t);
+    await store.reopen(t);
   }
 
   /// Removes what [t] recorded (before reopening or deleting it).
