@@ -2,7 +2,9 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
+import 'messages.dart';
 import 'models.dart';
+import 'store.dart';
 
 /// A trip's money in the freelance records («العمل الحر»).
 ///
@@ -71,6 +73,13 @@ extension TripMoney on AppState {
     return freelanceWeekCostList(TripMoney.weekOfMoment(at), before: at)
         .where((cost) => !ownCharges.contains(cost.id))
         .fold(0, (total, cost) => total + cost.amount);
+  }
+
+  /// Rebuilds the message against the trips and expenses still in the register.
+  String tripWeekMessage(MishwarStore store, Trip t) {
+    if (!t.done) return '';
+    final at = t.doneAt ?? t.createdAt;
+    return weekMessage(t, previous: store.weekBefore(t, weekOfMoment, at: at) - tripCostsBefore(t, at));
   }
 
   /// The session's fees of [t], each paid from its account: they come off what

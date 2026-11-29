@@ -116,6 +116,7 @@ void main() {
     final (s, m) = (await tester.runAsync(seeded))!;
     final start = DateTime.now().subtract(const Duration(minutes: 2, seconds: 10));
     final t = Trip(id: 'session', no: 1, createdAt: start, done: true, doneAt: start);
+    m.trips.add(t);
     await show(tester, s, m, Scaffold(body: SingleChildScrollView(child: SessionCard(trip: t))));
     expect(find.text('الجلسة الجارية'), findsOneWidget);
     expect(find.textContaining('مضى 2'), findsOneWidget);
@@ -123,6 +124,12 @@ void main() {
     t.doneAt = start.subtract(const Duration(minutes: 2));
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('مضى 4'), findsOneWidget);
+    final open = find.text('افتح الجلسة');
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    await settle(tester);
+    expect(find.byType(TripDetailScreen), findsOneWidget);
+    expect(find.text('افتح الجلسة'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -255,6 +262,7 @@ void main() {
     expect(t.dests.single.amount, 50000);
     expect(t.dests.single.fee, 3000, reason: 'from the district');
     expect(t.dests.single.loc, isNotNull);
+    expect(find.text('احسب الوصول من الطريق'), findsOneWidget);
     await shot(tester, 'trip-open');
 
     // Ahmad is paid later: «على الحساب» on his own row.
@@ -658,6 +666,7 @@ void main() {
     await settle(tester);
     expect(t.specs.single.pickup, DateTime(2026, 11, 20, 21, 55));
     await tester.scrollUntilVisible(find.text('رسالة الخدمة'), -200, scrollable: vscroll);
+    expect(find.byTooltip('اتصل بالمختص'), findsWidgets);
     expect(find.text('رسالة الوصول'), findsOneWidget);
     await shot(tester, 'trip-pickup');
     // She is with me: off the route, no pickup time.
