@@ -1,17 +1,33 @@
 name: Build APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: publish-apk
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Reserve today's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(TZ=Asia/Riyadh date +%F)
+          ref="refs/tags/apk-build-day-$day"
+          if gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/apk-build-day-$day"; then
+            echo "::error::Today's build slot ($day, Asia/Riyadh) has already been used."
+            exit 1
+          fi
+          gh api --silent --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="$ref" -f sha="$GITHUB_SHA"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
@@ -66,12 +82,7 @@ jobs:
       # Modern phones are all 64-bit ARM; building only that is about 3x faster.
       - name: Build release APK
         timeout-minutes: 40
-        run: |
-          for i in 1 2 3; do
-            flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} && exit 0
-            echo "build attempt $i failed, retrying"; sleep 60
-          done
-          exit 1
+        run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }}
 
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk my-finance.apk
@@ -110,7 +121,6 @@ jobs:
       - name: Publish for in-app updates
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, skipping"; exit 0; fi
           ver=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]*).*/\1/')
@@ -131,6 +141,7 @@ jobs:
           done
           [ -n "$ok" ] || { echo "Could not read the previous release: $out"; exit 1; }
           # «إلزامي» on the commit's first line, never «غير إلزامي» (.github/scripts, tested in test/ci_scripts_test.dart).
+          COMMIT_MSG=$(git log -1 --format=%B)
           min=$(.github/scripts/min_build.sh "$body" "$COMMIT_MSG" "${{ github.run_number }}")
           prompt=$(bash .github/scripts/prompt_update.sh "$COMMIT_MSG")
           notes="$notes"$'\n\n'"prompt_update: $prompt"
