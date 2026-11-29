@@ -148,6 +148,9 @@ class MishwarStore extends ChangeNotifier {
     freeFirst = j['free_first'] != false;
     menFirst = j['men_first'] != false;
     renumber();
+    for (final t in openTrips) {
+      refreshDistrictFees(t);
+    }
     // Pickups worked out already (and maybe moved by hand) stay as they are.
     _pickupSig.clear();
     for (final t in trips) {
@@ -336,6 +339,15 @@ class MishwarStore extends ChangeNotifier {
 
   /// A district's delivery price (its category's, or its own).
   int districtPrice(District d) => d.priceWith(tierPrices);
+
+  /// Refresh the prices of an open trip before displaying or recording its total.
+  void refreshDistrictFees(Trip t) {
+    if (t.done) return;
+    for (final d in t.dests) {
+      final x = district(d.districtId);
+      if (x != null) d.fee = districtPrice(x);
+    }
+  }
 
   /// A district sorted (or given its own price) from a trip: kept in the
   /// settings, and the open trips' customers in it follow.
@@ -1341,10 +1353,16 @@ class MishwarStore extends ChangeNotifier {
 
   /// Sessions of the finished trips in the freelance week of [t], before it.
   int weekBefore(Trip t, DateTime Function(DateTime) weekOf, {DateTime? at}) {
-    final w = weekOf(at ?? t.doneAt ?? DateTime.now());
-    return trips
-        .where((x) => x.done && x.id != t.id && weekOf(x.doneAt ?? x.createdAt) == w)
-        .fold(0, (a, x) => a + x.remaining);
+    final moment = at ?? t.doneAt ?? DateTime.now();
+    final w = weekOf(moment);
+    final position = trips.indexOf(t);
+    var total = 0;
+    for (var i = 0; i < trips.length; i++) {
+      final x = trips[i], arrived = trips[i].doneAt ?? trips[i].createdAt;
+      if (!x.done || x.id == t.id || weekOf(arrived) != w) continue;
+      if (arrived.isBefore(moment) || (arrived == moment && (!t.done || i < position))) total += x.remaining;
+    }
+    return total;
   }
 
   /// Copies [from]'s prices and way of payment to [to].
