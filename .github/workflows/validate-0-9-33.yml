@@ -1,4 +1,4 @@
-name: Validate v0.9.33 on Ubuntu 22.04
+name: Validate v0.9.33 popup update
 on:
   pull_request:
     branches: [main]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
