@@ -385,8 +385,12 @@ void main() {
     expect(find.text('وقت انتهاء الجلسة الفعلي'), findsOneWidget);
     expect(find.text('الحساب الذي استلمت فيه المبلغ'), findsOneWidget);
     expect(find.text('سجّل وصولًا جديدًا'), findsNothing);
+    await shot(tester, 'trip-reopened-top');
     await tester.scrollUntilVisible(find.text('خروج بدون تعديل'), 300, scrollable: vscroll);
     expect(find.text('حفظ التعديلات'), findsOneWidget);
+    await tester.drag(vscroll, const Offset(0, -400));
+    await settle(tester);
+    await shot(tester, 'trip-reopened-bottom');
     // Deleted: the trip and what it recorded go.
     await tester.scrollUntilVisible(find.text('حذف وإلغاء المشوار'), 300, scrollable: vscroll);
     tester
