@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:excel/excel.dart' hide Border;
@@ -27,17 +26,39 @@ void main() {
     await s.load();
   });
 
-  Map<String, dynamic> seed() => jsonDecode(File('assets/seed/purchases.json').readAsStringSync());
+  // Made-up lists in the shape of the old import file (his own lists stay off the repository).
+  Map<String, dynamic> seed() => {
+    'shop': [
+      for (final sec in ['طعام', 'منظفات', 'عناية', 'أدوات'])
+        for (final sub in ['أ', 'ب'])
+          for (var i = 1; i <= 3; i++)
+            {
+              'section': sec,
+              'subsection': '$sec $sub',
+              'name': '$sec $sub $i',
+              'needed': sec == 'طعام' && sub == 'أ' || i == 1 && sub == 'ب' && sec == 'أدوات',
+            },
+    ],
+    'wish': [
+      for (final cat in ['غرفة', 'مطبخ', 'مكتب'])
+        for (var i = 1; i <= 3; i++) {'category': cat, 'name': '$cat $i', 'price': 100.0 * i, 'bought': i == 3},
+    ],
+    'car': [
+      {'name': 'زيت', 'price': 150.0, 'interval_km': 10000},
+      {'name': 'فلتر زيت', 'price': 20.0, 'interval_km': 10000},
+      {'name': 'فلتر هواء', 'price': 50.0, 'interval_km': 20000},
+    ],
+  };
 
   test('import loads the three lists once', () async {
-    expect(await s.importPurchases(seed()), 140 + 26 + 13);
-    expect(s.shopItems, hasLength(140));
+    expect(await s.importPurchases(seed()), 24 + 9 + 3);
+    expect(s.shopItems, hasLength(24));
     expect(s.shoppingList, hasLength(4));
-    expect(s.wishlist, hasLength(26));
-    expect(s.carParts, hasLength(13));
+    expect(s.wishlist, hasLength(9));
+    expect(s.carParts, hasLength(3));
     expect(s.wishRemaining, greaterThan(0));
     expect(await s.importPurchases(seed()), 0);
-    expect(await db.dirtyCount(), greaterThan(179));
+    expect(await db.dirtyCount(), greaterThan(35));
   });
 
   test('shopping trip records one expense and empties the cart', () async {
@@ -143,8 +164,8 @@ void main() {
     expect(s.shopItems, isEmpty);
     await db.restoreDump(dump);
     await s.load();
-    expect(s.shopItems, hasLength(140));
-    expect(s.carParts, hasLength(13));
+    expect(s.shopItems, hasLength(24));
+    expect(s.carParts, hasLength(3));
   });
 
   test('sections and products keep a custom order; rename and delete a section', () async {
