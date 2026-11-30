@@ -40,14 +40,16 @@ String customerMessage(String template, Dest d, String districtName, {List<Servi
 
 /// The first group message when the trip ends, e.g.
 /// كاش 300 / سارة 150 / مندوب 30 / تمام 120 (one item per line).
-/// With a transfer: تحويل instead of كاش and no تمام.
+/// With a transfer: تحويل instead of كاش and no تمام. When every session was
+/// prepaid, a specialist paid on the spot («حر», deducted) keeps their amount
+/// and one on the account shows the name only.
 String groupMessage(Trip t) {
   final l = <String>[];
   if (t.collected > 0 || t.transferred == 0) l.add('كاش ${_n(t.collected)}');
   if (t.transferred > 0) l.add('تحويل ${_n(t.transferred)}');
   final prepaid = t.dests.isNotEmpty && t.dests.every((d) => d.prepaid);
   for (final s in t.specs) {
-    l.add(prepaid ? s.name : '${s.name} ${_n(s.amount)}');
+    l.add(prepaid && !s.paidNow ? s.name : '${s.name} ${_n(s.amount)}');
   }
   l.add('مندوب ${_n(t.fees)}');
   for (final c in t.charges) {
