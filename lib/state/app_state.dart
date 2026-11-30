@@ -1451,12 +1451,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
       }
       await _db.saveRow('shop_brands', row, listSpaceId);
     }
-    // One preferred brand per product: the file decides for the products it marks.
+    // At most [maxPreferredBrands] per product: the file's marks come first.
+    await _afterLocalChange();
     final imported = {for (final b in brands) b.id};
-    for (final o in shopBrands.where(
-      (x) => preferredItems.contains(x.itemId) && x.preferred && !imported.contains(x.id),
-    )) {
-      await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), listSpaceId);
+    for (final item in preferredItems) {
+      await _capPreferred(item, keep: imported);
     }
     await _afterLocalChange();
   }
@@ -1586,13 +1585,31 @@ class AppState extends ChangeNotifier with FinanceQueries {
     if (b.price != null && old?.price != b.price) {
       row = {...row, 'prev_price': old?.price, 'price_date': dayString(DateTime.now())};
     }
-    if (b.preferred) {
-      for (final o in shopBrands.where((x) => x.itemId == b.itemId && x.id != b.id && x.preferred)) {
-        await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), listSpaceId);
-      }
-    }
     await _db.saveRow('shop_brands', row, listSpaceId);
     await _afterLocalChange();
+    if (b.preferred && preferredCount(b.itemId) > maxPreferredBrands) {
+      await _capPreferred(b.itemId, keep: {b.id});
+      await _afterLocalChange();
+    }
+  }
+
+  /// A product can have up to three favourite brands.
+  static const maxPreferredBrands = 3;
+
+  int preferredCount(String itemId, {String? except}) =>
+      brandsOf(itemId).where((b) => b.preferred && b.id != except).length;
+
+  /// Keeps at most [maxPreferredBrands] favourites of a product: the ones in [keep]
+  /// first, then the best rated; the rest stop being favourites.
+  Future<void> _capPreferred(String itemId, {Set<String> keep = const {}}) async {
+    final fav = brandsOf(itemId).where((b) => b.preferred).toList()
+      ..sort((a, b) {
+        final k = (keep.contains(b.id) ? 1 : 0) - (keep.contains(a.id) ? 1 : 0);
+        return k != 0 ? k : b.rating.compareTo(a.rating);
+      });
+    for (final o in fav.skip(maxPreferredBrands)) {
+      await _db.saveRow('shop_brands', o.copyWith(preferred: false).toMap(), listSpaceId);
+    }
   }
 
   Future<void> deleteBrand(String id) async {

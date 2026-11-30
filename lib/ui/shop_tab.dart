@@ -1040,7 +1040,14 @@ class _BrandFormState extends State<_BrandForm> {
       return;
     }
     final old = widget.brand;
-    await context.read<AppState>().saveBrand(
+    final s = context.read<AppState>();
+    if (_preferred &&
+        !(old?.preferred ?? false) &&
+        s.preferredCount(widget.itemId, except: old?.id) >= AppState.maxPreferredBrands) {
+      setState(() => _error = 'لهذا المنتج ${AppState.maxPreferredBrands} ماركات مفضلة، ألغِ تفضيل إحداها أولاً');
+      return;
+    }
+    await s.saveBrand(
       ShopBrand(
         id: old?.id ?? newId(),
         itemId: widget.itemId,
@@ -1127,7 +1134,7 @@ class _BrandFormState extends State<_BrandForm> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('الماركة المفضلة'),
-              subtitle: const Text('تظهر في القائمة ويُحسب سعرها في التقدير'),
+              subtitle: const Text('حتى 3 ماركات للمنتج، والأعلى تقييماً منها تظهر في القائمة ويُحسب سعرها'),
               value: _preferred,
               onChanged: (v) => setState(() => _preferred = v),
             ),

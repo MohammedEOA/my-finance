@@ -81,15 +81,20 @@ void main() {
     expect(s.shopItem('a')!.inCart, isFalse);
   });
 
-  test('price change keeps the previous price; one preferred brand per item', () async {
+  test('price change keeps the previous price; up to three preferred brands per item', () async {
     await s.saveShopItem(const ShopItem(id: 'a', name: 'رز'));
     await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'أبو كاس', price: 5000, preferred: true));
     await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'أبو كاس', price: 5500, preferred: true));
     final b = s.brandsOf('a').first;
     expect(b.price, 5500);
     expect(b.prevPrice, 5000);
-    await s.saveBrand(const ShopBrand(id: 'y', itemId: 'a', brand: 'الشعلان', price: 4000, preferred: true));
-    expect(s.brandsOf('a').where((b) => b.preferred).map((b) => b.id), ['y']);
+    await s.saveBrand(const ShopBrand(id: 'y', itemId: 'a', brand: 'الشعلان', price: 4000, preferred: true, rating: 4));
+    await s.saveBrand(const ShopBrand(id: 'z', itemId: 'a', brand: 'الوليمة', price: 4500, preferred: true, rating: 2));
+    expect(s.brandsOf('a').where((b) => b.preferred).map((b) => b.id), ['y', 'z', 'x']);
+    expect(s.preferredCount('a'), 3);
+    // A fourth favourite keeps itself and the best rated two.
+    await s.saveBrand(const ShopBrand(id: 'w', itemId: 'a', brand: 'المهيدب', price: 4200, preferred: true, rating: 3));
+    expect(s.brandsOf('a').where((b) => b.preferred).map((b) => b.id).toSet(), {'y', 'w', 'z'});
     await s.deleteShopItem('a');
     expect(s.shopBrands, isEmpty);
   });
