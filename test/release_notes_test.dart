@@ -69,11 +69,11 @@ void main() {
     await t.pumpWidget(MaterialApp(navigatorKey: navigator, home: const Scaffold(body: Text('الرئيسية'))));
     navigator.currentState!.push(MaterialPageRoute(builder: (_) => const UpdateScreen(initialUpdate: required)));
     await t.pumpAndSettle();
-    expect(find.text('تحديث مطلوب'), findsOneWidget);
+    expect(find.text('هذا التحديث مهم، ثبّته لمتابعة استخدام التطبيق.'), findsOneWidget);
     expect(find.byType(BackButton), findsNothing);
     await navigator.currentState!.maybePop();
     await t.pumpAndSettle();
-    expect(find.text('تحديث مطلوب'), findsOneWidget);
+    expect(find.text('هذا التحديث مهم، ثبّته لمتابعة استخدام التطبيق.'), findsOneWidget);
 
     Updater.available.value = const UpdateInfo(83, '0.9.32', '', 'prompt_update: 0\n\nmin_build: 81');
     await t.pumpAndSettle();

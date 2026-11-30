@@ -125,7 +125,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !required,
-        title: Text(required ? 'تحديث مطلوب' : 'تحديث التطبيق'),
+        title: Text(required ? 'تحديث جديد' : 'تحديث التطبيق'),
         actions: [
           IconButton(
             tooltip: 'سجل الإصدارات',
@@ -140,7 +140,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
           children: [
             Icon(u == null ? Icons.verified_outlined : Icons.system_update, size: 64, color: theme.colorScheme.primary),
             const SizedBox(height: 16),
-            Text('النسخة الحالية: $appVersion${_build > 0 ? ' ($_build)' : ''}', textAlign: TextAlign.center),
+            Text('نسختك الحالية: $appVersion', textAlign: TextAlign.center),
             const SizedBox(height: 8),
             if (_checking)
               const Center(child: CircularProgressIndicator())
@@ -149,17 +149,17 @@ class _UpdateScreenState extends State<UpdateScreen> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
-                    'يجب تحديث التطبيق للمتابعة، لتصلك آخر الإصلاحات.',
+                    'هذا التحديث مهم، ثبّته لمتابعة استخدام التطبيق.',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.error),
+                    style: theme.textTheme.titleMedium,
                   ),
                 ),
               Text(
-                'نسخة جديدة متاحة: ${u.version.isEmpty ? '' : '${u.version} '}(${u.build})',
+                u.version.isEmpty ? 'نسخة جديدة متاحة' : 'الإصدار ${u.version} متاح',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
               ),
-              if (u.shownNotes.isNotEmpty) ...[
+              ...[
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(
@@ -169,7 +169,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
                       children: [
                         Text('ما الجديد', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 8),
-                        Text(u.shownNotes),
+                        Text(u.nothingPublic ? 'تحسينات وإصلاحات لتجربة أفضل.' : u.shownNotes),
                       ],
                     ),
                   ),
@@ -185,10 +185,10 @@ class _UpdateScreenState extends State<UpdateScreen> {
               FilledButton.icon(
                 onPressed: _progress != null ? null : () => _install(u),
                 icon: const Icon(Icons.download),
-                label: const Text('تنزيل وتثبيت'),
+                label: const Text('تحديث الآن'),
               ),
               const SizedBox(height: 8),
-              Text('بياناتك تبقى كما هي بعد التحديث.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+              Text('تبقى بياناتك كما هي.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
             ] else if (_checked) ...[
               const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
               const SizedBox(height: 16),
@@ -217,13 +217,11 @@ class UpdateDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (u.shownNotes.isNotEmpty) ...[
-              Text('ما الجديد', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Text(u.shownNotes),
-              const SizedBox(height: 12),
-            ],
-            Text('بياناتك تبقى كما هي بعد التحديث.', style: theme.textTheme.bodySmall),
+            Text('ما الجديد', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Text(u.nothingPublic ? 'تحسينات وإصلاحات لتجربة أفضل.' : u.shownNotes),
+            const SizedBox(height: 12),
+            Text('تبقى بياناتك كما هي.', style: theme.textTheme.bodySmall),
           ],
         ),
       ),
