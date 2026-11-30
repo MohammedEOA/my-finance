@@ -297,8 +297,6 @@ class _TripScreenState extends State<TripScreen> {
     final gold = const Color(0xFF9A5F06);
     return [
       if (t.doneAt != null) _ReopenedCard(trip: t),
-      for (var i = 0; i < t.dests.length; i++)
-        _ArrivalControls(key: ValueKey(t.dests[i].id), trip: t, dest: t.dests[i], index: i),
       // Back to what was read, at the top (one button per customer).
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -314,6 +312,8 @@ class _TripScreenState extends State<TripScreen> {
           ],
         ),
       ),
+      for (var i = 0; i < t.dests.length; i++)
+        _ArrivalControls(key: ValueKey(t.dests[i].id), trip: t, dest: t.dests[i], index: i),
       Section(
         title: 'المسار',
         trailing: TextButton.icon(
@@ -463,16 +463,6 @@ class _TripScreenState extends State<TripScreen> {
       ),
       for (var i = 0; i < t.dests.length; i++) DestCard(trip: t, dest: t.dests[i], index: i),
       const DraftsCard(),
-      Card(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: ExpansionTile(
-          shape: const Border(),
-          initiallyExpanded: OrderDraft.message.text.isNotEmpty || OrderDraft.location.text.isNotEmpty,
-          leading: const Icon(Icons.add_location_alt_outlined),
-          title: const Text('إضافة وجهة أخرى لنفس المشوار'),
-          children: const [NewOrderCard(first: false)],
-        ),
-      ),
       Section(
         title: 'الحساب',
         children: [
@@ -1392,7 +1382,7 @@ class _ArrivalControlsState extends State<_ArrivalControls> {
     final t = widget.trip, d = widget.dest;
     final k = 'd-${d.id}';
     return Section(
-      title: t.dests.length > 1 ? 'الوصول للعميل ${widget.index + 1}' : 'الوصول',
+      title: t.dests.length > 1 ? 'موعد الوصول للعميل ${widget.index + 1}' : 'موعد الوصول',
       children: [
         Row(
           children: [
@@ -1727,7 +1717,13 @@ class _DestCardState extends State<DestCard> {
                 onPressed: () => openLink(whatsappUrl(d.phone, s.customerMsg(d))),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
+            IconButton.outlined(
+              tooltip: 'اتصل بالعميل',
+              onPressed: d.phone.trim().isEmpty ? null : () => openLink('tel:${telNumber(d.phone)}'),
+              icon: const Icon(Icons.call_outlined),
+            ),
+            const SizedBox(width: 4),
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () => openLink(whatsappUrl(d.phone, s.arrivedTemplate)),
