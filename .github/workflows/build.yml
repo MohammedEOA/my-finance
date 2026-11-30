@@ -158,14 +158,17 @@ jobs:
           # The light edition has its own fixed release «lite» (never the latest):
           # older builds take the first .apk of the latest release, which must
           # stay the full edition. Its link never changes:
-          # releases/download/lite/my-finance-lite.apk
+          # releases/download/lite/my-finance.apk (the same file name as the full one).
           title="$ver (${{ github.run_number }})"
+          mkdir -p lite-out && cp my-finance-lite.apk lite-out/my-finance.apk
           for i in 1 2 3; do
             if gh release view lite --repo MohammedEOA/my-finance-releases >/dev/null 2>&1; then
               gh release edit lite --repo MohammedEOA/my-finance-releases --title "$title" --notes "$notes" --latest=false &&
-                gh release upload lite my-finance-lite.apk --repo MohammedEOA/my-finance-releases --clobber && exit 0
+                gh release upload lite lite-out/my-finance.apk --repo MohammedEOA/my-finance-releases --clobber &&
+                { gh release delete-asset lite my-finance-lite.apk --repo MohammedEOA/my-finance-releases -y 2>/dev/null || true; } &&
+                exit 0
             else
-              gh release create lite my-finance-lite.apk --repo MohammedEOA/my-finance-releases \
+              gh release create lite lite-out/my-finance.apk --repo MohammedEOA/my-finance-releases \
                 --title "$title" --notes "$notes" --latest=false && exit 0
             fi
             sleep 20
