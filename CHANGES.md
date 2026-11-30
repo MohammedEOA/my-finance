@@ -2,7 +2,7 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
-## القادم
+## 0.9.36 (2026-11-30)
 - حتى 3 ماركات مفضلة لكل منتج (AppState.maxPreferredBrands).
 - النسخة الخفيفة my-finance-lite.apk تُبنى مع كل نشر (tool/make_lite.sh يضع ملفات lite/lib مكان نظيراتها ويحذف flutter_gemma وmobile_scanner وsyncfusion_flutter_pdf وgeolocator). كل نسخة تتحدث من ملفها (edition.dart: apkName). الإصدارات حتى 0.9.35 تأخذ أول ملف apk، لذا يُرفع الخفيف بعد الكامل.
 
