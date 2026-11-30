@@ -379,19 +379,26 @@ void main() {
     expect(s.freelanceReceipts, hasLength(1));
     expect(s.freelanceOwed, 17000);
     expect(find.text('المشاوير المفتوحة'), findsOneWidget);
-    expect(find.text('مفتوح للتعديل'), findsOneWidget);
-    // Cancelled: the trip and what it recorded go.
-    await tester.scrollUntilVisible(find.text('إلغاء المشوار'), 300, scrollable: vscroll);
+    // Its actual times and the account are corrected at the top.
+    expect(find.text('تعديل المشوار 1'), findsOneWidget);
+    expect(find.text('وقت الوصول الفعلي'), findsOneWidget);
+    expect(find.text('وقت انتهاء الجلسة الفعلي'), findsOneWidget);
+    expect(find.text('الحساب الذي استلمت فيه المبلغ'), findsOneWidget);
+    expect(find.text('سجّل وصولًا جديدًا'), findsNothing);
+    await tester.scrollUntilVisible(find.text('خروج بدون تعديل'), 300, scrollable: vscroll);
+    expect(find.text('حفظ التعديلات'), findsOneWidget);
+    // Deleted: the trip and what it recorded go.
+    await tester.scrollUntilVisible(find.text('حذف وإلغاء المشوار'), 300, scrollable: vscroll);
     tester
         .widget<ButtonStyleButton>(
           find.ancestor(
-            of: find.text('إلغاء المشوار').first,
+            of: find.text('حذف وإلغاء المشوار').first,
             matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
           ),
         )
         .onPressed!();
     await settle(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'إلغاء المشوار'));
+    await tester.tap(find.widgetWithText(FilledButton, 'حذف وإلغاء'));
     for (var k = 0; k < 20 && s.freelanceReceipts.isNotEmpty; k++) {
       await settle(tester);
     }

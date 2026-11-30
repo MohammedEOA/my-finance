@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'geo.dart';
 
 /// Someone picked up for a trip; their pickup place is saved once.
@@ -665,6 +667,9 @@ class Trip {
   String fin;
   String accountId;
   String? payAccountId;
+
+  /// While reopened for editing: the trip as it was (its JSON), for «خروج بدون تعديل».
+  String? reopenedFrom;
   List<TripSpec> specs;
   List<Dest> dests;
 
@@ -741,6 +746,7 @@ class Trip {
     this.fin = '',
     this.accountId = '',
     this.payAccountId,
+    this.reopenedFrom,
     List<TripSpec>? specs,
     List<Dest>? dests,
     this.groupMsg = '',
@@ -817,6 +823,38 @@ class Trip {
       overMinutes == null ? null : (overMinutes! > sessionGrace && !excuseSession ? overMinutes! - sessionGrace : 0);
 
   /// Minutes I came after the customer's time (below zero: early).
+  /// The trip as it was before it was reopened (null when it was not).
+  Trip? get before {
+    final b = reopenedFrom;
+    if (b == null) return null;
+    try {
+      return Trip.fromJson(Map<String, dynamic>.from(jsonDecode(b) as Map));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Its JSON without the copy kept for editing.
+  String get _plain => jsonEncode(toJson()..remove('reopenedFrom'));
+
+  /// What an edit can change: without what reopening itself resets.
+  static String _editable(Map<String, dynamic> j) =>
+      jsonEncode(Map.of(j)..removeWhere((k, _) => const {'reopenedFrom', 'done', 'groupMsg', 'weekMsg'}.contains(k)));
+
+  /// Reopened, and something in it changed since.
+  bool get editChanged {
+    final b = reopenedFrom;
+    if (b == null) return false;
+    try {
+      return _editable(toJson()) != _editable(Map<String, dynamic>.from(jsonDecode(b) as Map));
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Keeps the trip as it is now, before editing it.
+  void keepBeforeEditing() => reopenedFrom = _plain;
+
   int? get arriveLate => doneAt == null || dueAt == null ? null : doneAt!.difference(dueAt!).inMinutes;
 
   /// [arriveLate] as counted: none when excused.
@@ -839,6 +877,7 @@ class Trip {
     'fin': fin,
     'accountId': accountId,
     if (payAccountId != null) 'payAccountId': payAccountId,
+    if (reopenedFrom != null) 'reopenedFrom': reopenedFrom,
     'specs': specs.map((e) => e.toJson()).toList(),
     'dests': dests.map((e) => e.toJson()).toList(),
     'groupMsg': groupMsg,
@@ -877,6 +916,7 @@ class Trip {
     fin: (j['fin'] ?? '') as String,
     accountId: (j['accountId'] ?? '') as String,
     payAccountId: j['payAccountId'] as String?,
+    reopenedFrom: j['reopenedFrom'] as String?,
     specs: [for (final s in (j['specs'] as List? ?? const [])) TripSpec.fromJson(Map<String, dynamic>.from(s as Map))],
     dests: [for (final d in (j['dests'] as List? ?? const [])) Dest.fromJson(Map<String, dynamic>.from(d as Map))],
     groupMsg: (j['groupMsg'] ?? '') as String,

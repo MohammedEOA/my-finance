@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, rootBundle;
 import 'package:ota_update/ota_update.dart';
 import 'package:provider/provider.dart';
 
@@ -24,8 +24,42 @@ class UpdateScreen extends StatefulWidget {
   State<UpdateScreen> createState() => _UpdateScreenState();
 }
 
-class _UpdateScreenState extends State<UpdateScreen> {
+class _UpdateScreenState extends State<UpdateScreen> with WidgetsBindingObserver {
+  static const _window = MethodChannel('mali/window');
   bool _checking = false;
+
+  /// The file is downloaded: the installer can be opened (again) without downloading.
+  bool _downloaded = false;
+
+  /// Downloaded while he was in another app: Android blocks the installer from the
+  /// background, so it opens when he comes back.
+  bool _installOnReturn = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _installOnReturn) {
+      _installOnReturn = false;
+      _openInstaller();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Opens the installer for the file already downloaded. False when there is none.
+  Future<bool> _openInstaller() async {
+    try {
+      return await _window.invokeMethod<bool>('installApk') ?? false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool _checked = false;
   int _build = 0;
   double? _progress;
@@ -34,6 +68,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Updater.currentBuild().then((b) => mounted ? setState(() => _build = b) : null);
     if (widget.initialUpdate == null) {
       _check();
@@ -78,7 +113,9 @@ class _UpdateScreenState extends State<UpdateScreen> {
                   case OtaStatus.INSTALLING:
                   case OtaStatus.INSTALLATION_DONE:
                     _progress = null;
-                    _status = 'اضغط «تحديث» في نافذة التثبيت.';
+                    _downloaded = true;
+                    _status = 'اكتمل التنزيل. اضغط «تحديث» في نافذة التثبيت.';
+                    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) _installOnReturn = true;
                   case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
                     _progress = null;
                     _status = 'اسمح للتطبيق بتثبيت التطبيقات من الإعدادات ثم حاول مرة أخرى.';
@@ -136,66 +173,81 @@ class _UpdateScreenState extends State<UpdateScreen> {
         ],
       ),
       body: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            Icon(u == null ? Icons.verified_outlined : Icons.system_update, size: 64, color: theme.colorScheme.primary),
-            const SizedBox(height: 16),
-            Text('نسختك الحالية: $appVersion', textAlign: TextAlign.center),
-            const SizedBox(height: 8),
-            if (_checking)
-              const Center(child: CircularProgressIndicator())
-            else if (u != null) ...[
-              if (required)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'هذا التحديث مهم، ثبّته لمتابعة استخدام التطبيق.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium,
+        padding: const EdgeInsets.all(24),
+        children: [
+          Icon(u == null ? Icons.verified_outlined : Icons.system_update, size: 64, color: theme.colorScheme.primary),
+          const SizedBox(height: 16),
+          Text('نسختك الحالية: $appVersion', textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          if (_checking)
+            const Center(child: CircularProgressIndicator())
+          else if (u != null) ...[
+            if (required)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'هذا التحديث مهم، ثبّته لمتابعة استخدام التطبيق.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+            Text(
+              u.version.isEmpty ? 'نسخة جديدة متاحة' : 'الإصدار ${u.version} متاح',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            ...[
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('ما الجديد', style: theme.textTheme.titleSmall),
+                      const SizedBox(height: 8),
+                      Text(u.nothingPublic ? 'تحسينات وإصلاحات لتجربة أفضل.' : u.shownNotes),
+                    ],
                   ),
                 ),
-              Text(
-                u.version.isEmpty ? 'نسخة جديدة متاحة' : 'الإصدار ${u.version} متاح',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium,
               ),
-              ...[
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('ما الجديد', style: theme.textTheme.titleSmall),
-                        const SizedBox(height: 8),
-                        Text(u.nothingPublic ? 'تحسينات وإصلاحات لتجربة أفضل.' : u.shownNotes),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              if (_progress != null) LinearProgressIndicator(value: _progress == 0 ? null : _progress),
-              if (_status != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_status!, textAlign: TextAlign.center),
-                ),
-              FilledButton.icon(
-                onPressed: _progress != null ? null : () => _install(u),
-                icon: const Icon(Icons.download),
-                label: const Text('تحديث الآن'),
-              ),
-              const SizedBox(height: 8),
-              Text('تبقى بياناتك كما هي.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
-            ] else if (_checked) ...[
-              const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              OutlinedButton(onPressed: _check, child: const Text('تحقق مرة أخرى')),
-              TextButton(onPressed: () => showWhatsNew(context), child: const Text('ما الجديد في هذه النسخة')),
             ],
+            const SizedBox(height: 16),
+            if (_progress != null) LinearProgressIndicator(value: _progress == 0 ? null : _progress),
+            if (_status != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(_status!, textAlign: TextAlign.center),
+              ),
+            FilledButton.icon(
+              onPressed: _progress != null
+                  ? null
+                  : () async {
+                      // Already downloaded: only the installer again (no second download).
+                      if (_downloaded && await _openInstaller()) return;
+                      if (mounted) _install(u);
+                    },
+              icon: Icon(_downloaded ? Icons.install_mobile : Icons.download),
+              label: Text(_downloaded ? 'ثبّت التحديث' : 'تحديث الآن'),
+            ),
+            if (_progress != null && _progress! > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'يمكنك الانتقال لتطبيق آخر، ويكمل التنزيل وتظهر نافذة التثبيت حين تعود.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            const SizedBox(height: 8),
+            Text('تبقى بياناتك كما هي.', textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+          ] else if (_checked) ...[
+            const Text('لديك أحدث نسخة.', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            OutlinedButton(onPressed: _check, child: const Text('تحقق مرة أخرى')),
+            TextButton(onPressed: () => showWhatsNew(context), child: const Text('ما الجديد في هذه النسخة')),
           ],
+        ],
       ),
     );
   }

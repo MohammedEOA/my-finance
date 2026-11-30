@@ -13,7 +13,7 @@ import '../store.dart';
 import '../text.dart';
 import 'measure_screen.dart';
 import 'report_screen.dart' show chooseExcuse, excuseLabel;
-import 'trip_screen.dart' show GroupMessageBox, SessionCard, TripScreen, editSessionTimes, mayTouchTrip, minutesText;
+import 'trip_screen.dart' show GroupMessageBox, SessionCard, TripScreen, mayTouchTrip, minutesText;
 import 'widgets.dart';
 
 /// What a trip brought me (the delivery and the fixed bonus).
@@ -178,11 +178,6 @@ class TripDetailScreen extends StatelessWidget {
                         .push(MaterialPageRoute(builder: (_) => MissingDistanceScreen(tripIds: [t.id]))),
                 icon: const Icon(Icons.route_outlined, size: 18),
                 label: Text(MishwarStore.lacksDistance(t) ? 'أضف المواقع واحسب المسافة' : 'المواقع والمسافة'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => editSessionTimes(context, t),
-                icon: const Icon(Icons.edit_calendar_outlined, size: 18),
-                label: const Text('تصحيح أوقات الجلسة'),
               ),
             ],
           ),

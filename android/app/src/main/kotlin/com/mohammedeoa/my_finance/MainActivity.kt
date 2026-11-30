@@ -112,6 +112,28 @@ class MainActivity : FlutterFragmentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 result.success(null)
+            } else if (call.method == "installApk") {
+                // The update downloaded while the app was in the background: Android blocks
+                // the installer started from there, so it is opened again from the activity.
+                val file = java.io.File(filesDir, "ota_update/my-finance.apk")
+                if (!file.exists() || file.length() == 0L) {
+                    result.success(false)
+                } else {
+                    try {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this, "$packageName.ota_update_provider", file,
+                        )
+                        @Suppress("DEPRECATION")
+                        val i = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                            data = uri
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(i)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
             } else {
                 result.notImplemented()
             }

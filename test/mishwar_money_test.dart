@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
@@ -634,6 +635,27 @@ void main() {
     t.dests.first.time = '6:30 مساءً';
     await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k', accountId: cash, keepSessionTimes: true);
     expect((t.doneAt, t.arriveLate), (arrived, 10));
+  });
+
+  test('leaving a reopened trip without saving puts it back as it was', () async {
+    final arrived = DateTime(2026, 11, 21, 18, 40);
+    final t = trip()..dests.first.time = '6:00 مساءً';
+    m.trips.add(t);
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k', accountId: cash, at: arrived);
+    final before = jsonEncode(t.toJson());
+    await m.reopen(t);
+    expect((t.done, t.editChanged), (false, false));
+    t.doneAt = arrived.add(const Duration(minutes: 5));
+    t.accountId = 'other';
+    expect(t.editChanged, isTrue);
+    final back = (await m.cancelEdit(t))!;
+    expect(jsonEncode(back.toJson()), before);
+    expect(m.trips.single, same(back));
+    expect((back.done, back.doneAt, back.accountId, back.fin), (true, arrived, cash, 'k'));
+    // Saved: the copy kept for editing goes.
+    await m.reopen(back);
+    await m.finish(back, weekOf: TripMoney.weekOfMoment, fin: 'k', accountId: cash, keepSessionTimes: true);
+    expect(back.reopenedFrom, isNull);
   });
 
   test('a reopened trip that arrives again starts a new session, not an ended one', () async {

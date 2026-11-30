@@ -296,16 +296,7 @@ class _TripScreenState extends State<TripScreen> {
     final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
-      if (TripMoney.isReopened(t))
-        Card(
-          color: Theme.of(context).colorScheme.secondaryContainer,
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: const ListTile(
-            leading: Icon(Icons.edit_note),
-            title: Text('مفتوح للتعديل'),
-            subtitle: Text('تسجيله السابق في العمل الحر باقٍ كما هو حتى تحفظ التعديلات، فلا يضيع شيء إن خرجت.'),
-          ),
-        ),
+      if (t.doneAt != null) _ReopenedCard(trip: t),
       for (var i = 0; i < t.dests.length; i++)
         _ArrivalControls(key: ValueKey(t.dests[i].id), trip: t, dest: t.dests[i], index: i),
       // Back to what was read, at the top (one button per customer).
@@ -513,20 +504,43 @@ class _TripScreenState extends State<TripScreen> {
             onPressed: _arriving ? null : () => saveArrival(keepSessionTimes: t.doneAt != null),
             icon: const Icon(Icons.check_circle_outline),
             label: Text(
-              t.doneAt == null ? 'وصلت — جهّز رسالة المجموعة' : 'حفظ التعديلات مع إبقاء أوقات الجلسة',
+              t.doneAt == null ? 'وصلت — جهّز رسالة المجموعة' : 'حفظ التعديلات',
               style: const TextStyle(fontSize: 16),
             ),
           ),
-          if (t.doneAt != null)
-            OutlinedButton(onPressed: _arriving ? null : () => saveArrival(), child: const Text('سجّل وصولًا جديدًا')),
+          if (t.reopenedFrom != null)
+            OutlinedButton(
+              onPressed: _arriving
+                  ? null
+                  : () async {
+                      if (t.editChanged &&
+                          !await confirm(
+                            context,
+                            'خروج بدون حفظ؟',
+                            'ستُلغى التعديلات التي أجريتها، ويرجع المشوار كما كان.',
+                            yes: 'خروج بدون حفظ',
+                          )) {
+                        return;
+                      }
+                      final old = await s.cancelEdit(t);
+                      if (old == null || !mounted) return;
+                      if (!old.inSession) {
+                        Navigator.of(context)
+                            .pushReplacement(MaterialPageRoute(builder: (_) => TripDetailScreen(tripId: old.id)));
+                      }
+                    },
+              child: const Text('خروج بدون تعديل'),
+            ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
             onPressed: () async {
               if (await confirm(
                 context,
-                'إلغاء المشوار؟',
-                'سيُحذف المشوار وكل بياناته.',
-                yes: 'إلغاء المشوار',
+                t.doneAt == null ? 'إلغاء المشوار؟' : 'حذف وإلغاء المشوار؟',
+                t.doneAt == null
+                    ? 'سيُحذف المشوار وكل بياناته.'
+                    : 'سيُحذف المشوار وما سُجّل له في العمل الحر. لا يمكن التراجع.',
+                yes: t.doneAt == null ? 'إلغاء المشوار' : 'حذف وإلغاء',
                 danger: true,
               )) {
                 if (TripMoney.isReopened(t)) {
@@ -536,7 +550,7 @@ class _TripScreenState extends State<TripScreen> {
                 await s.deleteTrip(t);
               }
             },
-            child: const Text('إلغاء المشوار'),
+            child: Text(t.doneAt == null ? 'إلغاء المشوار' : 'حذف وإلغاء المشوار'),
           ),
         ],
       ),
@@ -1814,8 +1828,11 @@ class GroupMessageBox extends StatelessWidget {
 /// records and shows the group message. False when cancelled.
 /// A reopened or finished trip's records in a closed month can't be changed:
 /// says so (with the way to open the month). True when it may go on.
-Future<bool> mayTouchTrip(BuildContext context, Trip t) =>
-    mayTouchAt(context, TripMoney.accountsOf(t), t.doneAt ?? t.createdAt, what: 'المشوار ${t.no}');
+Future<bool> mayTouchTrip(BuildContext context, Trip t) {
+  // Its records are those of the trip as it was before editing.
+  final old = t.before ?? t;
+  return mayTouchAt(context, TripMoney.accountsOf(old), old.doneAt ?? old.createdAt, what: 'المشوار ${t.no}');
+}
 
 Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false}) async {
   final app = context.read<AppState>();
@@ -1839,19 +1856,38 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   final quiet =
       app.account(weeklyDebt == null ? null : app.openingTxnOf(weeklyDebt)?.accountId)?.id ??
       app.activeAccounts.firstOrNull?.id;
-  final picked = await showModalBottomSheet<(String, String?)>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (c) => _ArriveSheet(
-      trip: t,
-      accounts: app.accounts,
-      weekly: app.tripWeeklyName,
-      paidNow: paidNow,
-      quietAccount: quiet,
-      keepSessionTimes: keepSessionTimes,
-    ),
-  );
+  // A reopened trip: the accounts are chosen at the top of its page, no sheet.
+  final (String, String?)? fromPage;
+  if (keepSessionTimes) {
+    final quietOnly = t.collected == 0 && paidNow.isEmpty && quiet != null;
+    final two = t.collected > 0 && paidNow.isNotEmpty;
+    bool known(String? id) => id != null && app.accounts.any((a) => a.id == id);
+    if (quietOnly) {
+      fromPage = (quiet, null);
+    } else if (!known(t.accountId) || (two && !known(t.payAccountId))) {
+      toast(context, 'اختر الحساب أعلى الصفحة');
+      return false;
+    } else {
+      fromPage = (t.accountId, two ? t.payAccountId : null);
+    }
+  } else {
+    fromPage = null;
+  }
+  final picked =
+      fromPage ??
+      await showModalBottomSheet<(String, String?)>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (c) => _ArriveSheet(
+          trip: t,
+          accounts: app.accounts,
+          weekly: app.tripWeeklyName,
+          paidNow: paidNow,
+          quietAccount: quiet,
+          keepSessionTimes: keepSessionTimes,
+        ),
+      );
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
   store.refreshDistrictFees(t);
@@ -1897,6 +1933,144 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
     await chooseExcuse(context, t, arrive: true);
   }
   return true;
+}
+
+/// The top of a reopened trip: its actual arrival and end times and the
+/// accounts of its money, corrected here before «حفظ التعديلات».
+class _ReopenedCard extends StatefulWidget {
+  final Trip trip;
+  const _ReopenedCard({required this.trip});
+
+  @override
+  State<_ReopenedCard> createState() => _ReopenedCardState();
+}
+
+class _ReopenedCardState extends State<_ReopenedCard> {
+  bool _picking = false;
+
+  Future<TimeOfDay?> _pick(DateTime at, String help) async {
+    if (_picking) return null;
+    setState(() => _picking = true);
+    try {
+      return await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(at),
+        helpText: help,
+        confirmText: 'اعتماد الوقت',
+        cancelText: 'إلغاء',
+      );
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _changed() async {
+    setState(() {});
+    await context.read<MishwarStore>().save(now: true);
+  }
+
+  Widget _radios(String? value, List<Account> list, ValueChanged<String> pick) => RadioGroup<String>(
+    groupValue: value,
+    onChanged: (v) => v == null ? null : pick(v),
+    child: Column(
+      children: [
+        for (final a in list)
+          RadioListTile<String>(value: a.id, title: Text(a.name), dense: true, contentPadding: EdgeInsets.zero),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.trip;
+    final theme = Theme.of(context);
+    final app = context.watch<AppState>();
+    final start = t.doneAt!;
+    final end = t.sessionEnd;
+    final paidNow = t.specs.any((x) => x.paidNow && x.amount > 0);
+    final quiet = t.collected == 0 && !paidNow;
+    final two = t.collected > 0 && paidNow;
+    final accounts = app.accounts;
+    final payAccounts = [
+      ...accounts.where((a) => a.type == AccountType.cash),
+      ...accounts.where((a) => a.type != AccountType.cash),
+    ];
+    String? known(String? id) => accounts.any((a) => a.id == id) ? id : null;
+    return Card(
+      color: theme.colorScheme.secondaryContainer,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('تعديل المشوار ${t.no}', style: theme.textTheme.titleMedium),
+            Text('تسجيله السابق في العمل الحر باقٍ كما هو حتى تحفظ التعديلات.', style: theme.textTheme.bodySmall),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.play_circle_outline),
+              title: const Text('وقت الوصول الفعلي'),
+              trailing: Text(clockText(start), style: const TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () async {
+                final x = await _pick(start, 'وقت الوصول الفعلي');
+                if (x == null || !mounted) return;
+                var v = _onDay(start, x);
+                if (v.isAfter(DateTime.now())) v = v.subtract(const Duration(days: 1));
+                t.doneAt = v;
+                final e = t.sessionEnd;
+                if (e != null && !e.isAfter(v)) t.sessionEnd = e.add(const Duration(days: 1));
+                final e2 = t.sessionEnd;
+                if (e2 != null && e2.difference(v).inHours >= 24) t.sessionEnd = e2.subtract(const Duration(days: 1));
+                await _changed();
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('وقت انتهاء الجلسة الفعلي'),
+              subtitle: end == null ? null : Text('استغرقت ${minutesText(end.difference(start).inMinutes)}'),
+              trailing: Text(
+                end == null ? 'لم تنتهِ' : clockText(end),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              onTap: () async {
+                final x = await _pick(end ?? start.add(Duration(minutes: t.plannedMinutes)), 'وقت انتهاء الجلسة');
+                if (x == null || !mounted) return;
+                var v = _onDay(start, x);
+                if (!v.isAfter(start)) v = v.add(const Duration(days: 1));
+                t.sessionEnd = v;
+                await _changed();
+              },
+            ),
+            if (quiet)
+              Text(
+                'لا مال يتحرك في هذا المشوار (مدفوع مسبقاً والمختصون على الحساب)، فلا حساب يُختار.',
+                style: theme.textTheme.bodySmall,
+              )
+            else ...[
+              const Divider(),
+              Text(
+                t.collected > 0 ? 'الحساب الذي استلمت فيه المبلغ' : 'الحساب الذي دفعت منه للمختصين',
+                style: theme.textTheme.titleSmall,
+              ),
+              _radios(known(t.accountId), accounts, (v) {
+                t.accountId = v;
+                _changed();
+              }),
+              if (two) ...[
+                const Divider(),
+                Text('الحساب الذي دفعت منه للمختصين', style: theme.textTheme.titleSmall),
+                _radios(known(t.payAccountId), payAccounts, (v) {
+                  t.payAccountId = v;
+                  _changed();
+                }),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ArriveSheet extends StatefulWidget {

@@ -1599,6 +1599,7 @@ class MishwarStore extends ChangeNotifier {
     // The appointment may have been corrected while reopened: the arrival stays,
     // the lateness follows the corrected time.
     t.dueAt = dueOf(t, t.doneAt!);
+    t.reopenedFrom = null;
     t.fin = fin;
     t.accountId = accountId;
     t.payAccountId = payAccountId;
@@ -1613,12 +1614,25 @@ class MishwarStore extends ChangeNotifier {
   /// Opens [t] again for editing. What it recorded ([Trip.fin], its fees) stays
   /// in the register until the edit is saved or the trip is deleted.
   Future<void> reopen(Trip t) async {
+    t.keepBeforeEditing();
     t.done = false;
     t.groupMsg = '';
     t.weekMsg = '';
     if (lastDoneId == t.id) lastDoneId = null;
     currentId = t.id;
     await save(now: true);
+  }
+
+  /// «خروج بدون تعديل»: the reopened trip goes back to how it was (its records
+  /// were never touched). Returns it, or null when there is no copy to go back to.
+  Future<Trip?> cancelEdit(Trip t) async {
+    final old = t.before;
+    final i = trips.indexOf(t);
+    if (old == null || i < 0) return null;
+    trips[i] = old;
+    if (currentId == t.id) currentId = null;
+    await save(now: true);
+    return old;
   }
 
   Future<void> deleteTrip(Trip t) async {
