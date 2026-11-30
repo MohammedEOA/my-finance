@@ -7,6 +7,7 @@ import '../util/format.dart';
 import 'pickers.dart';
 import 'feedback.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class GoalsScreen extends StatelessWidget {
   const GoalsScreen({super.key});
@@ -33,7 +34,7 @@ class GoalsScreen extends StatelessWidget {
     );
   }
 
-  void _edit(BuildContext context, Goal? g) => showModalBottomSheet(
+  void _edit(BuildContext context, Goal? g) => showFormSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => _GoalForm(existing: g),
@@ -126,7 +127,7 @@ class GoalCard extends StatelessWidget {
 
   Future<void> _adjust(BuildContext context, Goal g, int sign) async {
     final c = TextEditingController();
-    final v = await showDialog<int>(
+    final v = await showFormDialog<int>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(sign > 0 ? 'إيداع في «${g.name}»' : 'سحب من «${g.name}»'),

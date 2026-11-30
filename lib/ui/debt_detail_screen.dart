@@ -11,6 +11,7 @@ import 'feedback.dart';
 import 'month_lock.dart';
 import 'purchases_common.dart' show askExpense;
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class DebtDetailScreen extends StatelessWidget {
   final String debtId;
@@ -290,7 +291,7 @@ class DebtDetailScreen extends StatelessWidget {
 
 /// Adds a payment, or edits [payment] when given, or edits one part of the
 /// debt itself ([entry]: its start or a later addition).
-Future<void> showPaymentSheet(BuildContext context, Debt d, {Txn? payment, Txn? entry}) => showModalBottomSheet(
+Future<void> showPaymentSheet(BuildContext context, Debt d, {Txn? payment, Txn? entry}) => showFormSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _PaymentForm(debt: d, payment: payment ?? entry, entry: entry != null),

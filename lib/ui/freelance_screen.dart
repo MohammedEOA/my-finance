@@ -24,6 +24,7 @@ import 'debt_detail_screen.dart';
 import 'feedback.dart';
 import 'space_switcher.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 /// Freelance work: amounts received and how they are split between me, a
 /// first party paid once a week, and a second party paid right away.
@@ -1071,7 +1072,7 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
   // When it was: it places it among the week's trips (and so its message).
   var at = existing == null ? DateTime.now() : s.costTime(existing);
   final week = existing == null ? TripMoney.weekOfMoment(at) : Freelance.costWeek(existing);
-  final ok = await showModalBottomSheet<bool>(
+  final ok = await showFormSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

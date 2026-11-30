@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 const _stateColors = {
   PartState.due: expenseColor,
@@ -187,7 +188,7 @@ Future<void> carAddMenu(BuildContext context) async {
 Future<void> askKm(BuildContext context) async {
   final s = context.read<AppState>();
   final c = TextEditingController(text: s.currentKm?.toString() ?? '');
-  final v = await showDialog<int>(
+  final v = await showFormDialog<int>(
     context: context,
     builder: (d) => AlertDialog(
       title: const Text('قراءة العداد الآن'),
@@ -285,7 +286,7 @@ class _PartScreen extends StatelessWidget {
 }
 
 Future<void> editPart(BuildContext context, CarPart? p) =>
-    showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => _PartForm(p));
+    showFormSheet(context: context, isScrollControlled: true, builder: (_) => _PartForm(p));
 
 class _PartForm extends StatefulWidget {
   final CarPart? p;
@@ -398,10 +399,10 @@ class _PartFormState extends State<_PartForm> {
 // ---------------- service & repair ----------------
 
 Future<void> serviceForm(BuildContext context, List<CarPart> preselected) =>
-    showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => _ServiceForm(preselected));
+    showFormSheet(context: context, isScrollControlled: true, builder: (_) => _ServiceForm(preselected));
 
 Future<void> repairForm(BuildContext context) =>
-    showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => const _ServiceForm(null));
+    showFormSheet(context: context, isScrollControlled: true, builder: (_) => const _ServiceForm(null));
 
 /// [preselected] null = emergency repair form.
 class _ServiceForm extends StatefulWidget {

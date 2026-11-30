@@ -7,6 +7,7 @@ import '../geo.dart';
 import '../models.dart';
 import '../store.dart';
 import 'widgets.dart';
+import '../../ui/unsaved_guard.dart';
 
 /// Trips with no distance: each place they need (where I set off, each
 /// specialist, each customer), the missing ones added by hand, then measured again.
@@ -130,7 +131,7 @@ Future<(LatLng, String)?> _askPlace(BuildContext context, String label, {List<St
   final link = TextEditingController();
   String? error;
   var busy = false;
-  return showModalBottomSheet<(LatLng, String)>(
+  return showFormSheet<(LatLng, String)>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

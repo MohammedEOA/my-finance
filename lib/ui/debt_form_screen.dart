@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../util/format.dart';
 import 'month_lock.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class DebtFormScreen extends StatefulWidget {
   final DebtDirection direction;
@@ -161,7 +162,8 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
         ? AppState.buildSchedule('', amount, count, _firstInstallment)
         : <Installment>[];
 
-    return Scaffold(
+    return UnsavedGuard(
+      child: Scaffold(
       appBar: AppBar(title: Text(widget.existing == null ? 'دين جديد' : 'تعديل الدين')),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -331,6 +333,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }

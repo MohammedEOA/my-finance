@@ -11,6 +11,7 @@ import 'feedback.dart';
 import 'widgets.dart';
 import 'wish_installments.dart';
 import 'wish_plan_screen.dart';
+import 'unsaved_guard.dart';
 
 /// One-off purchases to remember (not recorded as spent until bought).
 class WishTab extends StatelessWidget {
@@ -213,7 +214,7 @@ Future<void> buyWish(BuildContext context, WishItem w) async {
   );
 }
 
-Future<void> editWish(BuildContext context, WishItem? w, {String? category}) => showModalBottomSheet(
+Future<void> editWish(BuildContext context, WishItem? w, {String? category}) => showFormSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _WishForm(w, category: category),

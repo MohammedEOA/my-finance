@@ -12,6 +12,7 @@ import 'purchases_common.dart';
 import 'shop_scan.dart';
 import 'search_box.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 /// Shopping: the list to buy and the inventory (جرد) of every product.
 /// Swipe sideways between the two.
@@ -575,7 +576,7 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
       ...s.listRowsOf(item.id),
     ].map((r) => r.requestedBy).firstWhere((u) => u.isNotEmpty && u != s.me && !ShopCancel.isMark(u), orElse: () => '');
     final text = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showFormDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
         builder: (d, set) => AlertDialog(
@@ -877,7 +878,7 @@ class _BrandCard extends StatelessWidget {
 
 /// Adds or edits a product; returns it once saved.
 Future<ShopItem?> editShopItem(BuildContext context, ShopItem? item, {String? section, String? subsection}) =>
-    showModalBottomSheet<ShopItem>(
+    showFormSheet<ShopItem>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _ItemForm(item, section: section, subsection: subsection),
@@ -1001,7 +1002,7 @@ class _ItemFormState extends State<_ItemForm> {
   }
 }
 
-Future<void> editBrand(BuildContext context, String itemId, ShopBrand? b, {String? barcode}) => showModalBottomSheet(
+Future<void> editBrand(BuildContext context, String itemId, ShopBrand? b, {String? barcode}) => showFormSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _BrandForm(itemId: itemId, brand: b, barcode: barcode),

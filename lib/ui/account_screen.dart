@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../services/sync.dart';
 import '../state/app_state.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -142,7 +143,7 @@ class _SignedIn extends StatelessWidget {
 
 Future<void> _changePassword(BuildContext context) async {
   final a = TextEditingController(), b = TextEditingController();
-  final ok = await showDialog<bool>(
+  final ok = await showFormDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: const Text('تغيير الرمز السري'),
@@ -454,7 +455,7 @@ Future<void> _editEmail(BuildContext context) async {
   final sync = context.read<SyncService>();
   final messenger = ScaffoldMessenger.of(context);
   final email = TextEditingController(text: sync.email ?? '');
-  final ok = await showDialog<bool>(
+  final ok = await showFormDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: const Text('بريد الاسترجاع'),
@@ -479,7 +480,7 @@ Future<void> _editEmail(BuildContext context) async {
   }
   if (!context.mounted) return;
   final code = TextEditingController();
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showFormDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: const Text('تأكيد البريد'),
@@ -512,7 +513,7 @@ Future<void> editDisplayName(BuildContext context) async {
   final sync = context.read<SyncService>();
   final s = context.read<AppState>();
   final c = TextEditingController(text: s.people[sync.username ?? ''] ?? '');
-  final name = await showDialog<String>(
+  final name = await showFormDialog<String>(
     context: context,
     builder: (d) => AlertDialog(
       title: const Text('اسمك الظاهر للعائلة'),

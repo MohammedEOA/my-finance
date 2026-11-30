@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import 'car_tab.dart';
 import 'shop_tab.dart';
 import 'wish_tab.dart';
+import 'unsaved_guard.dart';
 
 /// Ordering, renaming and deleting of everything in Purchases (shown in More → التصنيفات):
 /// shopping in three levels (section → subsection → product), wishlist (category → item) and car parts.
@@ -14,7 +15,7 @@ String subLabel(String s) => s.isEmpty ? 'بدون قسم فرعي' : s;
 
 Future<String?> _askName(BuildContext context, String title, String initial) {
   final c = TextEditingController(text: initial);
-  return showDialog<String>(
+  return showFormDialog<String>(
     context: context,
     builder: (d) => AlertDialog(
       title: Text(title),

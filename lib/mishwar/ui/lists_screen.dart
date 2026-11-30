@@ -16,6 +16,7 @@ import '../../util/error_log.dart';
 import 'report_screen.dart' show TimingView;
 import 'widgets.dart';
 import '../../edition.dart';
+import '../../ui/unsaved_guard.dart';
 
 void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
 
@@ -230,7 +231,7 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
     var free = s.freeFirst, men = s.menFirst;
     const names = {'pay': 'الدفع', 'gender': 'الجنس', 'nat': 'الجنسية', 'name': 'الاسم'};
     final add = TextEditingController();
-    await showModalBottomSheet<void>(
+    await showFormSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -492,7 +493,8 @@ class SpecialistEditScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.read<MishwarStore>();
-    return Scaffold(
+    return UnsavedGuard(
+      child: Scaffold(
       appBar: AppBar(title: Text(isNew ? 'مختص جديد' : 'تعديل المختص')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 96),
@@ -527,6 +529,7 @@ class SpecialistEditScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -936,7 +939,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
 
   Future<void> _pickCategory(MishwarStore s, Service x) async {
     final add = TextEditingController();
-    final v = await showModalBottomSheet<String>(
+    final v = await showFormSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

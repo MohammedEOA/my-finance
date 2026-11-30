@@ -8,6 +8,7 @@ import '../state/freelance.dart';
 import '../util/format.dart';
 import 'feedback.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class RecurringScreen extends StatelessWidget {
   const RecurringScreen({super.key});
@@ -719,7 +720,7 @@ class BillTile extends StatelessWidget {
     final amount = TextEditingController(text: suggested > 0 ? formatMoney(suggested, withCurrency: false) : '');
     var accountId = s.account(r.accountId) != null ? r.accountId : s.activeAccounts.firstOrNull?.id;
     var date = DateTime.now();
-    final ok = await showDialog<bool>(
+    final ok = await showFormDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(

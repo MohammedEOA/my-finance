@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../state/forecast.dart';
 import '../util/format.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 /// «مجدول: ديسمبر 2026 – مارس 2027».
 String wishScheduleText(AppState s, WishItem w) {
@@ -363,7 +364,7 @@ Future<void> spreadWishesSheet(BuildContext context) async {
       .where((w) => (w.price ?? 0) > 0 && !s.wishPinned(w) && (all || s.wishPlan(w).isEmpty))
       .toList();
   int capValue() => parseMoney(cap.text) ?? 0;
-  final ok = await showModalBottomSheet<String>(
+  final ok = await showFormSheet<String>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(

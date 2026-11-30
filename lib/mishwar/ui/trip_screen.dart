@@ -28,6 +28,7 @@ import 'history_screen.dart' show TripDetailScreen;
 import 'report_screen.dart';
 import 'measure_screen.dart';
 import 'widgets.dart';
+import '../../ui/unsaved_guard.dart';
 
 /// The order text being typed or shared in, kept across tabs.
 class OrderDraft {
@@ -603,7 +604,7 @@ class _TripScreenState extends State<TripScreen> {
   /// A pasted place: its text and where it is (a short link is opened to find out).
   Future<(String, LatLng)?> _askLink(String title, String label) async {
     final c = TextEditingController();
-    final raw = await showDialog<String>(
+    final raw = await showFormDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(title),
@@ -985,7 +986,7 @@ class _TripScreenState extends State<TripScreen> {
     final x = s.specialist(sp.sid);
     if (x == null) return;
     final link = TextEditingController();
-    final picked = await showModalBottomSheet<Object>(
+    final picked = await showFormSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

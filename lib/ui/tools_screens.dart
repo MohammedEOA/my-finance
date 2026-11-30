@@ -22,6 +22,7 @@ import 'home_layout_screen.dart';
 import 'month_lock.dart';
 import 'widgets.dart';
 import '../edition.dart';
+import 'unsaved_guard.dart';
 
 /// Look of the app and what stays private on screen.
 class AppearanceScreen extends StatelessWidget {
@@ -532,7 +533,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
 
   Future<String?> _askPassword(String name) {
     final c = TextEditingController();
-    return showDialog<String>(
+    return showFormDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('الكشف محمي بكلمة مرور'),

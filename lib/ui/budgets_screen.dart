@@ -11,6 +11,7 @@ import 'feedback.dart';
 import 'plan_edit_screen.dart';
 import 'wish_plan_screen.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 /// «الميزانية»: the expected budget of this month and the months after
 /// (bills, recurring income, debt plans, each category's usual or its
@@ -470,7 +471,7 @@ Future<void> _editLine(
   var onlyThis = fixed && s.planFixedMonthOnly(l.key, month);
   String? error;
   var saving = false;
-  await showModalBottomSheet<void>(
+  await showFormSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (c) => StatefulBuilder(
@@ -589,7 +590,7 @@ Future<void> _editLine(
 }
 
 /// The limit of a category: new ([categoryId]/[amount] filled in) or to change.
-void editBudget(BuildContext context, Budget? b, {String? categoryId, int? amount}) => showModalBottomSheet(
+void editBudget(BuildContext context, Budget? b, {String? categoryId, int? amount}) => showFormSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _BudgetForm(existing: b, categoryId: categoryId, amount: amount),

@@ -7,6 +7,7 @@ import '../util/format.dart';
 import 'pickers.dart';
 import 'tools_screens.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class AccountsScreen extends StatelessWidget {
   const AccountsScreen({super.key});
@@ -114,7 +115,7 @@ class AccountsScreen extends StatelessWidget {
     ),
   );
 
-  void _edit(BuildContext context, Account? a) => showModalBottomSheet(
+  void _edit(BuildContext context, Account? a) => showFormSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => _AccountForm(existing: a),
@@ -167,7 +168,7 @@ class _AccountFormState extends State<_AccountForm> {
     final s = context.read<AppState>();
     final id = widget.existing!.id;
     final c = TextEditingController(text: formatMoney(s.balanceOf(id), withCurrency: false));
-    final v = await showDialog<int>(
+    final v = await showFormDialog<int>(
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('تسوية الرصيد'),

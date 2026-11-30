@@ -7,6 +7,7 @@ import '../util/format.dart';
 import 'pickers.dart';
 import 'purchases_organizer.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class CategoriesScreen extends StatelessWidget {
   const CategoriesScreen({super.key});
@@ -59,7 +60,7 @@ class CategoriesScreen extends StatelessWidget {
   }
 }
 
-void _edit(BuildContext context, Category? c, TxnKind kind) => showModalBottomSheet(
+void _edit(BuildContext context, Category? c, TxnKind kind) => showFormSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _CategoryForm(existing: c, kind: kind),

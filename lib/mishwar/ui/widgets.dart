@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../util/format.dart';
 import '../models.dart' show District, Job, districtTiers, specialTier;
 import '../text.dart' show westernDigits;
+import '../../ui/unsaved_guard.dart';
 
 /// A text field bound to a value in the model: edits go out through
 /// [onChanged]; a new [value] from elsewhere shows unless you're typing.
@@ -656,7 +657,7 @@ class PickField extends StatelessWidget {
 /// A one-line text dialog; null when cancelled.
 Future<String?> askText(BuildContext context, String title, String initial) {
   final c = TextEditingController(text: initial);
-  return showDialog<String>(
+  return showFormDialog<String>(
     context: context,
     builder: (d) => AlertDialog(
       title: Text(title),

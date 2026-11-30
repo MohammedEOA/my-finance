@@ -5,6 +5,7 @@ import '../../util/format.dart';
 import '../models.dart';
 import '../store.dart';
 import 'widgets.dart';
+import '../../ui/unsaved_guard.dart';
 
 /// «التصحيحات التلقائية»: what the reading learnt from my corrections, to
 /// look over, change, turn off or delete.
@@ -14,7 +15,7 @@ class LessonsScreen extends StatelessWidget {
   Future<void> _edit(BuildContext context, MishwarStore s, LabelRule? x) async {
     final label = TextEditingController(text: x?.label ?? '');
     var field = x?.field ?? 'time';
-    final ok = await showDialog<bool>(
+    final ok = await showFormDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(

@@ -7,6 +7,7 @@ import '../services/sync.dart';
 import '../state/app_state.dart';
 import 'account_screen.dart';
 import 'widgets.dart';
+import 'unsaved_guard.dart';
 
 class FamilyScreen extends StatelessWidget {
   const FamilyScreen({super.key});
@@ -145,7 +146,7 @@ class FamilyScreen extends StatelessWidget {
 
   Future<String?> _ask(BuildContext context, String title, String label, {String initial = ''}) {
     final c = TextEditingController(text: initial);
-    return showDialog<String>(
+    return showFormDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(title),

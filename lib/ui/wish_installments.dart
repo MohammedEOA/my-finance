@@ -5,11 +5,12 @@ import '../data/models.dart';
 import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
+import 'unsaved_guard.dart';
 
 /// «شراء بالتقسيط»: the first installment recorded today, the rest as monthly
 /// bills on the same day of each next month.
 Future<void> buyInInstallmentsSheet(BuildContext context, WishItem w) =>
-    showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => _InstallmentsSheet(w));
+    showFormSheet(context: context, isScrollControlled: true, builder: (_) => _InstallmentsSheet(w));
 
 /// The installments of [total] in [count] months. Worked out: the others
 /// equal, the halalas left over on the first. With [first] written by hand it

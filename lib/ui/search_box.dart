@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'unsaved_guard.dart';
+
 /// A search field with an × (on the left in Arabic) that clears what is typed.
 class SearchBox extends StatefulWidget {
   final String hint;
@@ -23,28 +25,30 @@ class _SearchBoxState extends State<SearchBox> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: _c,
-      autofocus: widget.autofocus,
-      onChanged: (v) {
-        setState(() {});
-        widget.onChanged(v);
-      },
-      decoration: InputDecoration(
-        hintText: widget.hint,
-        prefixIcon: const Icon(Icons.search),
-        isDense: true,
-        suffixIcon: _c.text.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'مسح',
-                icon: const Icon(Icons.close),
-                onPressed: () {
-                  _c.clear();
-                  setState(() {});
-                  widget.onChanged('');
-                },
-              ),
+    return NotUnsaved(
+      child: TextField(
+        controller: _c,
+        autofocus: widget.autofocus,
+        onChanged: (v) {
+          setState(() {});
+          widget.onChanged(v);
+        },
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          prefixIcon: const Icon(Icons.search),
+          isDense: true,
+          suffixIcon: _c.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'مسح',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _c.clear();
+                    setState(() {});
+                    widget.onChanged('');
+                  },
+                ),
+        ),
       ),
     );
   }
