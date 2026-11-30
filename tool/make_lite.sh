@@ -18,5 +18,12 @@ done
 rm -rf test
 
 # What the model library asked the phone for.
-sed -i '/uses-native-library/d' android/app/src/main/AndroidManifest.xml
+manifest=android/app/src/main/AndroidManifest.xml
+sed -i '/uses-native-library/d' "$manifest"
+
+# No reading of text messages and no location: Google Play Protect blocks an app
+# installed from a file that can receive SMS. The bank messages feature is hidden.
+sed -i '/android.permission.RECEIVE_SMS/d; /ACCESS_FINE_LOCATION/d; /ACCESS_COARSE_LOCATION/d' "$manifest"
+perl -0pi -e 's/\s*<receiver\s+android:name="\.BankSmsReceiver".*?<\/receiver>//s' "$manifest"
+if grep -q 'SMS' "$manifest"; then echo "SMS still in the manifest"; exit 1; fi
 echo "light edition ready"

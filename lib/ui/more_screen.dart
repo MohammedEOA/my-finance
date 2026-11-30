@@ -2,6 +2,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../edition.dart';
 import '../services/purchases_excel.dart';
 
 import '../services/bank_inbox.dart';
@@ -122,14 +123,15 @@ List<_Entry> _inGroups() => [
     words: 'داكن ليلي ثيم شريط تبويبات ترتيب اخفاء مبالغ',
     group: _customize,
   ),
-  _Entry(
-    Icons.sms_outlined,
-    'رسائل البنك تلقائياً',
-    'والمرسلون المتجاهلون',
-    (c) => _push(c, const _Group(_customize)),
-    words: 'رسائل sms بنك مرسل تجاهل',
-    group: _customize,
-  ),
+  if (!isLite)
+    _Entry(
+      Icons.sms_outlined,
+      'رسائل البنك تلقائياً',
+      'والمرسلون المتجاهلون',
+      (c) => _push(c, const _Group(_customize)),
+      words: 'رسائل sms بنك مرسل تجاهل',
+      group: _customize,
+    ),
   _Entry(
     Icons.shopping_basket_outlined,
     'وضع التسوق',
@@ -336,7 +338,12 @@ class _MoreScreenState extends State<MoreScreen> {
               margin: EdgeInsets.zero,
               child: Column(
                 children: [
-                  _groupTile(context, Icons.tune, _customize, 'المظهر · رسائل البنك · وضع التسوق'),
+                  _groupTile(
+                    context,
+                    Icons.tune,
+                    _customize,
+                    isLite ? 'المظهر · وضع التسوق' : 'المظهر · رسائل البنك · وضع التسوق',
+                  ),
                   const Divider(height: 1),
                   _groupTile(context, Icons.shield_outlined, _security, 'قفل البصمة · النسخة الاحتياطية · Excel'),
                   const Divider(height: 1),
@@ -434,7 +441,7 @@ class _Group extends StatelessWidget {
           subtitle: const Text('فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ'),
           onTap: () => open(const AppearanceScreen()),
         ),
-        const BankSmsTile(),
+        if (!isLite) const BankSmsTile(),
         ListTile(
           leading: const Icon(Icons.shopping_basket_outlined),
           title: const Text('وضع التسوق'),
