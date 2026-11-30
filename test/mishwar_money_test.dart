@@ -593,9 +593,12 @@ void main() {
     await s.reopenTrip(m, t);
     expect(t.payAccountId, bank, reason: 'legacy trips recover the account from the old payment');
     expect(Trip.fromJson(t.toJson()).payAccountId, bank);
-    expect(s.freelanceReceipts, isEmpty);
+    // Leaving without saving loses nothing: the old record stays until the save.
+    expect(s.freelanceReceipts.single.id, original);
+    expect(TripMoney.isReopened(t), isTrue);
     t.specs[0] = TripSpec(sid: 'replacement', name: 'ليلى', amount: 12000);
 
+    await s.unrecordTrip(t); // as «حفظ التعديلات» does, once the accounts are picked
     final corrected = await s.recordTrip(t, bank, at: t.doneAt, payAccountId: cash);
     await m.finish(
       t,
@@ -606,7 +609,8 @@ void main() {
       keepSessionTimes: true,
     );
 
-    expect((t.doneAt, t.sessionEnd, t.dueAt), (start, end, due));
+    // The arrival stays; the lateness follows the (possibly corrected) appointment.
+    expect((t.doneAt, t.sessionEnd, t.dueAt), (start, end, MishwarStore.dueOf(t, start)));
     expect((t.returned, t.kmReturn), (true, 5.0));
     expect(t.inSession, isFalse);
     expect(t.groupMsg, contains('ليلى 120'));
@@ -617,6 +621,19 @@ void main() {
     final receipt = s.txns.singleWhere((txn) => txn.id == 'fl-$corrected');
     expect(receipt.accountId, bank);
     expect(receipt.date, freelanceWorkDay(start));
+  });
+
+  test('a corrected appointment of a reopened trip moves its lateness, not its arrival', () async {
+    final arrived = DateTime(2026, 11, 21, 18, 40);
+    final t = trip()..dests.first.time = '6:00 مساءً';
+    m.trips.add(t);
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k', accountId: cash, at: arrived);
+    expect(t.arriveLate, 40);
+    await m.reopen(t);
+    expect(t.fin, 'k', reason: 'the record stays until the edit is saved');
+    t.dests.first.time = '6:30 مساءً';
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k', accountId: cash, keepSessionTimes: true);
+    expect((t.doneAt, t.arriveLate), (arrived, 10));
   });
 
   test('a reopened trip that arrives again starts a new session, not an ended one', () async {

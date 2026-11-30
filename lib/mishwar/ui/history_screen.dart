@@ -13,7 +13,7 @@ import '../store.dart';
 import '../text.dart';
 import 'measure_screen.dart';
 import 'report_screen.dart' show chooseExcuse, excuseLabel;
-import 'trip_screen.dart' show GroupMessageBox, SessionCard, TripScreen, editSessionTimes, minutesText;
+import 'trip_screen.dart' show GroupMessageBox, SessionCard, TripScreen, editSessionTimes, mayTouchTrip, minutesText;
 import 'widgets.dart';
 
 /// What a trip brought me (the delivery and the fixed bonus).
@@ -204,11 +204,12 @@ class TripDetailScreen extends StatelessWidget {
                     if (!await confirm(
                       context,
                       'إعادة فتح المشوار؟',
-                      'يُفك تسجيله مؤقتًا من العمل الحر. بعد التعديل يمكنك حفظه بأوقات الجلسة الأصلية أو تسجيل وصول جديد.',
+                      'يبقى تسجيله في العمل الحر كما هو حتى تحفظ. بعد التعديل يمكنك حفظه بأوقات الجلسة الأصلية أو تسجيل وصول جديد.',
                       yes: 'إعادة فتح',
                     )) {
                       return;
                     }
+                    if (!context.mounted || !await mayTouchTrip(context, t)) return;
                     await app.reopenTrip(s, t);
                     if (context.mounted) {
                       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
@@ -226,6 +227,7 @@ class TripDetailScreen extends StatelessWidget {
                       yes: 'حذف',
                       danger: true,
                     )) {
+                      if (!context.mounted || !await mayTouchTrip(context, t)) return;
                       await app.unrecordTrip(t);
                       await s.deleteTrip(t);
                       if (context.mounted) Navigator.of(context).pop();

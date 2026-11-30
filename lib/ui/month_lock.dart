@@ -9,16 +9,25 @@ import 'widgets.dart';
 
 /// An operation of a closed month can't be changed or deleted: says so and
 /// offers the screen where the month is opened again. True when it may go on.
-Future<bool> mayTouch(BuildContext context, Txn t) async {
+Future<bool> mayTouch(BuildContext context, Txn t) =>
+    mayTouchAt(context, [t.accountId, t.toAccountId], t.date, what: 'هذه العملية');
+
+/// Like [mayTouch] for what [accounts] recorded on [date] (a trip's records, say).
+Future<bool> mayTouchAt(
+  BuildContext context,
+  Iterable<String?> accounts,
+  DateTime date, {
+  String what = 'هذه العملية',
+}) async {
   final s = context.read<AppState>();
-  final a = s.lockOf(t);
+  final a = s.closedAccountFor(accounts, date);
   if (a == null) return true;
   await showDialog<void>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('هذه العملية في شهر مقفل'),
+      title: Text('$what في شهر مقفل'),
       content: Text(
-        '${formatMonth(t.date)} مقفل لحساب ${a.name} بعد مطابقته، فلا تُعدّل عملياته ولا تُحذف. '
+        '${formatMonth(date)} مقفل لحساب ${a.name} بعد مطابقته، فلا تُعدّل عملياته ولا تُحذف. '
         'إذا احتجت لذلك افتح الإقفال من «المزيد ← الأشهر المقفلة».',
       ),
       actions: [

@@ -101,17 +101,30 @@ extension TripMoney on AppState {
     }
   }
 
-  /// Saves the specialist payout account for trips recorded before it was stored on the trip.
+  /// Opens a finished trip for editing. Its records stay until it is saved
+  /// again (they are replaced then) or deleted, so leaving without saving loses
+  /// nothing. Also keeps the specialist payout account of trips recorded before
+  /// it was stored on the trip.
   Future<void> reopenTrip(MishwarStore store, Trip t) async {
     await toPersonalSpace();
     if (t.fin.isNotEmpty) {
       t.payAccountId ??= freelanceReceipts.where((receipt) => receipt.id == t.fin).firstOrNull?.secondAccountId;
     }
-    await unrecordTrip(t);
     await store.reopen(t);
   }
 
-  /// Removes what [t] recorded (before reopening or deleting it).
+  /// Opened again after it was recorded: its records are still in the register.
+  static bool isReopened(Trip t) => !t.done && (t.fin.isNotEmpty || t.charges.any((c) => c.txnId.isNotEmpty));
+
+  /// The accounts [t]'s records touch, to check against closed months.
+  static List<String?> accountsOf(Trip t) => [
+    t.accountId,
+    t.payAccountId,
+    for (final c in t.charges)
+      if (c.txnId.isNotEmpty) c.accountId,
+  ];
+
+  /// Removes what [t] recorded (before saving it again or deleting it).
   Future<void> unrecordTrip(Trip t) async {
     await toPersonalSpace();
     for (final c in t.charges.where((c) => c.txnId.isNotEmpty)) {

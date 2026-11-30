@@ -8,6 +8,7 @@ import '../../data/models.dart' show Account, AccountType;
 import '../../state/app_state.dart';
 import '../../state/prefs.dart' show NavTab, openTab;
 import '../../ui/freelance_screen.dart' show forName;
+import '../../ui/month_lock.dart' show mayTouchAt;
 import '../../state/freelance.dart';
 import '../../services/bank_inbox.dart';
 import '../../util/error_log.dart';
@@ -295,6 +296,16 @@ class _TripScreenState extends State<TripScreen> {
     final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
     final gold = const Color(0xFF9A5F06);
     return [
+      if (TripMoney.isReopened(t))
+        Card(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: const ListTile(
+            leading: Icon(Icons.edit_note),
+            title: Text('مفتوح للتعديل'),
+            subtitle: Text('تسجيله السابق في العمل الحر باقٍ كما هو حتى تحفظ التعديلات، فلا يضيع شيء إن خرجت.'),
+          ),
+        ),
       for (var i = 0; i < t.dests.length; i++)
         _ArrivalControls(key: ValueKey(t.dests[i].id), trip: t, dest: t.dests[i], index: i),
       // Back to what was read, at the top (one button per customer).
@@ -491,7 +502,12 @@ class _TripScreenState extends State<TripScreen> {
               'ومبلغك الإضافي الثابت (${formatMoney(t.rates.bonus)}) يُخصم مما تدين به للعمل الحر، ولا يُكتب في الرسالة.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          _row('مستحق للعمل الحر الآن (قبل المشوار)', formatMoney(owed)),
+          _row(
+            TripMoney.isReopened(t)
+                ? 'مستحق للعمل الحر الآن (مع تسجيله السابق)'
+                : 'مستحق للعمل الحر الآن (قبل المشوار)',
+            formatMoney(owed),
+          ),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: _arriving ? null : () => saveArrival(keepSessionTimes: t.doneAt != null),
@@ -513,6 +529,10 @@ class _TripScreenState extends State<TripScreen> {
                 yes: 'إلغاء المشوار',
                 danger: true,
               )) {
+                if (TripMoney.isReopened(t)) {
+                  if (!mounted || !await mayTouchTrip(context, t)) return;
+                  await app.unrecordTrip(t);
+                }
                 await s.deleteTrip(t);
               }
             },
@@ -1792,6 +1812,11 @@ class GroupMessageBox extends StatelessWidget {
 
 /// «وصلت»: asks where the cash went, records the trip in the freelance
 /// records and shows the group message. False when cancelled.
+/// A reopened or finished trip's records in a closed month can't be changed:
+/// says so (with the way to open the month). True when it may go on.
+Future<bool> mayTouchTrip(BuildContext context, Trip t) =>
+    mayTouchAt(context, TripMoney.accountsOf(t), t.doneAt ?? t.createdAt, what: 'المشوار ${t.no}');
+
 Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false}) async {
   final app = context.read<AppState>();
   final store = context.read<MishwarStore>();
@@ -1831,6 +1856,20 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   final (accountId, payAccountId) = picked;
   store.refreshDistrictFees(t);
   final at = (keepSessionTimes ? t.doneAt : null) ?? DateTime.now();
+  // Neither the records it had (when reopened) nor the new ones may fall in a closed month.
+  final reopened = TripMoney.isReopened(t);
+  if (!context.mounted || reopened && !await mayTouchTrip(context, t)) return false;
+  if (!context.mounted) return false;
+  final newAccounts = [
+    accountId,
+    payAccountId,
+    for (final c in t.charges)
+      if (c.amount > 0) c.accountId,
+  ];
+  if (!await mayTouchAt(context, newAccounts, at, what: 'المشوار ${t.no}')) return false;
+  // Reopened: what it recorded stayed until now; it is replaced here.
+  if (reopened) await app.unrecordTrip(t);
+  final dueBefore = t.dueAt;
   // The same moment determines the receipt, the expenses and the trip's week.
   final costs = app.tripCostsBefore(t, at);
   final key = await app.recordTrip(t, accountId, at: at, payAccountId: payAccountId);
@@ -1851,8 +1890,10 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   // The kilometres for the reports, in the background.
   unawaited(store.measure(t).catchError((Object _) => false));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
-  // Late past what is allowed: a reason from his list, if he has one.
-  if (context.mounted && !keepSessionTimes && (t.arriveLate ?? 0) > arriveGrace && !t.excuseArrive) {
+  // Late past what is allowed: a reason from his list, if he has one. A saved
+  // edit asks only when it changed the appointment.
+  final ask = !keepSessionTimes || t.dueAt != dueBefore;
+  if (context.mounted && ask && (t.arriveLate ?? 0) > arriveGrace && !t.excuseArrive) {
     await chooseExcuse(context, t, arrive: true);
   }
   return true;

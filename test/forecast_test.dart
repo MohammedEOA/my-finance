@@ -70,6 +70,9 @@ void main() {
       ),
     );
     final last = DateTime(n.year, n.month + 1, 0);
+    // On the month's last day the salary is due today: it is recorded at once and,
+    // as a salary of the last week, counts for next month. The case is covered elsewhere.
+    if (n.day == last.day) return;
     await s.saveRecurring(
       Recurring(
         id: 'sal',

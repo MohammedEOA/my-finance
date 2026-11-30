@@ -1595,8 +1595,10 @@ class MishwarStore extends ChangeNotifier {
         t.returned = false;
         t.kmReturn = 0;
       }
-      t.dueAt = dueOf(t, t.doneAt!);
     }
+    // The appointment may have been corrected while reopened: the arrival stays,
+    // the lateness follows the corrected time.
+    t.dueAt = dueOf(t, t.doneAt!);
     t.fin = fin;
     t.accountId = accountId;
     t.payAccountId = payAccountId;
@@ -1608,9 +1610,10 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Back to an open trip (its money records are removed first by the caller).
+  /// Opens [t] again for editing. What it recorded ([Trip.fin], its fees) stays
+  /// in the register until the edit is saved or the trip is deleted.
   Future<void> reopen(Trip t) async {
     t.done = false;
-    t.fin = '';
     t.groupMsg = '';
     t.weekMsg = '';
     if (lastDoneId == t.id) lastDoneId = null;
