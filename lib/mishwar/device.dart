@@ -4,12 +4,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'geo.dart';
 
+export '../plugins/location.dart' show currentLocation;
 export 'text.dart' show clockText;
 
 /// Opens WhatsApp, Google Maps or any link in its own app.
@@ -26,28 +26,6 @@ Future<void> shareText(String text) => SharePlus.instance.share(ShareParams(text
 Future<void> copyText(String text) => Clipboard.setData(ClipboardData(text: text));
 
 Future<String> pasteText() async => (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-
-/// The phone's location now, or null (no permission, GPS off, too slow).
-Future<LatLng?> currentLocation() async {
-  try {
-    if (!await Geolocator.isLocationServiceEnabled()) return null;
-    var p = await Geolocator.checkPermission();
-    if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
-    if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return null;
-    final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)),
-    );
-    return LatLng(pos.latitude, pos.longitude);
-  } catch (e) {
-    debugPrint('location failed: $e');
-    try {
-      final last = await Geolocator.getLastKnownPosition();
-      return last == null ? null : LatLng(last.latitude, last.longitude);
-    } catch (_) {
-      return null;
-    }
-  }
-}
 
 /// Follows a short link (maps.app.goo.gl …) to the full Google Maps link,
 /// which has the coordinates. Returns null when it can't be reached.

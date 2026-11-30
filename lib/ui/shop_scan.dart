@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart' show dayString;
 import '../data/purchases.dart';
 import '../state/app_state.dart';
+import '../plugins/barcode_camera.dart';
 import '../util/format.dart';
 import 'month_archive.dart';
 import 'purchases_common.dart';
@@ -31,19 +31,11 @@ class _ShopScanScreenState extends State<ShopScanScreen> {
   String? _lastCode;
   DateTime _lastAt = DateTime(2000);
   final _done = <String>[];
-  final _controller = barcodeController();
   final _confirmRead = BarcodeConfirm();
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _detect(BarcodeCapture capture) {
+  void _detect(String raw) {
     if (_item != null || _unknown != null) return;
-    final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
-    final code = raw == null ? null : _confirmRead.feed(raw);
+    final code = _confirmRead.feed(raw);
     if (code == null) return;
     // The same code stays in front of the camera after it was handled.
     if (code == _lastCode && DateTime.now().difference(_lastAt) < const Duration(seconds: 3)) return;
@@ -103,20 +95,7 @@ class _ShopScanScreenState extends State<ShopScanScreen> {
       ),
       body: Stack(
         children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _detect,
-            errorBuilder: (context, error) => const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'تعذّر فتح الكاميرا. تأكد من السماح للتطبيق باستخدامها.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
-            ),
-          ),
+          BarcodeCamera(onRead: _detect),
           Center(
             child: Container(
               width: 260,

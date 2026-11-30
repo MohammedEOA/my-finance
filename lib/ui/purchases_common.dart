@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../plugins/barcode_camera.dart';
 import '../util/format.dart';
 import 'widgets.dart';
 
@@ -190,17 +190,6 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
   }
 }
 
-/// Camera set up for product barcodes only (fewer wrong reads).
-MobileScannerController barcodeController() => MobileScannerController(
-  formats: const [
-    BarcodeFormat.ean13,
-    BarcodeFormat.ean8,
-    BarcodeFormat.upcA,
-    BarcodeFormat.upcE,
-    BarcodeFormat.code128,
-  ],
-);
-
 /// True when the last digit of an EAN/UPC barcode matches the others.
 bool barcodeChecksumOk(String code) {
   if (!RegExp(r'^\d+$').hasMatch(code) || ![8, 12, 13].contains(code.length)) return true;
@@ -250,14 +239,7 @@ class _ScannerPage extends StatefulWidget {
 
 class _ScannerPageState extends State<_ScannerPage> {
   bool _done = false;
-  final _controller = barcodeController();
   final _confirm = BarcodeConfirm();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -265,25 +247,13 @@ class _ScannerPageState extends State<_ScannerPage> {
       appBar: AppBar(title: const Text('امسح الباركود')),
       body: Stack(
         children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: (capture) {
-              final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
-              final code = raw == null ? null : _confirm.feed(raw);
+          BarcodeCamera(
+            onRead: (raw) {
+              final code = _confirm.feed(raw);
               if (code == null || _done) return;
               _done = true;
               Navigator.pop(context, code);
             },
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'تعذّر فتح الكاميرا. تأكد من السماح للتطبيق باستخدامها.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white),
-                ),
-              ),
-            ),
           ),
           Center(
             child: Container(

@@ -13,6 +13,8 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    # The light edition's stand-ins; checked after tool/make_lite.sh puts them in lib.
+    - lite/**
 
 linter:
   # The lint rules applied to this project can be customized in the

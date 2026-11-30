@@ -4,7 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_gemma/flutter_gemma.dart';
+export 'gemma_engine.dart' show GemmaEngine;
 
 import 'device.dart' show clockText;
 import 'models.dart';
@@ -17,10 +17,12 @@ class SmartModel {
   final String label;
   final String size;
   final String url;
-  final ModelType type;
-  final ModelFileType file;
-  final PreferredBackend backend;
-  const SmartModel(this.id, this.label, this.size, this.url, this.type, this.file, this.backend);
+  /// 'qwen3' or 'gemma'; the file is always .litertlm.
+  final String kind;
+
+  /// Runs on the graphics chip first (falls back to the processor).
+  final bool gpu;
+  const SmartModel(this.id, this.label, this.size, this.url, this.kind, {this.gpu = false});
 
   String get filename => Uri.parse(url).pathSegments.last;
 }
@@ -31,18 +33,15 @@ const smartModels = [
     'سريع',
     '0.6 غيغا',
     'https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm',
-    ModelType.qwen3,
-    ModelFileType.litertlm,
-    PreferredBackend.cpu,
+    'qwen3',
   ),
   SmartModel(
     'best',
     'أدق',
     '2.4 غيغا',
     'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm',
-    ModelType.gemmaIt,
-    ModelFileType.litertlm,
-    PreferredBackend.gpu,
+    'gemma',
+    gpu: true,
   ),
 ];
 
@@ -51,100 +50,6 @@ SmartModel? smartModelById(String id) => smartModels.where((m) => m.id == id).fi
 /// Answers a prompt; the real one runs the downloaded model, tests use a fake.
 abstract class SmartEngine {
   Future<String?> ask(String system, String prompt);
-}
-
-/// Downloading, checking and running the models on the phone.
-class GemmaEngine implements SmartEngine {
-  final SmartModel model;
-  GemmaEngine(this.model);
-
-  static bool _ready = false;
-  static InferenceModel? _loaded;
-  static String _loadedId = '';
-  static Timer? _idle;
-  static int _activeRequests = 0;
-  static Future<void>? _idleClose;
-
-  static Future<void> _init() async {
-    if (_ready) return;
-    await FlutterGemma.initialize();
-    _ready = true;
-  }
-
-  static Future<bool> installed(SmartModel m) async {
-    await _init();
-    return FlutterGemma.isModelInstalled(m.filename);
-  }
-
-  /// Downloads [m] (once) and makes it the one used; [progress] is 0–100.
-  static Future<void> install(SmartModel m, void Function(int) progress) async {
-    await _init();
-    await FlutterGemma.installModel(
-      modelType: m.type,
-      fileType: m.file,
-    ).fromNetwork(m.url, foreground: true).withProgress(progress).install();
-  }
-
-  static Future<void> remove(SmartModel m) async {
-    await _idleClose;
-    await _init();
-    if (_loadedId == m.id) {
-      await _loaded?.close();
-      _loaded = null;
-      _loadedId = '';
-    }
-    await FlutterGemma.uninstallModel(m.filename);
-  }
-
-  Future<InferenceModel> _open() async {
-    await _idleClose;
-    if (_loaded != null && _loadedId == model.id) return _loaded!;
-    await _loaded?.close();
-    _loaded = null;
-    await _init();
-    // Makes it the active one (no download when already there).
-    await FlutterGemma.installModel(modelType: model.type, fileType: model.file).fromNetwork(model.url).install();
-    try {
-      _loaded = await FlutterGemma.getActiveModel(maxTokens: 1024, preferredBackend: model.backend);
-    } catch (_) {
-      _loaded = await FlutterGemma.getActiveModel(maxTokens: 1024, preferredBackend: PreferredBackend.cpu);
-    }
-    _loadedId = model.id;
-    return _loaded!;
-  }
-
-  static Future<void> _closeIdleModel() async {
-    final model = _loaded;
-    _loaded = null;
-    _loadedId = '';
-    try {
-      await model?.close();
-    } catch (_) {
-      // The plugin may already have freed the native model.
-    }
-  }
-
-  @override
-  Future<String?> ask(String system, String prompt) async {
-    _idle?.cancel();
-    _activeRequests++;
-    try {
-      final m = await _open();
-      final session = await m.createSession(temperature: 0.1, topK: 1, systemInstruction: system);
-      try {
-        await session.addQueryChunk(Message.text(text: prompt, isUser: true));
-        return await session.getResponse();
-      } finally {
-        await session.close();
-      }
-    } finally {
-      if (--_activeRequests == 0) {
-        _idle = Timer(const Duration(minutes: 2), () {
-          _idleClose = _closeIdleModel();
-        });
-      }
-    }
-  }
 }
 
 const smartSystem =

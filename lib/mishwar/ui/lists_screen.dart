@@ -15,6 +15,7 @@ import '../../ui/search_box.dart';
 import '../../util/error_log.dart';
 import 'report_screen.dart' show TimingView;
 import 'widgets.dart';
+import '../../edition.dart';
 
 void _push(BuildContext c, Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
 
@@ -58,7 +59,7 @@ class TripListsScreen extends StatelessWidget {
           const _FeesCard(),
           const _ExcusesCard(),
           const MapsKeyCard(),
-          const SmartCard(),
+          if (!isLite) const SmartCard(),
           Section(
             title: 'رسالة «اقتربت» للمختص',
             children: [

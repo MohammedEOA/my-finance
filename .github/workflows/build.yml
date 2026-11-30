@@ -94,13 +94,28 @@ jobs:
             exit 1
           }
 
+      # The light edition for other people (tool/make_lite.sh): no reading model,
+      # barcode reader, statement reader or location, so a much smaller download.
+      # Made last, because it changes the checkout.
+      - name: Build light APK
+        timeout-minutes: 40
+        run: |
+          bash tool/make_lite.sh
+          for i in 1 2 3; do flutter pub get && break; sleep 30; done
+          flutter analyze
+          flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk my-finance-lite.apk
+          ls -la my-finance.apk my-finance-lite.apk
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: "نسخة ${{ github.run_number }}"
           body: "نزّل ملف my-finance.apk وثبّته على جوالك."
-          files: my-finance.apk
+          files: |
+            my-finance.apk
+            my-finance-lite.apk
           make_latest: true
 
       # In-app updates: the APK is also published to a public repository that
@@ -136,7 +151,15 @@ jobs:
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \
               --repo MohammedEOA/my-finance-releases \
-              --title "$ver (${{ github.run_number }})" --notes "$notes" --latest && exit 0
+              --title "$ver (${{ github.run_number }})" --notes "$notes" --latest && break
+            sleep 20
+          done
+          gh release view "build-${{ github.run_number }}" --repo MohammedEOA/my-finance-releases >/dev/null
+          # The light file goes up after the full one: builds up to 0.9.35 take the
+          # first .apk they find, which must stay the full edition.
+          for i in 1 2 3; do
+            gh release upload "build-${{ github.run_number }}" my-finance-lite.apk \
+              --repo MohammedEOA/my-finance-releases --clobber && exit 0
             sleep 20
           done
           exit 1

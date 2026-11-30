@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/purchases.dart';
+import '../edition.dart';
 import '../state/app_state.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
@@ -89,11 +90,12 @@ class _ShopTabState extends State<ShopTab> {
                   icon: const Icon(Icons.add_circle_outline),
                   onPressed: () => editShopItem(context, null),
                 ),
-                IconButton(
-                  tooltip: 'مسح باركود',
-                  icon: const Icon(Icons.qr_code_scanner),
-                  onPressed: () => _scan(context),
-                ),
+                if (!isLite)
+                  IconButton(
+                    tooltip: 'مسح باركود',
+                    icon: const Icon(Icons.qr_code_scanner),
+                    onPressed: () => _scan(context),
+                  ),
                 PopupMenuButton<int>(
                   tooltip: 'المزيد',
                   onSelected: (v) {
@@ -1122,13 +1124,15 @@ class _BrandFormState extends State<_BrandForm> {
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: 'الباركود (اختياري)',
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.qr_code_scanner),
-                  onPressed: () async {
-                    final code = await scanBarcode(context);
-                    if (code != null) _barcode.text = code;
-                  },
-                ),
+                suffixIcon: isLite
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.qr_code_scanner),
+                        onPressed: () async {
+                          final code = await scanBarcode(context);
+                          if (code != null) _barcode.text = code;
+                        },
+                      ),
               ),
             ),
             SwitchListTile(

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../data/db.dart';
+import '../edition.dart';
 
 /// A newer build published for in-app updates.
 class UpdateInfo {
@@ -72,7 +73,8 @@ class Updater {
       final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
       final build = int.tryParse(RegExp(r'(\d+)').firstMatch('${j['tag_name']}')?.group(1) ?? '');
       final assets = (j['assets'] as List?) ?? const [];
-      final apk = assets.cast<Map<String, dynamic>>().where((a) => '${a['name']}'.endsWith('.apk')).firstOrNull;
+      // Each edition takes its own file (the light one is my-finance-lite.apk).
+      final apk = assets.cast<Map<String, dynamic>>().where((a) => a['name'] == apkName).firstOrNull;
       if (build == null || apk == null) return null;
       final title = '${j['name'] ?? ''}';
       final version = RegExp(r'^[\d.]+').firstMatch(title)?.group(0) ?? '';

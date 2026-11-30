@@ -21,6 +21,7 @@ import 'feedback.dart';
 import 'home_layout_screen.dart';
 import 'month_lock.dart';
 import 'widgets.dart';
+import '../edition.dart';
 
 /// Look of the app and what stays private on screen.
 class AppearanceScreen extends StatelessWidget {
@@ -1032,7 +1033,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               ),
             ],
           ),
-          if (id != null) ...[const SizedBox(height: 12), _statementCard(context, s, id, check)],
+          if (id != null && !isLite) ...[const SizedBox(height: 12), _statementCard(context, s, id, check)],
           if (id != null && s.nextToClose(id) != null) ...[
             const SizedBox(height: 12),
             _closeCard(context, s, id, s.nextToClose(id)!, check),
