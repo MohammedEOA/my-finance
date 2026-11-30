@@ -155,11 +155,19 @@ jobs:
             sleep 20
           done
           gh release view "build-${{ github.run_number }}" --repo MohammedEOA/my-finance-releases >/dev/null
-          # The light file goes up after the full one: builds up to 0.9.35 take the
-          # first .apk they find, which must stay the full edition.
+          # The light edition has its own fixed release «lite» (never the latest):
+          # older builds take the first .apk of the latest release, which must
+          # stay the full edition. Its link never changes:
+          # releases/download/lite/my-finance-lite.apk
+          title="$ver (${{ github.run_number }})"
           for i in 1 2 3; do
-            gh release upload "build-${{ github.run_number }}" my-finance-lite.apk \
-              --repo MohammedEOA/my-finance-releases --clobber && exit 0
+            if gh release view lite --repo MohammedEOA/my-finance-releases >/dev/null 2>&1; then
+              gh release edit lite --repo MohammedEOA/my-finance-releases --title "$title" --notes "$notes" --latest=false &&
+                gh release upload lite my-finance-lite.apk --repo MohammedEOA/my-finance-releases --clobber && exit 0
+            else
+              gh release create lite my-finance-lite.apk --repo MohammedEOA/my-finance-releases \
+                --title "$title" --notes "$notes" --latest=false && exit 0
+            fi
             sleep 20
           done
           exit 1

@@ -66,12 +66,17 @@ class Updater {
   static Future<UpdateInfo?> latest() async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
-      final req = await client.getUrl(Uri.parse('https://api.github.com/repos/$repo/releases/latest'));
+      final req = await client.getUrl(Uri.parse('https://api.github.com/repos/$repo/$releasePath'));
       req.headers.set('Accept', 'application/vnd.github+json');
       final res = await req.close().timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return null;
       final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
-      final build = int.tryParse(RegExp(r'(\d+)').firstMatch('${j['tag_name']}')?.group(1) ?? '');
+      // The build is in the tag (build-87), or for the light release in its title «0.9.36 (87)».
+      final build = int.tryParse(
+        RegExp(r'(\d+)').firstMatch('${j['tag_name']}')?.group(1) ??
+            RegExp(r'\((\d+)\)').firstMatch('${j['name']}')?.group(1) ??
+            '',
+      );
       final assets = (j['assets'] as List?) ?? const [];
       // Each edition takes its own file (the light one is my-finance-lite.apk).
       final apk = assets.cast<Map<String, dynamic>>().where((a) => a['name'] == apkName).firstOrNull;

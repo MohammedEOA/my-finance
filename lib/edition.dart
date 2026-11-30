@@ -7,3 +7,8 @@ const isLite = false;
 
 /// The file of this edition in each release.
 const apkName = 'my-finance.apk';
+
+/// Where this edition's newest build is published in the releases repository.
+/// The light one has its own fixed release «lite», so builds up to 0.9.36
+/// (which take the first .apk of the latest release) never see its file.
+const releasePath = 'releases/latest';
