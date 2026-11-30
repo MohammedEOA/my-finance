@@ -317,6 +317,14 @@ void main() {
     expect((r.mine, r.firstPart, r.secondPart), (3000, 17000, 30000));
     await shot(tester, 'trip-arrived');
 
+    // Early in the morning a 6 PM order is nearest to yesterday's: late, so the
+    // excuse sheet opens. It is closed here; the test does not depend on the hour.
+    final excuse = find.textContaining('عذر تأخرك في الوصول');
+    if (excuse.evaluate().isNotEmpty) {
+      Navigator.of(tester.element(excuse)).pop();
+      await settle(tester);
+    }
+
     // History: reopen takes the records back.
     Navigator.of(tester.element(find.byType(TripScreen))).pop();
     await settle(tester);

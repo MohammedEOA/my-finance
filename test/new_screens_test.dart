@@ -189,7 +189,10 @@ void main() {
   testWidgets('home: cards, forecast, quick chips, hidden amounts', (tester) async {
     final s = await tester.runAsync(seeded);
     await show(tester, s!, const HomeScreen(), name: 'home');
-    expect(find.text('توقع نهاية الشهر'), findsOneWidget);
+    // The forecast hides itself on the month's last day (no days left).
+    final now = DateTime.now();
+    final lastDay = DateTime(now.year, now.month + 1, 0).day == now.day;
+    expect(find.text('توقع نهاية الشهر'), lastDay ? findsNothing : findsOneWidget);
     expect(find.textContaining('قهوة'), findsWidgets);
     await tester.tap(find.byTooltip('إخفاء المبالغ'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
