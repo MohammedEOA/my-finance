@@ -1841,6 +1841,41 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   await app.toPersonalSpace();
   if (!context.mounted) return false;
   store.refreshDistrictFees(t);
+  // Anything that looks wrong is shown first: back to fix it, or record anyway.
+  final issues = store.tripIssues(t);
+  if (issues.isNotEmpty) {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded),
+        title: const Text('راجع قبل التسجيل'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final x in issues)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('•  '),
+                      Expanded(child: Text(x)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('سجّل على أي حال')),
+          FilledButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع للتعديل')),
+        ],
+      ),
+    );
+    if (go != true || !context.mounted) return false;
+  }
   final paidNow = [
     for (final x in t.specs)
       if (x.paidNow && x.amount > 0) x,

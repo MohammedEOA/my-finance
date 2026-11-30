@@ -290,6 +290,12 @@ void main() {
     await tester.pump();
     await tester.tap(arrive);
     await settle(tester);
+    // What looks wrong is shown first: here the service read is not a registered one.
+    expect(find.text('راجع قبل التسجيل'), findsOneWidget);
+    expect(find.text('الخدمة غير مسجلة في قائمة الخدمات.'), findsOneWidget);
+    await shot(tester, 'trip-issues');
+    await tester.tap(find.text('سجّل على أي حال'));
+    await settle(tester);
     final record = find.text('سجّل وجهّز رسالة المجموعة');
     expect(
       tester.widget<FilledButton>(find.ancestor(of: record, matching: find.byType(FilledButton))).onPressed,

@@ -1242,6 +1242,50 @@ class MishwarStore extends ChangeNotifier {
     if (save) this.save(now: true);
   }
 
+  /// What looks wrong or missing in [t] before «وصلت» records it: one line each.
+  List<String> tripIssues(Trip t) {
+    final out = <String>[];
+    final many = t.dests.length > 1;
+    if (t.specs.isEmpty) out.add('لا يوجد مختص في المشوار.');
+    final names = <String>{};
+    for (final x in t.specs) {
+      if (!names.add(x.sid)) out.add('${x.name} مكرر في المشوار.');
+      final sp = specialist(x.sid);
+      if (x.amount <= 0) {
+        out.add('${x.name} بلا مبلغ.');
+      } else if (sp != null) {
+        final expected = specAmount(t, sp);
+        if (expected > 0 && expected != x.amount) {
+          out.add('مبلغ ${x.name} ${formatMoney(x.amount)}، والمسجل في إعداداته لهذه الخدمة ${formatMoney(expected)}.');
+        } else if (expected == 0) {
+          out.add('لا سعر مسجل لـ${x.name} في هذه الخدمة (المبلغ كُتب يدوياً).');
+        }
+      }
+      if (sp == null) out.add('${x.name} غير مسجل في قائمة المختصين.');
+    }
+    for (var i = 0; i < t.dests.length; i++) {
+      final d = t.dests[i];
+      final who = many ? ' (العميل ${i + 1})' : '';
+      if (d.amount <= 0) out.add('سعر الجلسة غير مكتوب$who.');
+      if (d.serviceIds.isEmpty && d.jobs.every((j) => j.serviceIds.isEmpty)) {
+        out.add('الخدمة غير مسجلة في قائمة الخدمات$who.');
+      }
+      if (d.districtId.isEmpty) out.add('الحي غير محدد، فلا سعر للمندوب$who.');
+      if (d.fee <= 0 && d.districtId.isNotEmpty) out.add('سعر المندوب صفر$who.');
+      if (d.time.trim().isEmpty && d.eta == null) out.add('موعد الوصول غير محدد$who.');
+      if (d.phone.trim().isEmpty) out.add('رقم جوال العميل غير موجود$who.');
+      if (d.loc == null) out.add('موقع العميل غير محدد$who.');
+      for (final j in d.jobs) {
+        if (j.sids.isEmpty) out.add('خدمة «${j.name}» بلا مختص$who.');
+      }
+    }
+    final total = t.collected + t.transferred;
+    if (total > 0 && t.allSpecs + t.fees > total) {
+      out.add('المختصون والمندوب (${formatMoney(t.allSpecs + t.fees)}) أكثر من سعر الجلسة (${formatMoney(total)}).');
+    }
+    return out;
+  }
+
   /// A specialist's amount on [t]: their price per hour for its services,
   /// with each half hour after the first hour (1.5 hours = 1.5 times).
   int specAmount(Trip t, Specialist s) {

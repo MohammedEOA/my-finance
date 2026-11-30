@@ -637,6 +637,34 @@ void main() {
     expect((t.doneAt, t.arriveLate), (arrived, 10));
   });
 
+  test('before «وصلت»: a specialist with no amount, a price unlike the settings, missing details', () {
+    final t = trip(
+      specs: [
+        TripSpec(sid: 'a', name: 'سارة', amount: 0),
+        TripSpec(sid: 'zz', name: 'غريب', amount: 5000),
+      ],
+      dests: [Dest(id: 'd', amount: 1000, fee: 3000)],
+    );
+    final issues = m.tripIssues(t);
+    expect(issues, contains('سارة بلا مبلغ.'));
+    expect(issues, contains('غريب غير مسجل في قائمة المختصين.'));
+    expect(issues.any((x) => x.startsWith('المختصون والمندوب')), isTrue);
+    expect(issues, contains('الحي غير محدد، فلا سعر للمندوب.'));
+    expect(issues, contains('رقم جوال العميل غير موجود.'));
+    expect(issues, contains('موقع العميل غير محدد.'));
+    expect(issues, contains('موعد الوصول غير محدد.'));
+
+    // A registered specialist: their amount is checked against their price for the service.
+    m.specialists.add(Specialist(id: 'p', name: 'نورة', prices: {'s1': 12000}));
+    final u = trip(
+      specs: [TripSpec(sid: 'p', name: 'نورة', amount: 15000)],
+      dests: [Dest(id: 'd', amount: 50000, fee: 3000, serviceIds: ['s1'], hours: 1)],
+    );
+    expect(m.tripIssues(u).where((x) => x.startsWith('مبلغ نورة')).single, contains('120'));
+    u.specs.single.amount = 12000;
+    expect(m.tripIssues(u).where((x) => x.contains('نورة')), isEmpty);
+  });
+
   test('leaving a reopened trip without saving puts it back as it was', () async {
     final arrived = DateTime(2026, 11, 21, 18, 40);
     final t = trip()..dests.first.time = '6:00 مساءً';
