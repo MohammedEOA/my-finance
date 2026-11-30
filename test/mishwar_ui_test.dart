@@ -117,7 +117,14 @@ void main() {
     final start = DateTime.now().subtract(const Duration(minutes: 2, seconds: 10));
     final t = Trip(id: 'session', no: 1, createdAt: start, done: true, doneAt: start);
     m.trips.add(t);
-    await show(tester, s, m, Scaffold(body: SingleChildScrollView(child: SessionCard(trip: t))));
+    await show(
+      tester,
+      s,
+      m,
+      Scaffold(
+        body: SingleChildScrollView(child: SessionCard(trip: t)),
+      ),
+    );
     expect(find.text('الجلسة الجارية'), findsOneWidget);
     expect(find.textContaining('مضى 2'), findsOneWidget);
 
@@ -128,6 +135,8 @@ void main() {
     await tester.ensureVisible(open);
     await tester.tap(open);
     await settle(tester);
+    // The page transition is longer than one settle: the card under it is then offstage.
+    await tester.pump(const Duration(seconds: 1));
     expect(find.byType(TripDetailScreen), findsOneWidget);
     expect(find.text('افتح الجلسة'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -350,7 +359,15 @@ void main() {
       300,
       scrollable: find.descendant(of: find.byType(TripDetailScreen), matching: find.byType(Scrollable)).first,
     );
-    await tester.tap(find.text('إعادة فتح للتعديل'));
+    // A toast may still cover the bottom of the page: the button is pressed directly.
+    tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text('إعادة فتح للتعديل'),
+            matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+          ),
+        )
+        .onPressed!();
     await settle(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'إعادة فتح'));
     for (var k = 0; k < 20 && t.done; k++) {
@@ -358,9 +375,28 @@ void main() {
     }
     await settle(tester);
     expect(t.done, isFalse);
+    // Reopened for editing: its records stay until it is saved again.
+    expect(s.freelanceReceipts, hasLength(1));
+    expect(s.freelanceOwed, 17000);
+    expect(find.text('المشاوير المفتوحة'), findsOneWidget);
+    expect(find.text('مفتوح للتعديل'), findsOneWidget);
+    // Cancelled: the trip and what it recorded go.
+    await tester.scrollUntilVisible(find.text('إلغاء المشوار'), 300, scrollable: vscroll);
+    tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text('إلغاء المشوار').first,
+            matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+          ),
+        )
+        .onPressed!();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'إلغاء المشوار'));
+    for (var k = 0; k < 20 && s.freelanceReceipts.isNotEmpty; k++) {
+      await settle(tester);
+    }
     expect(s.freelanceReceipts, isEmpty);
     expect(s.freelanceOwed, 0);
-    expect(find.text('المشاوير المفتوحة'), findsOneWidget);
   });
 
   testWidgets('trips history: one specialist\'s trips warn that some sessions were shared', (tester) async {
@@ -523,9 +559,10 @@ void main() {
     m.setEta(t.dests.single, DateTime(2026, 11, 20, 18, 33));
     await settle(tester);
     expect(t.dests.single.time, '6:35 مساءً');
-    await tester.ensureVisible(find.byTooltip('أبعد 5 دقائق'));
-    await tester.pump();
-    await tester.tap(find.byTooltip('أبعد 5 دقائق'));
+    // The arrival time sits at the top of the trip: back up to it.
+    await tester.drag(vscroll, const Offset(0, 3000));
+    await settle(tester);
+    await tester.tap(find.byTooltip('أبعد 5 دقائق').first);
     await settle(tester);
     expect(t.dests.single.time, '6:40 مساءً');
     await shot(tester, 'trip-hours');
@@ -670,7 +707,8 @@ void main() {
     expect(t.specs.single.pickup, DateTime(2026, 11, 20, 22, 0));
     expect(find.text('أمرّ عليه: 10:00 مساءً'), findsOneWidget);
     expect(m.specialistMsg(t, t.specs.single), "Therapeutic massage (1 hour)\nI'll come at 10:00 pm");
-    await tester.tap(find.byTooltip('أبكر 5 دقائق').first);
+    // The specialist's pickup buttons come after the arrival time's (at the top).
+    await tester.tap(find.byTooltip('أبكر 5 دقائق').last);
     await settle(tester);
     expect(t.specs.single.pickup, DateTime(2026, 11, 20, 21, 55));
     await tester.scrollUntilVisible(find.text('رسالة الخدمة'), -200, scrollable: vscroll);
