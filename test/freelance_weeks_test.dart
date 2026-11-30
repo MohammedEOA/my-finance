@@ -4,6 +4,7 @@ import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/freelance.dart';
+import 'package:my_finance/ui/freelance_screen.dart' show weekTamam;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -171,6 +172,29 @@ void main() {
     await s.deleteTxn(t.id);
     expect(s.freelanceWeeks().last.left, 30000);
     expect(s.freelanceWeekCostList(freelanceWorkDay(now)), isEmpty);
+  });
+
+  test('an expense carried to a prior week is deducted once from the copied total', () async {
+    final old = DateTime(2026, 11, 14);
+    final current = DateTime(2026, 11, 21);
+    await receive(old, 8000);
+    await receive(current, 2000);
+    await s.addFreelanceCost('أكياس', 5000, bank, DateTime(2026, 11, 21, 12));
+
+    final [previous, selected] = s.freelanceWeeks();
+    expect(previous.left, 5000);
+    expect(previous.costCoverage[current], 3000);
+    expect(selected.coveredByCost, 2000);
+    expect(selected.left, 0);
+    final carry = previous.left + (previous.costCoverage[current] ?? 0);
+    final message = weekTamam((sessions: 1, total: 2000, bonus: 0), carry, costs: s.freelanceWeekCosts(current));
+    expect(message, 'تمام الاسبوع: -30-(0×1)= -30\n-30+80=50');
+  });
+
+  test('the copied week has two lines and starts with the net trip total before bonuses', () {
+    final trips = (sessions: 2, total: 120000, bonus: 5000);
+    expect(weekTamam(trips, 30000, costs: 7500), 'تمام الاسبوع: 1125-(50×2)= 1025\n1025+300=1325');
+    expect(weekTamam(trips, 30000), 'تمام الاسبوع: 1200-(50×2)= 1100\n1100+300=1400');
   });
 
   test('an expense on Saturday before 4 am is of the week that ends then', () async {

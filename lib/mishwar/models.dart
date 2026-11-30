@@ -312,9 +312,6 @@ class TripSpec {
   /// Already with me: not picked up on the way.
   bool withMe;
 
-  /// «I'm 2 minutes away» was offered for them already.
-  bool nearSent;
-
   TripSpec({
     required this.sid,
     required this.name,
@@ -325,7 +322,6 @@ class TripSpec {
     this.from,
     this.backUsual = false,
     this.withMe = false,
-    this.nearSent = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -338,7 +334,6 @@ class TripSpec {
     'from': from?.toJson(),
     'backUsual': backUsual,
     'withMe': withMe,
-    'nearSent': nearSent,
   };
 
   factory TripSpec.fromJson(Map<String, dynamic> j) => TripSpec(
@@ -351,7 +346,6 @@ class TripSpec {
     from: LatLng.fromJson(j['from']),
     backUsual: j['backUsual'] == true,
     withMe: j['withMe'] == true,
-    nearSent: j['nearSent'] == true,
   );
 }
 

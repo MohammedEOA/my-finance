@@ -256,6 +256,8 @@ class Debt {
     trust: trust,
   );
 
+  bool get hasFullDueDate => mode == DebtMode.lump && dueDate != null && payWeekday == null;
+
   /// Kind of the transaction that repays this debt.
   TxnKind get paymentKind => direction == DebtDirection.owedToMe ? TxnKind.debtIn : TxnKind.debtOut;
 

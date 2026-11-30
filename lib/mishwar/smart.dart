@@ -1,6 +1,7 @@
 // Reading an order with a small language model on the phone, with no
 // internet once it is downloaded. The rules in parser.dart read first; the
 // model only fills what they missed.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_gemma/flutter_gemma.dart';
@@ -60,6 +61,9 @@ class GemmaEngine implements SmartEngine {
   static bool _ready = false;
   static InferenceModel? _loaded;
   static String _loadedId = '';
+  static Timer? _idle;
+  static int _activeRequests = 0;
+  static Future<void>? _idleClose;
 
   static Future<void> _init() async {
     if (_ready) return;
@@ -82,6 +86,7 @@ class GemmaEngine implements SmartEngine {
   }
 
   static Future<void> remove(SmartModel m) async {
+    await _idleClose;
     await _init();
     if (_loadedId == m.id) {
       await _loaded?.close();
@@ -92,6 +97,7 @@ class GemmaEngine implements SmartEngine {
   }
 
   Future<InferenceModel> _open() async {
+    await _idleClose;
     if (_loaded != null && _loadedId == model.id) return _loaded!;
     await _loaded?.close();
     _loaded = null;
@@ -107,15 +113,36 @@ class GemmaEngine implements SmartEngine {
     return _loaded!;
   }
 
+  static Future<void> _closeIdleModel() async {
+    final model = _loaded;
+    _loaded = null;
+    _loadedId = '';
+    try {
+      await model?.close();
+    } catch (_) {
+      // The plugin may already have freed the native model.
+    }
+  }
+
   @override
   Future<String?> ask(String system, String prompt) async {
-    final m = await _open();
-    final s = await m.createSession(temperature: 0.1, topK: 1, systemInstruction: system);
+    _idle?.cancel();
+    _activeRequests++;
     try {
-      await s.addQueryChunk(Message.text(text: prompt, isUser: true));
-      return await s.getResponse();
+      final m = await _open();
+      final session = await m.createSession(temperature: 0.1, topK: 1, systemInstruction: system);
+      try {
+        await session.addQueryChunk(Message.text(text: prompt, isUser: true));
+        return await session.getResponse();
+      } finally {
+        await session.close();
+      }
     } finally {
-      await s.close();
+      if (--_activeRequests == 0) {
+        _idle = Timer(const Duration(minutes: 2), () {
+          _idleClose = _closeIdleModel();
+        });
+      }
     }
   }
 }

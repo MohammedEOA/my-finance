@@ -62,12 +62,6 @@ class TripListsScreen extends StatelessWidget {
           Section(
             title: 'رسالة «اقتربت» للمختص',
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('افتح واتساب للمختص قبل وصولي إليه'),
-                value: s.approachOn,
-                onChanged: (v) => s.setApproach(on: v),
-              ),
               FieldText(
                 value: '${s.approachMinutes}',
                 label: 'قبل الوصول إليه بـ (دقيقة)',
@@ -84,8 +78,7 @@ class TripListsScreen extends StatelessWidget {
                   onChanged: (v) => s.setApproach(template: v),
                 ),
                 Text(
-                  'المتغيرات (اختيارية): {الدقائق} {الاسم}. أثناء المشوار يتابع التطبيق موقعك (يظهر إشعار «مشوار جارٍ»)، '
-                  'وقبل وصولك لكل مختص يفتح واتساب والرسالة جاهزة. إن كان التطبيق في الخلفية يصلك إشعار تضغطه فيفتح.',
+                  'يفتح زر «رسالة الوصول» في بطاقة المختص واتساب والرسالة جاهزة. المتغيرات: {الدقائق} {الاسم}.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 if (s.approachTemplate != defaultApproachTemplate)

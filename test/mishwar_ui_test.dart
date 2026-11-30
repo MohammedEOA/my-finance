@@ -112,6 +112,20 @@ void main() {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
   }
 
+  testWidgets('the open session refreshes elapsed minutes while visible', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    final start = DateTime.now().subtract(const Duration(minutes: 2, seconds: 10));
+    final t = Trip(id: 'session', no: 1, createdAt: start, done: true, doneAt: start);
+    await show(tester, s, m, Scaffold(body: SingleChildScrollView(child: SessionCard(trip: t))));
+    expect(find.text('الجلسة الجارية'), findsOneWidget);
+    expect(find.textContaining('مضى 2'), findsOneWidget);
+
+    t.doneAt = start.subtract(const Duration(minutes: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('مضى 4'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('late reasons: set up once, picked for a late trip, changed from its page', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;
     m.addExcuse(arrive: true);
@@ -643,7 +657,8 @@ void main() {
     await tester.tap(find.byTooltip('أبكر 5 دقائق').first);
     await settle(tester);
     expect(t.specs.single.pickup, DateTime(2026, 11, 20, 21, 55));
-    await tester.scrollUntilVisible(find.text('رسالة للمختص'), -200, scrollable: vscroll);
+    await tester.scrollUntilVisible(find.text('رسالة الخدمة'), -200, scrollable: vscroll);
+    expect(find.text('رسالة الوصول'), findsOneWidget);
     await shot(tester, 'trip-pickup');
     // She is with me: off the route, no pickup time.
     await tester.tap(find.byTooltip('معي: لا أمرّ عليه').first);
@@ -867,7 +882,16 @@ void main() {
     await settle(tester);
     expect(find.text('بدأت الجلسة (الوصول)'), findsOneWidget);
     expect(find.text('لم تنتهِ'), findsOneWidget);
-    await tester.tap(find.text('حفظ'));
+    await tester.tap(find.text('بدأت الجلسة (الوصول)'));
+    await settle(tester);
+    expect(find.text('اعتماد الوقت'), findsOneWidget);
+    expect(find.text('حفظ أوقات الجلسة').hitTestable(), findsNothing);
+    await tester.tapAt(const Offset(8, 8));
+    await settle(tester);
+    expect(find.text('اعتماد الوقت'), findsOneWidget);
+    await tester.tap(find.text('إلغاء').last);
+    await settle(tester);
+    await tester.tap(find.text('حفظ أوقات الجلسة'));
     await settle(tester);
     expect(t.sessionEnd, isNull);
     final start = t.doneAt!;

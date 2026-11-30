@@ -25,11 +25,23 @@ void main() {
   setUpAll(() => initializeDateFormatting('ar'));
 
   late AppState s;
+  late Directory statementDir;
   setUp(() async {
+    statementDir = await Directory.systemTemp.createTemp('stmt');
+    StatementStore.dir = statementDir;
     await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
     final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
     s = AppState(db);
     await s.load();
+  });
+
+  tearDown(() async {
+    final active = StatementStore.dir;
+    StatementStore.dir = null;
+    if (active != null && active.path != statementDir.path && await active.exists()) {
+      await active.delete(recursive: true);
+    }
+    await statementDir.delete(recursive: true);
   });
 
   Txn expense(int amount, String cat, {DateTime? date}) => Txn(
@@ -657,6 +669,37 @@ void main() {
     expect(s.txns, isEmpty);
   });
 
+  test('a transfer fee follows the selected budget month but keeps the actual posting date', () async {
+    final date = DateTime(2026, 11, 25, 10);
+    for (final id in ['a', 'b']) {
+      await s.saveAccount(Account(id: id, name: id, type: AccountType.bank, openingBalance: 100000, color: 0));
+    }
+    final transfer = Txn(id: 'future-fee', kind: TxnKind.transfer, amount: 5000, accountId: 'a', toAccountId: 'b', date: date);
+    await s.saveTxn(transfer.withMonth(DateTime(2026, 12)));
+    expect(s.sumOf(s.txnsInMonth(DateTime(2026, 11)), TxnKind.expense), 0);
+    expect(s.sumOf(s.txnsInMonth(DateTime(2026, 12)), TxnKind.expense), 58);
+    expect(s.balanceOf('a'), 94942);
+    expect(s.balanceOf('b'), 105000);
+    await s.saveTxn(transfer);
+    expect(s.sumOf(s.txnsInMonth(DateTime(2026, 11)), TxnKind.expense), 58);
+    await s.deleteTxn(transfer.id);
+    expect(s.balanceOf('a'), 100000);
+    expect(s.balanceOf('b'), 100000);
+  });
+
+  test('deleting a debt restores the linked balance including its bank fee', () async {
+    final date = DateTime(2026, 11, 28);
+    const id = 'debt-with-fee';
+    await s.saveAccount(const Account(id: 'bank', name: 'بنك', type: AccountType.bank, openingBalance: 10000, color: 0));
+    await s.saveDebt(Debt(id: id, direction: DebtDirection.iOwe, person: 'أحمد', amount: 3000,
+      mode: DebtMode.lump, startDate: date), const [], accountId: 'bank');
+    await s.addPayment(s.debt(id)!, 1000, 'bank', date, '', fee: true);
+    expect(s.balanceOf('bank'), 11942);
+    await s.deleteDebt(id);
+    expect(s.balanceOf('bank'), 10000);
+    expect(s.txns.where((t) => t.id.startsWith('fee-')), isEmpty);
+  });
+
   test('shared income splits into my income and a debt named after the category', () async {
     final cat = s.categoriesOf(TxnKind.income).first;
     final cash = s.accounts.first.id;
@@ -877,6 +920,27 @@ void main() {
     expect(s.billLeft(s.recurring.single), 80000, reason: 'taken off this time');
   });
 
+  test('previous category-bill excess includes a partial payment made through the bill', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, 1);
+    await s.saveRecurring(Recurring(
+      id: 'partial-excess', kind: TxnKind.expense, amount: 100000, accountId: acc, categoryId: cat,
+      frequency: Frequency.monthly, startDate: due, nextDate: due, endDate: due,
+      confirm: true, fromCategory: true,
+    ));
+    await s.payBillPartly(s.recurring.single, 40000, paidOn: due);
+    await s.saveTxn(Txn(id: 'category-expense', kind: TxnKind.expense, amount: 70000,
+      accountId: acc, categoryId: cat, date: due));
+    expect(s.billExtra(s.recurring.single), 10000);
+    await s.markBillPaid(s.recurring.single);
+    expect(s.recurring.single.active, isFalse);
+    expect(s.billPrevExtra(s.recurring.single), 10000);
+    await s.settleBillExtra(s.recurring.single, previous: true, ignore: 10000);
+    expect(s.billPrevExtra(s.recurring.single), 0);
+  });
+
   test('bank transfer fees follow the bank fee table', () async {
     expect(s.transferFeeFor('x', 'y', 1), isNull);
     await s.saveAccount(Account(id: 'b1', name: 'أ', type: AccountType.bank, openingBalance: 0, color: 0));
@@ -1036,12 +1100,33 @@ void main() {
     expect(x.prefs['stmt_a1'], row);
     expect(x.statementOf('a1').single.amount, -4200);
 
-    StatementStore.dir = Directory.systemTemp.createTempSync('stmt');
+    StatementStore.dir = keep;
     x = await reopen();
     expect(x.prefs['stmt_a1'], isNull);
     expect(File('${StatementStore.dir!.path}/${StatementStore.fileName}').readAsStringSync(), contains('-4200'));
     expect(File('${StatementStore.dir!.path}/${StatementStore.fileName}.tmp').existsSync(), isFalse);
     StatementStore.dir = keep;
+  });
+
+  test('statement storage errors preserve saved rows and imports can be retried', () async {
+    final acc = s.accounts.first.id;
+    final day = DateTime(2026, 11, 10);
+    final rows = [StmtRow(day, -5000), StmtRow(day, -5000)];
+    expect(await s.addStatement(acc, rows), (2, 0));
+    StatementStore.dir = Directory('${statementDir.path}/missing');
+    await expectLater(s.addStatement(acc, [StmtRow(day, -1000)]), throwsA(isA<StatementStorageException>()));
+    await expectLater(s.clearStatements(acc), throwsA(isA<StatementStorageException>()));
+    expect(s.statementOf(acc).map((r) => r.amount), [-5000, -5000]);
+
+    StatementStore.dir = statementDir;
+    final results = await Future.wait([
+      s.addStatement(acc, [StmtRow(day, -1000)]),
+      s.addStatement(acc, [...rows, StmtRow(day, -1000)]),
+    ]);
+    expect(results, [(1, 0), (0, 3)]);
+    final reopened = AppState(s.db);
+    await reopened.load();
+    expect(reopened.statementOf(acc).map((r) => r.amount), unorderedEquals([-5000, -5000, -1000]));
   });
 
   test('statement: doubtful matches are only possible, a fee and its VAT tick only for a fee', () async {

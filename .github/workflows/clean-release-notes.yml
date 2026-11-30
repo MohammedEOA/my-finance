@@ -25,6 +25,8 @@ jobs:
             notes=$(jq -r --arg v "$ver" -s '(.[0][$v] // .[1].older[$v] // []) | map(select(startswith("§") | not)) | map("• " + .) | join("\n")' assets/whats_new.json assets/history.json)
             [ -n "$notes" ] || notes="نسخة $ver من تطبيق مالي"
             min=$(printf '%s\n' "$body" | grep -oE 'min_build: *[0-9]+' | tail -n 1 || true)
+            prompt=$(printf '%s\n' "$body" | grep -xE 'prompt_update: *[01]' | tail -n 1 || true)
+            [ -z "$prompt" ] || notes="$notes"$'\n\n'"$prompt"
             [ -z "$min" ] || notes="$notes"$'\n\n'"$min"
             if [ "$notes" != "$body" ]; then
               echo "cleaning $name"

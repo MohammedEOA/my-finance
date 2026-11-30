@@ -216,7 +216,7 @@ class _FreelanceIncome extends StatefulWidget {
 }
 
 class _FreelanceIncomeState extends State<_FreelanceIncome> {
-  TrendPeriod _p = TrendPeriod.year;
+  TrendPeriod _p = TrendPeriod.month;
 
   @override
   Widget build(BuildContext context) {
@@ -560,7 +560,7 @@ class _DebtTrend extends StatefulWidget {
 }
 
 class _DebtTrendState extends State<_DebtTrend> {
-  TrendPeriod _p = TrendPeriod.year;
+  TrendPeriod _p = TrendPeriod.month;
 
   @override
   Widget build(BuildContext context) {
@@ -609,7 +609,7 @@ class _OutlookTrend extends StatefulWidget {
 }
 
 class _OutlookTrendState extends State<_OutlookTrend> {
-  TrendPeriod _p = TrendPeriod.year;
+  TrendPeriod _p = TrendPeriod.month;
 
   @override
   Widget build(BuildContext context) {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -543,18 +544,21 @@ class AppDatabase {
       db.update(table, {'dirty': 0}, where: 'id = ? AND updated_at = ?', whereArgs: [id, updatedAt]);
 
   /// Applies a row from the cloud unless this phone holds a newer unsent edit.
-  Future<void> applyRemote(String table, Map<String, Object?> row) async {
+  Future<bool> applyRemote(String table, Map<String, Object?> row) async {
     final local = await db.query(table, where: 'id = ?', whereArgs: [row['id']]);
     if (local.isEmpty) {
       await db.insert(table, {...row, 'dirty': 0}, conflictAlgorithm: ConflictAlgorithm.replace);
-      return;
+      return true;
     }
     final l = local.first;
-    if (l['dirty'] == 1 && (l['updated_at'] as String).compareTo(row['updated_at'] as String) > 0) return;
+    if (l['dirty'] == 1 && (l['updated_at'] as String).compareTo(row['updated_at'] as String) > 0) return false;
     // A server without a newer column (receipt, for_month) sends rows without
     // it: the value here is kept, and stays waiting to be sent once it has it.
     final waiting = l['dirty'] == 1 && l.keys.any((k) => k != 'dirty' && !row.containsKey(k) && l[k] != null);
-    await db.insert(table, {...l, ...row, 'dirty': waiting ? 1 : 0}, conflictAlgorithm: ConflictAlgorithm.replace);
+    final merged = {...l, ...row, 'dirty': waiting ? 1 : 0};
+    if (mapEquals(l, merged)) return false;
+    await db.insert(table, merged, conflictAlgorithm: ConflictAlgorithm.replace);
+    return true;
   }
 
   // ---------- accounts ----------
@@ -621,8 +625,10 @@ class AppDatabase {
     return r.isEmpty ? null : r.first;
   }
 
-  Future<void> _logTxn(String id, String action, Map<String, Object?> before, Map<String, Object?>? after) =>
-      db.insert('txn_log', {
+  Future<void> _logTxn(
+    String id, String action, Map<String, Object?> before, Map<String, Object?>? after, {
+    DatabaseExecutor? executor,
+  }) => (executor ?? db).insert('txn_log', {
         'txn_id': id,
         'action': action,
         'at': DateTime.now().toUtc().toIso8601String(),
@@ -676,8 +682,8 @@ class AppDatabase {
   /// Updates the debt row only, leaving its schedule untouched.
   Future<void> saveDebtRow(Debt d, String spaceId) => _upsert('debts', d.toMap(), spaceId);
 
-  Future<void> saveDebt(Debt d, List<Installment> schedule, String spaceId) async {
-    await _upsert('debts', d.toMap(), spaceId);
+  Future<void> saveDebt(Debt d, List<Installment> schedule, String spaceId, {bool clearPlan = false}) async {
+    await _upsert('debts', {...d.toMap(), if (clearPlan) 'plan': null}, spaceId);
     final now = nowIso();
     await db.update(
       'installments',
@@ -691,16 +697,21 @@ class AppDatabase {
   }
 
   /// Deletes the debt, its schedule and every transaction linked to it.
-  Future<void> deleteDebt(String id) async {
-    final now = nowIso();
-    final gone = {'deleted': 1, 'updated_at': now, 'dirty': 1};
-    for (final r in await db.query('transactions', where: 'debt_id = ? AND deleted = 0', whereArgs: [id])) {
-      await _logTxn(r['id'] as String, 'delete', r, null);
+  Future<void> deleteDebt(String id) => db.transaction((tx) async {
+    final gone = {'deleted': 1, 'updated_at': nowIso(), 'dirty': 1};
+    final linked = await tx.query(
+      'transactions',
+      where: "deleted = 0 AND (debt_id = ? OR id IN (SELECT 'fee-' || id FROM transactions WHERE debt_id = ?))",
+      whereArgs: [id, id],
+    );
+    for (final row in linked) {
+      final txnId = row['id'] as String;
+      await _logTxn(txnId, 'delete', row, null, executor: tx);
+      await tx.update('transactions', gone, where: 'id = ?', whereArgs: [txnId]);
     }
-    await db.update('transactions', gone, where: 'debt_id = ?', whereArgs: [id]);
-    await db.update('installments', gone, where: 'debt_id = ?', whereArgs: [id]);
-    await _softDelete('debts', id);
-  }
+    await tx.update('installments', gone, where: 'debt_id = ?', whereArgs: [id]);
+    await tx.update('debts', gone, where: 'id = ?', whereArgs: [id]);
+  });
 
   // ---------- budgets / recurring / goals ----------
   Future<List<Budget>> budgets() async =>

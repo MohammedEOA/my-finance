@@ -105,6 +105,17 @@ class FreelanceWeek {
 
   /// Payments counted against this week.
   int covered = 0;
+  final costCoverage = <DateTime, int>{};
+
+  int get coveredByCost => costCoverage.values.fold(0, (sum, amount) => sum + amount);
+
+  void applyPayment(Txn payment, int amount) {
+    covered += amount;
+    if (Freelance.isFreelanceCost(payment)) {
+      final source = Freelance.costWeek(payment);
+      costCoverage.update(source, (value) => value + amount, ifAbsent: () => amount);
+    }
+  }
 
   FreelanceWeek(this.start);
 
@@ -351,10 +362,10 @@ extension Freelance on AppState {
       for (final x in list.reversed.where((x) => !x.start.isAfter(w))) {
         if (left == 0) break;
         final take = left.clamp(0, x.left > 0 ? x.left : 0);
-        x.covered += take;
+        x.applyPayment(t, take);
         left -= take;
       }
-      own.covered += left; // above everything owed: they now owe me
+      own.applyPayment(t, left); // above everything owed: they now owe me
     }
     // Arrears go to the weeks before, the oldest first.
     for (final (t, w) in arrears) {
@@ -363,10 +374,10 @@ extension Freelance on AppState {
       for (final x in list.where((x) => x.start.isBefore(w))) {
         if (left == 0) break;
         final take = left.clamp(0, x.left > 0 ? x.left : 0);
-        x.covered += take;
+        x.applyPayment(t, take);
         left -= take;
       }
-      if (left > 0) list.lastWhere((x) => !x.start.isAfter(w)).covered += left;
+      if (left > 0) list.lastWhere((x) => !x.start.isAfter(w)).applyPayment(t, left);
     }
     // Older payments (made before weeks existed): the oldest weeks first.
     for (final (t, amount) in loose) {
@@ -376,11 +387,11 @@ extension Freelance on AppState {
       for (final x in list.where((x) => !x.start.isAfter(w))) {
         if (left == 0) break;
         final take = left.clamp(0, x.left > 0 ? x.left : 0);
-        x.covered += take;
+        x.applyPayment(t, take);
         left -= take;
       }
       if (left > 0) {
-        list.where((x) => !x.start.isAfter(w)).lastOrNull?.covered += left;
+        list.where((x) => !x.start.isAfter(w)).lastOrNull?.applyPayment(t, left);
       }
     }
     return list;

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/models.dart' show Account, AccountType;
 import '../../state/app_state.dart';
+import '../../state/prefs.dart' show NavTab, openTab;
 import '../../ui/freelance_screen.dart' show forName;
 import '../../state/freelance.dart';
 import '../../services/bank_inbox.dart';
@@ -128,6 +129,7 @@ class _TripScreenState extends State<TripScreen> {
   final _scroll = ScrollController();
   PageController? _pages;
   bool _left = false;
+  bool _arriving = false;
 
   @override
   void initState() {
@@ -264,7 +266,11 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   List<Widget> _trip(MishwarStore s, Trip t) {
-    final owed = context.watch<AppState>().freelanceOwed;
+    final app = context.watch<AppState>();
+    final owed = app.freelanceOwed;
+    final now = DateTime.now();
+    final weeklyCosts = app.tripCostsBefore(t, now);
+    final weekBefore = s.weekBefore(t, TripMoney.weekOfMoment, at: now) - weeklyCosts;
     // From «موقعي»: no start in the link, so Google Maps starts where the phone is
     // when the route is opened (not where it was when the order was set).
     final (url, missing) = s.route(t, from: t.startName.isEmpty || t.startName == 'موقعي' ? null : t.startLoc);
@@ -461,7 +467,7 @@ class _TripScreenState extends State<TripScreen> {
           _row('الجلسة', formatMoney(t.remaining - t.chargesTotal), bold: true, color: gold),
           _row(
             'الإجمالي هذا الأسبوع',
-            formatMoney(s.weekBefore(t, TripMoney.weekOfMoment) + t.remaining - t.chargesTotal),
+            formatMoney(weekBefore + t.remaining - t.chargesTotal),
           ),
           if (t.rates.bonus > 0)
             Text(
@@ -471,9 +477,17 @@ class _TripScreenState extends State<TripScreen> {
           _row('مستحق للعمل الحر الآن (قبل المشوار)', formatMoney(owed)),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: () async {
-              if (await arrive(context, t)) _toTop();
-            },
+            onPressed: _arriving
+                ? null
+                : () async {
+                    if (_arriving) return;
+                    setState(() => _arriving = true);
+                    try {
+                      if (await arrive(context, t) && mounted) _toTop();
+                    } finally {
+                      if (mounted) setState(() => _arriving = false);
+                    }
+                  },
             icon: const Icon(Icons.check_circle_outline),
             label: const Text('وصلت — جهّز رسالة المجموعة', style: TextStyle(fontSize: 16)),
           ),
@@ -866,13 +880,26 @@ class _TripScreenState extends State<TripScreen> {
               'لم تُحدَّد له خدمة بعد: اختره في خدمات العميل بالأسفل.',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          WhatsAppButton(
-            label: 'رسالة للمختص',
-            onPressed: () {
-              final phone = s.specialist(sp.sid)?.phone ?? '';
-              if (sp.pickup == null) toast(context, 'لم يُحسب وقت المرور بعد، فلن يُذكر في الرسالة');
-              openLink(whatsappUrl(phone.isEmpty ? '' : normPhone(phone), s.specialistMsg(t, sp)));
-            },
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              WhatsAppButton(
+                label: 'رسالة الخدمة',
+                onPressed: () {
+                  final phone = normPhone(s.specialist(sp.sid)?.phone ?? '');
+                  if (sp.pickup == null) toast(context, 'لم يُحسب وقت المرور بعد، فلن يُذكر في الرسالة');
+                  openLink(whatsappUrl(phone, s.specialistMsg(t, sp)));
+                },
+              ),
+              WhatsAppButton(
+                label: 'رسالة الوصول',
+                onPressed: () {
+                  final phone = normPhone(s.specialist(sp.sid)?.phone ?? '');
+                  openLink(whatsappUrl(phone, s.approachMsg(sp)));
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Row(
@@ -1761,19 +1788,20 @@ Future<bool> arrive(BuildContext context, Trip t) async {
   );
   if (picked == null) return false;
   final (accountId, payAccountId) = picked;
-  final key = await app.recordTrip(t, accountId, payAccountId: payAccountId);
-  // The week's freelance expenses so far come off the week's total in the message.
-  final costs = app.freelanceWeekCosts(TripMoney.weekOfMoment(DateTime.now()), before: DateTime.now());
-  // This session's own fees: in its message, recorded after the count above.
-  await app.recordCharges(t);
-  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs);
+  final at = DateTime.now();
+  // The same moment determines the receipt, the expenses and the trip's week.
+  final costs = app.tripCostsBefore(t, at);
+  final key = await app.recordTrip(t, accountId, at: at, payAccountId: payAccountId);
+  // This session's own fees are included separately in its message.
+  await app.recordCharges(t, at: at);
+  await store.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: accountId, costs: costs, at: at);
   // A bank message of this money that came already is not asked about again.
   unawaited(BankInbox.refresh());
   // The kilometres for the reports, in the background.
   unawaited(store.measure(t).catchError((Object _) => false));
   if (context.mounted) toast(context, 'سُجّل المشوار ${t.no} في العمل الحر');
   // Late past what is allowed: a reason from his list, if he has one.
-  if (context.mounted && (t.arriveLate ?? 0) > arriveGrace && store.excusesFor(arrive: true).isNotEmpty) {
+  if (context.mounted && (t.arriveLate ?? 0) > arriveGrace && !t.excuseArrive) {
     await chooseExcuse(context, t, arrive: true);
   }
   return true;
@@ -2464,18 +2492,45 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
 }
 
 /// «A session in progress»: its set length, the time so far, and «انتهت الجلسة».
-class SessionCard extends StatelessWidget {
+class SessionCard extends StatefulWidget {
   final Trip trip;
   const SessionCard({super.key, required this.trip});
 
   @override
+  State<SessionCard> createState() => _SessionCardState();
+}
+
+class _SessionCardState extends State<SessionCard> {
+  late final Timer _timer;
+  int? _displayedMinutes;
+
+  int get _elapsedMinutes => DateTime.now().difference(widget.trip.doneAt!).inMinutes;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final elapsed = _elapsedMinutes;
+      if (elapsed != _displayedMinutes) setState(() => _displayedMinutes = elapsed);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final t = trip;
-    final so = DateTime.now().difference(t.doneAt!).inMinutes;
+    final t = widget.trip;
+    final so = _elapsedMinutes;
+    _displayedMinutes = so;
     final over = so - t.plannedMinutes;
     final at = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
     return Section(
       title: 'جلسة مشوار ${t.no}',
+      badge: const Pill('الجلسة الجارية', Color(0xFF2E7D32)),
       accent: const Color(0xFF0B7A5F).withValues(alpha: 0.5),
       trailing: at == null
           ? null
@@ -2520,6 +2575,18 @@ class SessionCard extends StatelessWidget {
           over > 0 ? 'مضى ${minutesText(so)} (زادت ${minutesText(over)})' : 'مضى ${minutesText(so)}',
           style: TextStyle(fontWeight: FontWeight.w600, color: over > 0 ? Theme.of(context).colorScheme.error : null),
         ),
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: () => chooseExcuse(context, t, arrive: true),
+              child: Text(t.excuseArrive ? 'عذر الوصول: ${excuseLabel(t, arrive: true)}' : 'عذر تأخر الوصول'),
+            ),
+            TextButton(
+              onPressed: () => chooseExcuse(context, t, arrive: false),
+              child: Text(t.excuseSession ? 'عذر الجلسة: ${excuseLabel(t, arrive: false)}' : 'عذر زيادة مدة الجلسة'),
+            ),
+          ],
+        ),
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: () => endSession(context, t),
@@ -2545,14 +2612,29 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
   final s = context.read<MishwarStore>();
   var start = t.doneAt ?? DateTime.now();
   DateTime? end = t.sessionEnd;
+  var pickingTime = false;
   final ok = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (c) => StatefulBuilder(
       builder: (c, set) {
-        Future<TimeOfDay?> pick(DateTime at, String help) =>
-            showTimePicker(context: c, initialTime: TimeOfDay.fromDateTime(at), helpText: help);
+        Future<TimeOfDay?> pick(DateTime at, String help) async {
+          if (pickingTime) return null;
+          set(() => pickingTime = true);
+          try {
+            return await showTimePicker(
+              context: c,
+              initialTime: TimeOfDay.fromDateTime(at),
+              helpText: help,
+              confirmText: 'اعتماد الوقت',
+              cancelText: 'إلغاء',
+              barrierDismissible: false,
+            );
+          } finally {
+            if (c.mounted) set(() => pickingTime = false);
+          }
+        }
         final len = end?.difference(start).inMinutes;
         return SafeArea(
           child: Padding(
@@ -2571,7 +2653,7 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                   trailing: Text(clockText(start), style: const TextStyle(fontWeight: FontWeight.w700)),
                   onTap: () async {
                     final x = await pick(start, 'بدأت الجلسة');
-                    if (x == null) return;
+                    if (x == null || !c.mounted) return;
                     var v = _onDay(start, x);
                     if (v.isAfter(DateTime.now())) v = v.subtract(const Duration(days: 1));
                     set(() {
@@ -2593,7 +2675,7 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                   ),
                   onTap: () async {
                     final x = await pick(end ?? start.add(Duration(minutes: t.plannedMinutes)), 'انتهت الجلسة');
-                    if (x == null) return;
+                    if (x == null || !c.mounted) return;
                     var v = _onDay(start, x);
                     if (!v.isAfter(start)) v = v.add(const Duration(days: 1));
                     set(() => end = v);
@@ -2609,7 +2691,16 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                       ? 'المحددة ${minutesText(t.plannedMinutes)}'
                       : 'المحددة ${minutesText(t.plannedMinutes)} · استغرقت ${minutesText(len)}',
                 ),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ')),
+                Visibility(
+                  visible: !pickingTime,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('حفظ أوقات الجلسة'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -2632,7 +2723,10 @@ String minutesText(int m) {
 Future<void> endSession(BuildContext context, Trip t) async {
   final s = context.read<MishwarStore>();
   final next = s.drafts.isNotEmpty || s.active != null;
-  final back = s.returnPoints(t).length >= 2;
+  final origin = s.returnOrigin(t);
+  final stops = s.returnStops(t);
+  final missing = t.specs.where((x) => s.backLoc(x) == null).map((x) => x.name).toList();
+  final back = stops.isNotEmpty;
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -2648,6 +2742,11 @@ Future<void> endSession(BuildContext context, Trip t) async {
             Text(
               'المحددة ${minutesText(t.plannedMinutes)} · استغرقت ${minutesText(DateTime.now().difference(t.doneAt!).inMinutes)}',
             ),
+            if (missing.isNotEmpty)
+              TextButton(
+                onPressed: () => Navigator.pop(c, 'locations'),
+                child: Text('أضف مواقع الإرجاع الناقصة (${missing.length})'),
+              ),
             if (back)
               FilledButton.icon(
                 onPressed: () => Navigator.pop(c, 'back'),
@@ -2674,25 +2773,34 @@ Future<void> endSession(BuildContext context, Trip t) async {
     ),
   );
   if (choice == null || !context.mounted) return;
-  // The way back opens first: once the session ends its card (this context) is gone.
-  final pts = s.returnPoints(t);
+  if (choice == 'locations') {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => MissingDistanceScreen(tripIds: [t.id], title: 'مواقع الإرجاع')),
+    );
+    return;
+  }
+  // Open directions before the session card is removed.
   final back2 = choice == 'back' || choice == 'both';
   // Both: one route, the specialists home and on to the next trip.
   final after = choice == 'both' ? s.openTrips.where((o) => o.id != t.id).firstOrNull : null;
-  final way = after == null ? pts : s.returnThenNext(t, after);
-  if (back2 && way.length >= 2) unawaited(openLink(routeUrl(way.sublist(1), origin: way.first)));
+  final way = after == null ? stops : s.returnThenNext(t, after).skip(origin == null ? 0 : 1).toList();
+  if (back2 && way.isNotEmpty) unawaited(openLink(routeUrl(way, origin: origin)));
   final ctx = Navigator.of(context).context;
   await s.endSession(t, back: back2);
   context = ctx;
   if (!context.mounted) return;
   // The session went over what is allowed: a reason from his list, if he has one.
-  if ((t.overMinutes ?? 0) > sessionGrace && s.excusesFor(arrive: false).isNotEmpty) {
+  if ((t.overMinutes ?? 0) > sessionGrace && !t.excuseSession) {
     await chooseExcuse(context, t, arrive: false);
     if (!context.mounted) return;
   }
-  if ((choice == 'next' || choice == 'both') && s.active == null && s.drafts.isNotEmpty) {
-    await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
+  if (choice == 'next') {
+    if (s.active == null && s.drafts.isNotEmpty) {
+      await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
+    }
+    return;
   }
+  openTab.value = NavTab.freelance;
 }
 
 /// A warning when a trip of this week no longer matches the freelance records.

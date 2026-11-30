@@ -22,8 +22,21 @@ class UpdateInfo {
   /// The lowest build still allowed to run (0 = any).
   int get minBuild => int.tryParse(_min.firstMatch(notes)?.group(1) ?? '') ?? 0;
 
+  static final _prompt = RegExp(r'^prompt_update: *([01])[ \t]*$', multiLine: true);
+
+  /// Whether this release explicitly asks to show the optional update dialog.
+  bool? get promptUpdate => switch (_prompt.firstMatch(notes)?.group(1)) {
+    '0' => false,
+    '1' => true,
+    _ => null,
+  };
+
+  bool requiresUpdate(int installedBuild) => installedBuild > 0 && installedBuild < minBuild;
+
+  bool shouldPromptOptional({required bool freelanceVisible}) => promptUpdate ?? (freelanceVisible || !nothingPublic);
+
   /// The notes to show.
-  String get shownNotes => notes.replaceAll(_min, '').trim();
+  String get shownNotes => notes.replaceAll(_min, '').replaceAll(_prompt, '').trim();
 
   /// Nothing in it for everyone: its notes were all about the freelance work
   /// (left out of the public notes, CI then writes «نسخة X من تطبيق مالي»).

@@ -84,7 +84,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final debtOut = p.debtsOut.where((x) => x.key != 'f').fold(0, (a, x) => a + x.actual);
     final freelance = p.debtsOut.where((x) => x.key == 'f').fold(0, (a, x) => a + x.actual);
     final debtIn = p.debtsIn.fold(0, (a, x) => a + x.actual);
-    final inc = p.income.fold(0, (a, x) => a + x.actual);
+    final inc = p.income.fold(0, (a, x) => a + x.expected);
     final exp = p.expenses.fold(0, (a, x) => a + x.actual);
     return Scaffold(
       appBar: AppBar(
@@ -359,6 +359,7 @@ class _Lines extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final total = lines.fold(0, (a, x) => a + x.actual);
+    final isIncome = kind == TxnKind.income;
     return Card(
       child: ExpansionTile(
         key: PageStorageKey('budget-lines-$title'),
@@ -401,7 +402,12 @@ class _Lines extends StatelessWidget {
                         if (l.limit != null && l.average > 0) 'المتوسط ${formatMoney(l.average)}',
                         if (current && l.done > 0) 'حتى الآن ${formatMoney(l.done)}',
                         if (current && l.done > 0 && l.left > 0) 'الباقي ${formatMoney(l.left)}',
-                        if (current && l.done > 0 && l.left == 0 && !(l.limit != null && l.done > l.limit!)) 'مكتمل ✓',
+                        if (current &&
+                            l.done > 0 &&
+                            l.left == 0 &&
+                            !(isIncome && l.done > l.expected) &&
+                            !(l.limit != null && l.done > l.limit!))
+                          'مكتمل ✓',
                         if (current && l.limit != null && l.done > l.limit!)
                           'تجاوزت الحد بـ ${formatMoney(l.done - l.limit!)}',
                         if (l.key == 'w')
@@ -409,10 +415,15 @@ class _Lines extends StatelessWidget {
                       ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (current && l.expected > 0)
+                    if (current && isIncome && l.done > l.expected)
+                      Text(
+                        'زيادة عن المتوقع ${formatMoney(l.done - l.expected)}',
+                        style: theme.textTheme.bodySmall?.copyWith(color: _incomeSurplusColor(context)),
+                      ),
+                    if (current && (l.expected > 0 || (isIncome && l.done > 0)))
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: ProgressSplit(done: l.done, total: l.limit ?? l.expected),
+                        child: ProgressSplit(done: l.done, total: l.limit ?? l.expected, income: isIncome),
                       ),
                   ],
                 ),
@@ -457,77 +468,120 @@ Future<void> _editLine(
   }
 
   var onlyThis = fixed && s.planFixedMonthOnly(l.key, month);
+  String? error;
+  var saving = false;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (c) => StatefulBuilder(
       builder: (c, set) => Padding(
         padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(c).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 10,
-          children: [
-            Text('المتوقع: ${l.name}', style: Theme.of(c).textTheme.titleMedium),
-            if (!adding)
-              Text('التلقائي ${formatMoney(fixed ? l.auto : l.expected)}', style: Theme.of(c).textTheme.bodySmall),
-            if (kind != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    label: Text('المتوسط الشهري منذ البداية ${formatMoney(avg)}', style: const TextStyle(fontSize: 12)),
-                    onPressed: () => use(avg),
-                  ),
-                  ActionChip(
-                    label: Text('الشهر السابق ${formatMoney(last)}', style: const TextStyle(fontSize: 12)),
-                    onPressed: () => use(last),
-                  ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Text('المتوقع: ${l.name}', style: Theme.of(c).textTheme.titleMedium),
+              if (!adding)
+                Text('التلقائي ${formatMoney(fixed ? l.auto : l.expected)}', style: Theme.of(c).textTheme.bodySmall),
+              if (kind != null)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ActionChip(
+                      label: Text('المتوسط الشهري منذ البداية ${formatMoney(avg)}', style: const TextStyle(fontSize: 12)),
+                      onPressed: () => use(avg),
+                    ),
+                    ActionChip(
+                      label: Text('الشهر السابق ${formatMoney(last)}', style: const TextStyle(fontSize: 12)),
+                      onPressed: () => use(last),
+                    ),
+                  ],
+                ),
+              TextField(
+                controller: amount,
+                autofocus: true,
+                onTap: () => cursorToEnd(amount),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                enabled: !saving,
+                decoration: InputDecoration(labelText: 'المبلغ المتوقع في الشهر', suffixText: 'ر.س', errorText: error),
+                onChanged: (_) {
+                  if (error != null) set(() => error = null);
+                },
+              ),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: true, label: Text('${formatMonth(month)} فقط')),
+                  const ButtonSegment(value: false, label: Text('وكل الأشهر القادمة')),
                 ],
+                selected: {onlyThis},
+                onSelectionChanged: saving ? null : (v) => set(() => onlyThis = v.first),
               ),
-            TextField(
-              controller: amount,
-              autofocus: true,
-              onTap: () => cursorToEnd(amount),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'المبلغ المتوقع في الشهر', suffixText: 'ر.س'),
-            ),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: true, label: Text('${formatMonth(month)} فقط')),
-                const ButtonSegment(value: false, label: Text('وكل الأشهر القادمة')),
-              ],
-              selected: {onlyThis},
-              onSelectionChanged: (v) => set(() => onlyThis = v.first),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final v = parseMoney(amount.text);
-                if (v == null || v < 0) return;
-                await s.setPlanFixed(l.key, v, month: month, onlyThis: onlyThis);
-                if (c.mounted) Navigator.pop(c);
-              },
-              child: const Text('حفظ'),
-            ),
-            if (fixed)
-              OutlinedButton(
-                onPressed: () async {
-                  await s.setPlanFixed(l.key, null, month: month, onlyThis: true);
-                  if (!onlyThis) await s.setPlanFixed(l.key, null, month: month);
-                  if (c.mounted) Navigator.pop(c);
+              FilledButton(
+                onPressed: saving ? null : () async {
+                  if (saving) return;
+                  final input = normalizeMoneyInput(amount.text);
+                  final value = RegExp(r'^0+(?:\.0+)?$').hasMatch(input) ? 0 : parseMoney(amount.text);
+                  if (value == null) {
+                    set(() => error = 'أدخل صفراً أو مبلغاً صحيحاً أكبر منه');
+                    return;
+                  }
+                  set(() {
+                    saving = true;
+                    error = null;
+                  });
+                  try {
+                    await s.setPlanFixed(l.key, value, month: month, onlyThis: onlyThis);
+                    if (c.mounted) {
+                      Navigator.pop(c);
+                      showMessage(onlyThis ? 'حُفظ المتوقع لهذا الشهر' : 'حُفظ المتوقع لهذا الشهر والأشهر القادمة');
+                    }
+                  } catch (_) {
+                    if (c.mounted) {
+                      set(() {
+                        saving = false;
+                        error = 'تعذّر إكمال الحفظ. راجع الميزانية قبل إعادة المحاولة.';
+                      });
+                    }
+                  }
                 },
-                child: const Text('رجوع للتلقائي'),
+                child: Text(saving ? 'جارٍ الحفظ…' : 'حفظ المتوقع'),
               ),
-            if (limit && l.categoryId != null)
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(c);
-                  editBudget(context, s.budgetFor(l.categoryId), categoryId: l.categoryId, amount: l.average);
-                },
-                child: Text(s.budgetFor(l.categoryId) == null ? 'ضع حداً لهذا التصنيف' : 'عدّل حد هذا التصنيف'),
-              ),
-          ],
+              if (fixed)
+                OutlinedButton(
+                  onPressed: saving ? null : () async {
+                    if (saving) return;
+                    set(() => saving = true);
+                    try {
+                      await s.setPlanFixed(l.key, null, month: month, onlyThis: true);
+                      if (!onlyThis) await s.setPlanFixed(l.key, null, month: month);
+                      if (c.mounted) {
+                        Navigator.pop(c);
+                        showMessage('أُعيد حساب المتوقع تلقائيًا');
+                      }
+                    } catch (_) {
+                      if (c.mounted) {
+                        set(() {
+                          saving = false;
+                          error = 'تعذّر تغيير طريقة الحساب. راجع الميزانية قبل إعادة المحاولة.';
+                        });
+                      }
+                    }
+                  },
+                  child: const Text('رجوع للتلقائي'),
+                ),
+              if (limit && l.categoryId != null)
+                TextButton(
+                  onPressed: saving ? null : () {
+                    Navigator.pop(c);
+                    editBudget(context, s.budgetFor(l.categoryId), categoryId: l.categoryId, amount: l.average);
+                  },
+                  child: Text(s.budgetFor(l.categoryId) == null ? 'ضع حداً لهذا التصنيف' : 'عدّل حد هذا التصنيف'),
+                ),
+            ],
+          ),
         ),
       ),
     ),
@@ -624,7 +678,10 @@ class _BudgetFormState extends State<_BudgetForm> {
       return;
     }
     await s.saveBudget(Budget(id: widget.existing?.id ?? newId(), categoryId: _categoryId!, amount: amount));
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      Navigator.pop(context);
+      showMessage('حُفظ الحد الشهري');
+    }
   }
 
   @override
@@ -687,11 +744,14 @@ class _BudgetFormState extends State<_BudgetForm> {
   }
 }
 
-/// A bar of [total]: green what is done, light grey what is left of it, and
-/// red what went over it.
+Color _incomeSurplusColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF81C784) : const Color(0xFF1B5E20);
+
+/// A bar showing actual progress, the remainder and any amount above the target.
 class ProgressSplit extends StatelessWidget {
   final int done, total;
-  const ProgressSplit({super.key, required this.done, required this.total});
+  final bool income;
+  const ProgressSplit({super.key, required this.done, required this.total, this.income = false});
 
   @override
   Widget build(BuildContext context) {
@@ -709,7 +769,7 @@ class ProgressSplit extends StatelessWidget {
         children: [
           if (inside > 0) part(inside, incomeColor),
           if (left > 0) part(left, Theme.of(context).colorScheme.outlineVariant),
-          if (over > 0) part(over, expenseColor),
+          if (over > 0) part(over, income ? _incomeSurplusColor(context) : expenseColor),
         ],
       ),
     );
@@ -732,7 +792,8 @@ class _MonthCharts extends StatelessWidget {
     final debts = p.debtsOut.where((x) => x.key != 'f').toList();
     Widget bar(String label, List<PlanLine> l, String verb) {
       final d = done(l), t = all(l);
-      if (t == 0) return const SizedBox();
+      final isIncome = verb == 'وصل';
+      if (t == 0 && !(isIncome && d > 0)) return const SizedBox();
       return Padding(
         padding: const EdgeInsets.only(top: 10),
         child: Column(
@@ -742,18 +803,21 @@ class _MonthCharts extends StatelessWidget {
               children: [
                 Expanded(child: Text(label)),
                 Text(
-                  d > t && verb == 'صُرف'
+                  d > t && isIncome
+                      ? 'زيادة عن المتوقع ${formatMoney(d - t)}'
+                      : d > t && verb == 'صُرف'
                       ? 'صُرف ${formatMoney(d)}، زاد ${formatMoney(d - t)}'
                       : d >= t
                       ? 'مكتمل ✓'
                       : '$verb ${formatMoney(d)} من ${formatMoney(t)}',
-                  style: theme.textTheme.bodySmall,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: isIncome && d > t ? _incomeSurplusColor(context) : null,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 4),
-            // More income than expected is not «over»: the bar is all green.
-            ProgressSplit(done: d, total: verb == 'وصل' && d > t ? d : t),
+            ProgressSplit(done: d, total: t, income: isIncome),
           ],
         ),
       );

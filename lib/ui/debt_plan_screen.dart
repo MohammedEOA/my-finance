@@ -6,6 +6,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import 'debt_detail_screen.dart';
+import 'debt_due_date.dart';
 import 'widgets.dart';
 
 /// A month-by-month payment plan for debts that have no fixed schedule:
@@ -53,7 +54,7 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
   }
 
   /// A debt paid in full on a set date (no plan of its own): fixed in its month, like an installment.
-  static bool _onDate(Debt d) => d.mode == DebtMode.lump && d.dueDate != null && d.plan.isEmpty;
+  static bool _onDate(Debt d) => d.hasFullDueDate && d.plan.isEmpty;
 
   /// Installments of scheduled debts falling in [m] (still unpaid), and debts due in full then.
   List<(Debt, int)> _scheduledIn(AppState s, DateTime m) {
@@ -79,6 +80,8 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final theme = Theme.of(context);
     final months = _monthsFor(s);
     if (_month >= months.length) _month = 0;
@@ -172,8 +175,20 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
-                  for (final d in free)
+                  for (final d in free) ...[
                     _PlanRow(key: ValueKey('${d.id}-${FinanceQueries.monthKey(month)}'), debt: d, month: month),
+                    if (d.hasFullDueDate && d.plan.isNotEmpty)
+                      ListTile(
+                        dense: true,
+                        title: Text('موعد ${d.person} · ${formatShortDate(d.dueDate!)}'),
+                        subtitle: const Text('يوجد توزيع شهري لهذا الدين'),
+                        trailing: IconButton(
+                          tooltip: 'تعديل الموعد',
+                          onPressed: () => editFullDebtDueDate(context, d),
+                          icon: const Icon(Icons.edit_calendar_outlined),
+                        ),
+                      ),
+                  ],
                   if (scheduled.isNotEmpty) ...[
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -183,8 +198,24 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                       ListTile(
                         dense: true,
                         title: Text(x.$1.person),
-                        subtitle: _onDate(x.$1) ? Text('سداد كامل · موعده ${formatShortDate(x.$1.dueDate!)}') : null,
-                        trailing: AmountText(x.$2),
+                        subtitle: _onDate(x.$1)
+                            ? Text(x.$1.dueDate!.isBefore(today)
+                                ? 'سداد كامل · متأخر منذ ${formatShortDate(x.$1.dueDate!)}'
+                                : 'سداد كامل · موعده ${formatShortDate(x.$1.dueDate!)}')
+                            : null,
+                        trailing: _onDate(x.$1)
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AmountText(x.$2),
+                                  IconButton(
+                                    tooltip: 'تعديل الموعد',
+                                    onPressed: () => editFullDebtDueDate(context, x.$1),
+                                    icon: const Icon(Icons.edit_calendar_outlined),
+                                  ),
+                                ],
+                              )
+                            : AmountText(x.$2),
                         onTap: () =>
                             Navigator.of(context)
                                 .push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: x.$1.id))),
@@ -319,7 +350,7 @@ class _PlanRowState extends State<_PlanRow> {
     final v = _value;
     final s = context.read<AppState>();
     final d = s.debt(widget.debt.id) ?? widget.debt;
-    if (v == null || v == (s.planOf(d)[_key] ?? 0)) return;
+    if ((d.hasFullDueDate && d.plan.isEmpty) || v == null || v == (s.planOf(d)[_key] ?? 0)) return;
     await s.setDebtPlan(d, _key, v);
   }
 

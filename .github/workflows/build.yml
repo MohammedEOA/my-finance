@@ -76,6 +76,26 @@ jobs:
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk my-finance.apk
 
+      - name: Verify update signature
+        env:
+          PREVIOUS_APK: https://github.com/MohammedEOA/my-finance-releases/releases/latest/download/my-finance.apk
+        run: |
+          set -o pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$signer"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/previous.apk" "$PREVIOUS_APK"
+          cert_digest() {
+            "$signer" verify --print-certs "$1" |
+              sed -nE 's/^.*[Ss]igner.*certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\1/p' |
+              tr 'A-F' 'a-f' | sort -u
+          }
+          previous=$(cert_digest "$RUNNER_TEMP/previous.apk")
+          current=$(cert_digest my-finance.apk)
+          test -n "$previous" && test "$previous" = "$current" || {
+            echo "The APK signature does not match the currently published build."
+            exit 1
+          }
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -112,6 +132,8 @@ jobs:
           [ -n "$ok" ] || { echo "Could not read the previous release: $out"; exit 1; }
           # «إلزامي» on the commit's first line, never «غير إلزامي» (.github/scripts, tested in test/ci_scripts_test.dart).
           min=$(.github/scripts/min_build.sh "$body" "$COMMIT_MSG" "${{ github.run_number }}")
+          prompt=$(bash .github/scripts/prompt_update.sh "$COMMIT_MSG")
+          notes="$notes"$'\n\n'"prompt_update: $prompt"
           [ -z "$min" ] || notes="$notes"$'\n\n'"min_build: $min"
           for i in 1 2 3; do
             gh release create "build-${{ github.run_number }}" my-finance.apk \
