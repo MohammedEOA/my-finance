@@ -38,8 +38,8 @@ class _DebtsScreenState extends State<DebtsScreen> {
                     MaterialPageRoute(
                       builder: (_) => DebtPlanScreen(
                         direction: DefaultTabController.of(context).index == 0
-                            ? DebtDirection.owedToMe
-                            : DebtDirection.iOwe,
+                            ? DebtDirection.iOwe
+                            : DebtDirection.owedToMe,
                       ),
                     ),
                   ),
@@ -52,15 +52,15 @@ class _DebtsScreenState extends State<DebtsScreen> {
               ],
               bottom: const TabBar(
                 tabs: [
-                  Tab(text: 'لي (عند الناس)'),
                   Tab(text: 'عليّ (للناس)'),
+                  Tab(text: 'لي (عند الناس)'),
                 ],
               ),
             ),
             floatingActionButton: FloatingActionButton.extended(
               heroTag: 'add-debt',
               onPressed: () {
-                final dir = DefaultTabController.of(context).index == 0 ? DebtDirection.owedToMe : DebtDirection.iOwe;
+                final dir = DefaultTabController.of(context).index == 0 ? DebtDirection.iOwe : DebtDirection.owedToMe;
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => DebtFormScreen(direction: dir)));
               },
               icon: const Icon(Icons.add),
@@ -68,8 +68,8 @@ class _DebtsScreenState extends State<DebtsScreen> {
             ),
             body: TabBarView(
               children: [
-                _DebtList(direction: DebtDirection.owedToMe, showClosed: _showClosed),
                 _DebtList(direction: DebtDirection.iOwe, showClosed: _showClosed),
+                _DebtList(direction: DebtDirection.owedToMe, showClosed: _showClosed),
               ],
             ),
           );
