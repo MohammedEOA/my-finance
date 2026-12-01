@@ -1004,6 +1004,7 @@ String freelanceCostMessage(AppState s, MishwarStore? trips, String name, int v,
 Future<void> freelanceCostSheet(BuildContext context, MishwarStore? trips, Txn c) async {
   final s = context.read<AppState>();
   final name = Freelance.costName(c);
+  final text = freelanceCostMessage(s, trips, name, c.amount, Freelance.costWeek(c), s.costTime(c));
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -1017,6 +1018,15 @@ Future<void> freelanceCostSheet(BuildContext context, MishwarStore? trips, Txn c
           children: [
             Text('منصرف: $name', style: Theme.of(b).textTheme.titleMedium),
             Text('${formatMoney(c.amount)} · ${s.account(c.accountId)?.name ?? ''} · ${formatShortDate(c.date)}'),
+            // The message as it will be copied, to look at first.
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(b).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SelectableText(text, style: Theme.of(b).textTheme.bodyLarge),
+            ),
             FilledButton.tonalIcon(
               onPressed: () => Navigator.pop(b, 'copy'),
               icon: const Icon(Icons.copy, size: 18),
@@ -1041,7 +1051,6 @@ Future<void> freelanceCostSheet(BuildContext context, MishwarStore? trips, Txn c
   if (!context.mounted) return;
   switch (choice) {
     case 'copy':
-      final text = freelanceCostMessage(s, trips, name, c.amount, Freelance.costWeek(c), s.costTime(c));
       await Clipboard.setData(ClipboardData(text: text));
       showMessage('نُسخت الرسالة');
     case 'edit':
