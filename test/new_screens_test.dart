@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/main.dart' show appTheme;
@@ -522,22 +523,77 @@ void main() {
     expect(s.budgets.length, 2);
   });
 
+  testWidgets('budget: a finished month shows what was expected against what happened', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    final last = DateTime(now.year, now.month - 1);
+    final cat = s.categoriesOf(TxnKind.expense).first;
+    await tester.runAsync(
+      () => s.saveTxn(
+        Txn(
+          id: 'past',
+          kind: TxnKind.expense,
+          amount: 12300,
+          accountId: s.accounts.first.id,
+          categoryId: cat.id,
+          date: DateTime(last.year, last.month, 3),
+        ),
+      ),
+    );
+    await show(tester, s, const BudgetsScreen());
+    expect(find.text('منتهٍ'), findsWidgets);
+    // The newest finished month is the one just before «هذا الشهر».
+    final chip = find.widgetWithText(
+      ChoiceChip,
+      DateFormat(last.year == now.year ? 'MMMM' : 'MMMM y', 'ar').format(last),
+    );
+    await tester.ensureVisible(chip.first);
+    await tester.pumpAndSettle();
+    await tester.tap(chip.first);
+    await tester.pumpAndSettle();
+    expect(find.text('ميزانية ${formatMonth(last)} (منتهٍ)'), findsOneWidget);
+    expect(find.text('المتوقع'), findsWidgets);
+    expect(find.text(cat.name), findsWidgets);
+  });
+
   testWidgets('budget: the chosen month stays after scrolling down and up, months go two years ahead', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     await show(tester, s, const BudgetsScreen());
-    final chips = find.byType(ChoiceChip);
-
-    await tester.tap(chips.at(2));
-    await tester.pumpAndSettle();
     final picked = DateTime(DateTime.now().year, DateTime.now().month + 2);
+    // The chip of that month (finished months come before «هذا الشهر»).
+    final chip = find
+        .widgetWithText(
+          ChoiceChip,
+          DateFormat(picked.year == DateTime.now().year ? 'MMMM' : 'MMMM y', 'ar').format(picked),
+        )
+        .first;
+    // Bring it into the row of months (built as it scrolls).
+    for (
+      var i = 0;
+      i < 10 &&
+          find
+              .widgetWithText(
+                ChoiceChip,
+                DateFormat(picked.year == DateTime.now().year ? 'MMMM' : 'MMMM y', 'ar').format(picked),
+              )
+              .evaluate()
+              .isEmpty;
+      i++
+    ) {
+      await tester.drag(find.byKey(const PageStorageKey('budget-months')), const Offset(150, 0));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
     expect(find.text('الموازنة المتوقعة لشهر ${formatMonth(picked)}'), findsOneWidget);
     await tester.drag(find.byType(ListView).last, const Offset(0, -1500));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView).last, const Offset(0, 3000));
     await tester.pumpAndSettle();
     expect(find.text('الموازنة المتوقعة لشهر ${formatMonth(picked)}'), findsOneWidget);
-    expect(tester.widget<ChoiceChip>(chips.at(2)).selected, isTrue);
-    expect(tester.getRect(chips.at(2)).overlaps(tester.getRect(find.byType(ListView).first)), isTrue);
+    expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+    expect(tester.getRect(chip).overlaps(tester.getRect(find.byType(ListView).first)), isTrue);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/budget_months.png'));
     // Swiping moves to the next month.
     await tester.fling(find.byType(ListView).last, const Offset(400, 0), 1500);
@@ -683,6 +739,7 @@ void main() {
         await tester.pump();
       }
     }
+
     await toRows();
     final boxes = find.byType(Checkbox);
     expect(boxes, findsWidgets);

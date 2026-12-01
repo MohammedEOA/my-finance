@@ -1321,10 +1321,12 @@ void main() {
     expect(find.text('مؤشرات لتحسين ميزانيتك'), findsOneWidget);
     await tester.drag(find.byType(ListView).last, const Offset(0, 900));
     await settle(tester);
-    await tester.tap(find.byType(ChoiceChip).at(1));
+    // Finished months come first; «هذا الشهر» after them.
+    final past = find.text('منتهٍ').evaluate().length;
+    await tester.tap(find.byType(ChoiceChip).at(past + 1));
     await settle(tester);
     expect(find.textContaining('الرصيد أول الشهر'), findsOneWidget);
-    await tester.tap(find.byType(ChoiceChip).first);
+    await tester.tap(find.byType(ChoiceChip).at(past));
     await settle(tester);
     await tester.drag(find.byType(ListView).last, const Offset(0, -900));
     await settle(tester);

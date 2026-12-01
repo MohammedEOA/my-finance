@@ -5,6 +5,7 @@ import '../data/purchases.dart';
 import '../util/format.dart';
 import 'app_state.dart';
 import 'freelance.dart';
+import 'reports.dart';
 
 /// One line of a month's plan: a category, a bill or a debt.
 class PlanLine {
@@ -67,6 +68,30 @@ class PlanLine {
 
   /// Spent above a limit.
   int get over => limit != null && done > limit! ? done - limit! : 0;
+
+  Map<String, Object?> toJson() => {
+    'n': name,
+    'e': expected,
+    'd': done,
+    'b': basis,
+    if (categoryId != null) 'c': categoryId,
+    if (debtId != null) 'debt': debtId,
+    if (limit != null) 'l': limit,
+    if (average != 0) 'a': average,
+    if (key.isNotEmpty) 'k': key,
+  };
+
+  factory PlanLine.fromJson(Map j) => PlanLine(
+    '${j['n'] ?? ''}',
+    (j['e'] as num?)?.toInt() ?? 0,
+    done: (j['d'] as num?)?.toInt() ?? 0,
+    basis: '${j['b'] ?? ''}',
+    categoryId: j['c'] as String?,
+    debtId: j['debt'] as String?,
+    limit: (j['l'] as num?)?.toInt(),
+    average: (j['a'] as num?)?.toInt() ?? 0,
+    key: '${j['k'] ?? ''}',
+  );
 }
 
 /// A month's expected budget.
@@ -97,6 +122,38 @@ class MonthPlan {
   int get outLeft => _left(expenses) + _left(debtsOut);
   int get expensesLeft => _left(expenses);
   int get debtsOutLeft => _left(debtsOut);
+
+  Map<String, Object?> toJson() => {
+    'm': '${month.year}-${month.month}',
+    'start': startBalance,
+    'in': [for (final x in income) x.toJson()],
+    'out': [for (final x in expenses) x.toJson()],
+    'dOut': [for (final x in debtsOut) x.toJson()],
+    'dIn': [for (final x in debtsIn) x.toJson()],
+  };
+
+  factory MonthPlan.fromJson(Map j) {
+    final ym = '${j['m']}'.split('-');
+    List<PlanLine> lines(String k) => [for (final x in (j[k] as List? ?? const [])) PlanLine.fromJson(x as Map)];
+    return MonthPlan(
+      DateTime(int.parse(ym[0]), int.parse(ym[1])),
+      lines('in'),
+      lines('out'),
+      lines('dOut'),
+      lines('dIn'),
+      (j['start'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// A finished month's budget against what really happened: [plan] holds the
+/// expected (as saved on the month's last day the app was open) and the done.
+/// [saved] false: no budget was saved for it (before this was kept), so the
+/// lines are what happened, with each category's limit when one is set.
+class PastBudget {
+  final MonthPlan plan;
+  final bool saved;
+  const PastBudget(this.plan, {required this.saved});
 }
 
 /// A hint to make the budget better.
@@ -115,6 +172,114 @@ class BudgetHint {
 /// recurring income, the debts' payment plans, and each category's usual
 /// spending and income (its limit when one is set).
 extension Forecast on AppState {
+  String get _planHistKey => 'plan_hist_$currentSpaceId';
+
+  /// The budgets kept for each month (`yyyy-MM` → the month's plan).
+  Future<Map<String, MonthPlan>> planHistory() async {
+    try {
+      final raw = await db.getMeta(_planHistKey);
+      if (raw == null) return {};
+      return (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, MonthPlan.fromJson(v as Map)));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Keeps this month's budget as it stands (each time the app opens), so a
+  /// finished month's budget, what was expected against what was spent, stays.
+  Future<void> recordPlan({DateTime? now}) async {
+    final n = now ?? DateTime.now();
+    final raw = await db.getMeta(_planHistKey);
+    final Map<String, Object?> h;
+    try {
+      h = raw == null ? {} : Map<String, Object?>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return;
+    }
+    h[_monthKey(n)] = planFor(DateTime(n.year, n.month), now: n).toJson();
+    if (h.length > 60) {
+      final keys = h.keys.toList()..sort();
+      for (final k in keys.take(h.length - 60)) {
+        h.remove(k);
+      }
+    }
+    await db.setMeta(_planHistKey, jsonEncode(h));
+  }
+
+  /// The finished months to look back on, newest first (up to [count]): those
+  /// with a saved budget, and those with operations.
+  List<DateTime> pastBudgetMonths(Map<String, MonthPlan> saved, {int count = 12, DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final thisMonth = DateTime(n.year, n.month);
+    final out = <DateTime>[];
+    for (var i = 1; i <= count; i++) {
+      final m = DateTime(thisMonth.year, thisMonth.month - i);
+      if (saved.containsKey(_monthKey(m)) || txnsInMonth(m).isNotEmpty) out.add(m);
+    }
+    return out;
+  }
+
+  /// A finished month's budget: the saved one, or what happened in it.
+  PastBudget pastBudget(DateTime month, Map<String, MonthPlan> saved) {
+    final m = DateTime(month.year, month.month);
+    final kept = saved[_monthKey(m)];
+    if (kept != null) {
+      // What each category really took, to the month's last operation (the
+      // budget was saved when the app was last opened in the month).
+      List<PlanLine> fix(List<PlanLine> l, TxnKind kind) => [
+        for (final x in l)
+          x.categoryId == null || !x.key.startsWith('c:')
+              ? x
+              : PlanLine(
+                  x.name,
+                  x.expected,
+                  done: _doneIn(x.categoryId!, kind, m),
+                  basis: x.basis,
+                  categoryId: x.categoryId,
+                  debtId: x.debtId,
+                  limit: x.limit,
+                  average: x.average,
+                  key: x.key,
+                ),
+      ];
+      return PastBudget(
+        MonthPlan(
+          m,
+          fix(kept.income, TxnKind.income),
+          fix(kept.expenses, TxnKind.expense),
+          kept.debtsOut,
+          kept.debtsIn,
+          kept.startBalance,
+        ),
+        saved: true,
+      );
+    }
+    final list = txnsInMonth(m);
+    PlanLine line(MapEntry<Category, int> e, {bool limits = false}) {
+      final limit = limits ? budgetFor(e.key.id)?.amount : null;
+      return PlanLine(
+        e.key.name,
+        limit ?? e.value,
+        done: e.value,
+        basis: limit != null ? 'حد' : 'فعلي',
+        categoryId: e.key.id,
+        limit: limit,
+      );
+    }
+
+    return PastBudget(
+      MonthPlan(
+        m,
+        [for (final e in byCategory(list, TxnKind.income)) line(e)],
+        [for (final e in byCategory(list, TxnKind.expense)) line(e, limits: true)],
+        [for (final e in repaymentsByPerson(list)) PlanLine(e.key, e.value, done: e.value, basis: 'دين')],
+        const [],
+        balanceAt(DateTime(m.year, m.month, 0)),
+      ),
+      saved: false,
+    );
+  }
+
   static bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month;
 
   static String _monthKey(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
@@ -373,8 +538,12 @@ extension Forecast on AppState {
     final avg = (sum / (months < 1 ? 1 : months) / 100).round() * 100; // whole riyals
     final last = txnsInMonth(DateTime(n.year, n.month - 1))
         .where(
-          (t) => t.kind == kind && t.categoryId == categoryId && t.debtId == null &&
-              !t.id.startsWith('r-') && !isAdjustment(t),
+          (t) =>
+              t.kind == kind &&
+              t.categoryId == categoryId &&
+              t.debtId == null &&
+              !t.id.startsWith('r-') &&
+              !isAdjustment(t),
         )
         .fold(0, (a, t) => a + t.amount);
     return (avg, last);
@@ -556,7 +725,14 @@ extension Forecast on AppState {
       for (final x in l)
         if (planFixed(x.key, m) case final v?) x.withExpected(v, keepBaseline: keepBaseline) else x,
     ];
-    return MonthPlan(m, fixed(income, keepBaseline: true), fixed(expenses), fixed(out), fixed(inn), startBalance ?? totalBalance);
+    return MonthPlan(
+      m,
+      fixed(income, keepBaseline: true),
+      fixed(expenses),
+      fixed(out),
+      fixed(inn),
+      startBalance ?? totalBalance,
+    );
   }
 
   /// This month and the [count] − 1 after it, each starting from the last one's end.

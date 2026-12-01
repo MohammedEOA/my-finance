@@ -1032,6 +1032,62 @@ void main() {
     expect(s.outlookSeries([now], h).single, s.monthOutlook().balanceAfter);
   });
 
+  test('a finished month keeps its budget: expected against what was spent', () async {
+    final acc = s.accounts.first.id;
+    final cat = s.categoriesOf(TxnKind.expense).first;
+    final now = DateTime.now();
+    final last = DateTime(now.year, now.month - 1);
+    await s.saveBudget(Budget(id: 'b', categoryId: cat.id, amount: 50000));
+    await s.saveTxn(
+      Txn(
+        id: 'x1',
+        kind: TxnKind.expense,
+        amount: 30000,
+        accountId: acc,
+        categoryId: cat.id,
+        date: DateTime(last.year, last.month, 10),
+      ),
+    );
+    // Saved while that month was the current one (as when the app opened then).
+    await s.recordPlan(now: DateTime(last.year, last.month, 12));
+    // Spent later in that month, after it was saved: counted as done.
+    await s.saveTxn(
+      Txn(
+        id: 'x2',
+        kind: TxnKind.expense,
+        amount: 40000,
+        accountId: acc,
+        categoryId: cat.id,
+        date: DateTime(last.year, last.month, 20),
+      ),
+    );
+    await s.saveBudget(Budget(id: 'b', categoryId: cat.id, amount: 90000));
+    final saved = await s.planHistory();
+    expect(s.pastBudgetMonths(saved), contains(last));
+    final b = s.pastBudget(last, saved);
+    expect(b.saved, isTrue);
+    final line = b.plan.expenses.firstWhere((x) => x.categoryId == cat.id);
+    expect(line.expected, 50000, reason: 'the limit of then, not the one set later');
+    expect(line.done, 70000);
+
+    // An earlier month with no saved budget: what happened, with the limit.
+    final before = DateTime(now.year, now.month - 2);
+    await s.saveTxn(
+      Txn(
+        id: 'x3',
+        kind: TxnKind.expense,
+        amount: 10000,
+        accountId: acc,
+        categoryId: cat.id,
+        date: DateTime(before.year, before.month, 5),
+      ),
+    );
+    final old = s.pastBudget(before, saved);
+    expect(old.saved, isFalse);
+    expect(old.plan.expenses.single.done, 10000);
+    expect(old.plan.expenses.single.expected, 90000);
+  });
+
   test('freelance income added from the add button shows in the freelance list', () async {
     final acc = s.accounts.first.id;
     final cat = s.freelanceIncomeCategory!;

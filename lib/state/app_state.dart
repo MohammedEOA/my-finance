@@ -8,6 +8,7 @@ import '../data/models.dart';
 import '../data/purchases.dart';
 import '../util/error_log.dart';
 import '../util/format.dart';
+import 'forecast.dart';
 import 'freelance.dart';
 import 'statement.dart';
 import 'insights.dart';
@@ -550,6 +551,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     notifyListeners();
     try {
       await recordOutlook();
+      await recordPlan();
       await sendMonthSummary();
       await remindZakat();
     } catch (e, st) {
