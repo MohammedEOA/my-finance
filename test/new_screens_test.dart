@@ -676,6 +676,14 @@ void main() {
     await show(tester, s, ReconcileScreen(accountId: acc));
     await tester.enterText(find.byType(TextField).first, '1000');
     await tester.pump();
+    // The rows are under the cards (the unreconciled-months warning, the close card).
+    Future<void> toRows() async {
+      for (var i = 0; i < 20 && find.byType(Checkbox).evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+        await tester.pump();
+      }
+    }
+    await toRows();
     final boxes = find.byType(Checkbox);
     expect(boxes, findsWidgets);
     expect(find.textContaining('الرصيد '), findsWidgets);
@@ -689,8 +697,9 @@ void main() {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_rows.png'));
     // Leave and come back: the tick and the balance written are still there.
     await show(tester, s, ReconcileScreen(accountId: acc));
-    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
     expect(find.text('1000'), findsOneWidget);
+    await toRows();
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
     await tester.tap(find.byTooltip('مسح كل التصحيحات'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('امسح'));
@@ -937,6 +946,11 @@ void main() {
     await show(tester, s, ReconcileScreen(accountId: acc));
     final name = formatMonth(month);
     expect(find.text('إقفال $name'), findsOneWidget);
+    // The warning names the account whose finished month is not closed.
+    final accName = s.account(acc)!.name;
+    final warn = find.textContaining('لم يُطابَق بعد انتهاء الشهر');
+    expect(warn, findsOneWidget);
+    expect(find.descendant(of: find.byType(Card), matching: find.text(accName)), findsWidgets);
     // The bank's balance at the month's end, as in the app: the close button is on.
     final bal = s.accountBalanceAt(acc, DateTime(month.year, month.month + 1, 0));
     final field = find.widgetWithText(
@@ -955,6 +969,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(s.closedThrough(acc), month);
     expect(find.text('أرشيف المطابقة'), findsOneWidget);
+    expect(
+      find.text('آخر مُقفل ${formatMonth(month)}، التالي ${formatMonth(DateTime(month.year, month.month + 1))}'),
+      findsNothing,
+    );
+    expect(s.nextToClose(acc), isNull, reason: 'no finished month left, so not in the warning');
 
     // Its operation can't be changed now.
     await show(tester, s, AddTxnScreen(existing: s.txns.firstWhere((t) => t.id == 'old')));

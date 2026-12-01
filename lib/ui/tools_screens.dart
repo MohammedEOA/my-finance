@@ -551,6 +551,66 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     );
   }
 
+  /// Accounts with a finished month not yet matched and closed; a tap opens
+  /// that account here.
+  List<Widget> _notReconciled(BuildContext context, AppState s, String? id) {
+    final theme = Theme.of(context);
+    final late = [
+      for (final a in s.activeAccounts)
+        if (s.nextToClose(a.id) case final m?) (a: a, m: m),
+    ];
+    if (late.isEmpty) return const [];
+    return [
+      const SizedBox(height: 8),
+      Card(
+        color: theme.colorScheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: theme.colorScheme.onErrorContainer),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      late.length == 1 ? 'حساب لم يُطابَق بعد انتهاء الشهر' : 'حسابات لم تُطابَق بعد انتهاء الشهر',
+                      style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.onErrorContainer),
+                    ),
+                  ),
+                ],
+              ),
+              for (final x in late)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  selected: x.a.id == id,
+                  title: Text(x.a.name),
+                  subtitle: Text(
+                    s.closedThrough(x.a.id) == null
+                        ? 'لم يُقفل أي شهر بعد، أولها ${formatMonth(x.m)}'
+                        : 'آخر مُقفل ${formatMonth(s.closedThrough(x.a.id)!)}، التالي ${formatMonth(x.m)}',
+                  ),
+                  trailing: x.a.id == id ? const Icon(Icons.check) : const Icon(Icons.chevron_left),
+                  onTap: x.a.id == id
+                      ? null
+                      : () {
+                          setState(() {
+                            _accountId = x.a.id;
+                            _closeBal.clear();
+                            _load();
+                          });
+                          if (_pending != null) _readShared();
+                        },
+                ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
   /// The attached statements against the app.
   Widget _statementCard(BuildContext context, AppState s, String id, StatementCheck? c) {
     final theme = Theme.of(context);
@@ -977,6 +1037,8 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           DropdownButtonFormField<String>(
+            // Rebuilt when an account is picked from the warning below.
+            key: ValueKey(_accountId),
             initialValue: _accountId,
             decoration: const InputDecoration(labelText: 'الحساب'),
             items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
@@ -989,6 +1051,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               if (_pending != null) _readShared();
             },
           ),
+          ..._notReconciled(context, s, id),
           if (_pending != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
