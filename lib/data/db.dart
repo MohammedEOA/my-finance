@@ -27,6 +27,7 @@ const syncedTables = [
   'car_parts',
   'car_logs',
   'shop_history',
+  AppDatabase.kvTable,
 ];
 
 const _sync =
@@ -46,7 +47,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 18,
+        version: 19,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -67,6 +68,7 @@ class AppDatabase {
           await _createV16Schema(db);
           await _createV17Schema(db);
           await _createV18Schema(db);
+          await _createV19Schema(db);
           await seedSpace(db, personalSpace);
         },
         onUpgrade: (db, from, to) async {
@@ -89,10 +91,13 @@ class AppDatabase {
           if (from < 16) await _createV16Schema(db);
           if (from < 17) await _createV17Schema(db);
           if (from < 18) await _createV18Schema(db);
+          if (from < 19) await _createV19Schema(db);
         },
       ),
     );
-    return AppDatabase._(db);
+    final out = AppDatabase._(db);
+    out.kvSpace = await out.getMeta('kv_ready');
+    return out;
   }
 
   static Future<void> _createSchema(Database db) async {
@@ -328,6 +333,16 @@ class AppDatabase {
   }
 
   /// The month a transaction counts for, when not its date's.
+  /// The phone's own data (settings, trips) kept in the cloud too, in the personal space only.
+  static Future<void> _createV19Schema(Database db) async {
+    await db.execute('''
+      CREATE TABLE $kvTable (
+        id TEXT PRIMARY KEY,
+        value TEXT,
+        $_sync,
+        dirty INTEGER NOT NULL DEFAULT 1)''');
+  }
+
   /// Debts kept for someone (أمانة): kind = 'trust'.
   static Future<void> _createV18Schema(Database db) async {
     await db.execute('ALTER TABLE debts ADD COLUMN kind TEXT');
@@ -469,9 +484,131 @@ class AppDatabase {
     return r.isEmpty ? null : r.first['value'] as String?;
   }
 
-  Future<void> setMeta(String key, String? value) => value == null
+  /// Settings and trips go up to the cloud too (see [syncKv]).
+  Future<void> setMeta(String key, String? value) async {
+    final space = kvSpace;
+    final mirrored = space != null && (key == 'prefs' || key == 'mishwar');
+    final old = mirrored && key == 'prefs' ? await getMeta(key) : null;
+    await _setMetaHere(key, value);
+    if (mirrored) await _mirror(space, key, old, value);
+  }
+
+  Future<void> _setMetaHere(String key, String? value) => value == null
       ? db.delete('meta', where: 'key = ?', whereArgs: [key])
       : db.insert('meta', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  // ---------- the phone's own data in the cloud ----------
+
+  /// Settings (prefs, one row each) and trips (one row), in the personal space
+  /// only, so the family never sees them. Bank statements and messages never
+  /// go: they stay on the phone. Nor does the maps key (a secret).
+  static const kvTable = 'device_kv';
+
+  /// The personal space this phone's own data goes up to; null until the
+  /// first sync brought what the cloud already had.
+  String? kvSpace;
+
+  static bool _cloudPref(String k) => !k.startsWith('stmt_');
+
+  static Map<String, String> _prefsOf(String? raw) {
+    if (raw == null) return {};
+    try {
+      return {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': '${e.value}'};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Trips as they go up: without the maps key.
+  static String? _tripsForCloud(String? raw) {
+    if (raw == null) return null;
+    try {
+      return jsonEncode(Map<String, dynamic>.from(jsonDecode(raw) as Map)..remove('maps_key'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _kvId(String space, String key) => '$space|$key';
+
+  Future<void> _putKv(String space, String key, String? value) async {
+    final id = _kvId(space, key);
+    if (value == null) {
+      await _softDelete(kvTable, id);
+    } else {
+      final cur = await db.query(kvTable, where: 'id = ? AND deleted = 0', whereArgs: [id]);
+      if (cur.isNotEmpty && cur.first['value'] == value) return;
+      await _upsert(kvTable, {'id': id, 'value': value}, space);
+    }
+  }
+
+  Future<void> _mirror(String space, String key, String? old, String? value) async {
+    if (key == 'mishwar') {
+      final v = _tripsForCloud(value);
+      if (value == null || v != null) await _putKv(space, 'mishwar', v);
+      return;
+    }
+    final a = _prefsOf(old), b = _prefsOf(value);
+    for (final k in {...a.keys, ...b.keys}) {
+      if (_cloudPref(k) && a[k] != b[k]) await _putKv(space, 'pref:$k', b[k]);
+    }
+  }
+
+  /// Brings the settings and trips here in line with the cloud copy (after a
+  /// pull). The first time on this phone, what the cloud has wins and what
+  /// only this phone has goes up. Returns whether anything here changed.
+  Future<bool> syncKv(String space) async {
+    final first = kvSpace != space;
+    final rows = await db.query(kvTable, where: 'space_id = ?', whereArgs: [space]);
+    final cloud = <String, String?>{
+      for (final r in rows)
+        (r['id'] as String).substring(space.length + 1): r['deleted'] == 1 ? null : r['value'] as String?,
+    };
+    var changed = false;
+
+    final localPrefs = _prefsOf(await getMeta('prefs'));
+    final prefs = Map.of(localPrefs);
+    cloud.forEach((k, v) {
+      if (!k.startsWith('pref:')) return;
+      final key = k.substring(5);
+      if (v == null) {
+        prefs.remove(key);
+      } else {
+        prefs[key] = v;
+      }
+    });
+    if (first) {
+      for (final e in localPrefs.entries) {
+        if (_cloudPref(e.key) && !cloud.containsKey('pref:${e.key}')) await _putKv(space, 'pref:${e.key}', e.value);
+      }
+    }
+    if (!mapEquals(prefs, localPrefs)) {
+      await _setMetaHere('prefs', jsonEncode(prefs));
+      changed = true;
+    }
+
+    final localTrips = await getMeta('mishwar');
+    final cloudTrips = cloud['mishwar'];
+    if (cloudTrips != null && cloudTrips != _tripsForCloud(localTrips)) {
+      final m = Map<String, dynamic>.from(jsonDecode(cloudTrips) as Map);
+      final key = localTrips == null ? null : (jsonDecode(localTrips) as Map)['maps_key'];
+      if (key != null) m['maps_key'] = key;
+      await _setMetaHere('mishwar', jsonEncode(m));
+      changed = true;
+      onTripsFromCloud?.call();
+    } else if (first && cloudTrips == null && localTrips != null && !cloud.containsKey('mishwar')) {
+      await _putKv(space, 'mishwar', _tripsForCloud(localTrips));
+    }
+
+    if (first) {
+      await _setMetaHere('kv_ready', space);
+      kvSpace = space;
+    }
+    return changed;
+  }
+
+  /// Called when trips came from the cloud, so the trips screen reads them again.
+  static void Function()? onTripsFromCloud;
 
   Future<List<Space>> spaces() async =>
       (await db.query('spaces', orderBy: 'kind DESC, rowid')).map(Space.fromMap).toList(); // server order: oldest first
@@ -523,6 +660,7 @@ class AppDatabase {
       await tx.delete(t);
     }
     await tx.delete('meta');
+    kvSpace = null;
     await tx.delete('txn_log');
     await tx.delete('spaces');
     await tx.insert('spaces', {'id': personalSpace, 'name': 'شخصي', 'kind': 'personal'});
@@ -626,15 +764,18 @@ class AppDatabase {
   }
 
   Future<void> _logTxn(
-    String id, String action, Map<String, Object?> before, Map<String, Object?>? after, {
+    String id,
+    String action,
+    Map<String, Object?> before,
+    Map<String, Object?>? after, {
     DatabaseExecutor? executor,
   }) => (executor ?? db).insert('txn_log', {
-        'txn_id': id,
-        'action': action,
-        'at': DateTime.now().toUtc().toIso8601String(),
-        'before': jsonEncode(before),
-        'after': after == null ? null : jsonEncode(after),
-      });
+    'txn_id': id,
+    'action': action,
+    'at': DateTime.now().toUtc().toIso8601String(),
+    'before': jsonEncode(before),
+    'after': after == null ? null : jsonEncode(after),
+  });
 
   /// Edits and deletions, newest first. Deletions made before the log existed
   /// (or that arrived from another phone) come from the deleted rows.
@@ -794,7 +935,8 @@ class AppDatabase {
   Future<Map<String, Object?>> dumpAll() async {
     final trips = await getMeta('mishwar');
     return {
-      for (final t in syncedTables) t: await db.query(t),
+      for (final t in syncedTables)
+        if (t != kvTable) t: await db.query(t),
       'spaces': await db.query('spaces'),
       // Trips (المشاوير) live on this phone only, but go into the backup.
       if (trips != null) 'mishwar': jsonDecode(trips),

@@ -12,6 +12,43 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 void main() {
   sqfliteFfiInit();
 
+  test('settings and trips go up to the personal space and come back on a new phone, without the maps key', () async {
+    Future<AppDatabase> phone() => AppDatabase.open(
+      factory: databaseFactoryFfi,
+      path: '${Directory.systemTemp.createTempSync('kv').path}/p.db',
+    );
+    const space = 'p-me';
+    // The old phone: data from before, the first sync finds the cloud empty.
+    final a = await phone();
+    await a.setMeta('prefs', '{"plan_c:x":"5000","close_acc":"2026-10","stmt_acc":"[1]"}');
+    await a.setMeta('mishwar', '{"trips":[{"id":"t1"}],"maps_key":"SECRET"}');
+    expect(await a.dirtyRows(AppDatabase.kvTable), isEmpty, reason: 'nothing goes before the first sync');
+    expect(await a.syncKv(space), isFalse);
+    final up = {for (final r in await a.dirtyRows(AppDatabase.kvTable)) r['id']: r['value']};
+    expect(up.keys, containsAll(['$space|pref:plan_c:x', '$space|pref:close_acc', '$space|mishwar']));
+    expect(up.keys.any((k) => '$k'.contains('stmt_')), isFalse, reason: 'bank statements stay on the phone');
+    expect('${up['$space|mishwar']}', isNot(contains('SECRET')));
+    // A change afterwards goes up at once.
+    await a.setMeta('prefs', '{"plan_c:x":"7000","close_acc":"2026-10","stmt_acc":"[1]"}');
+    final again = {for (final r in await a.dirtyRows(AppDatabase.kvTable)) r['id']: r['value']};
+    expect(again['$space|pref:plan_c:x'], '7000');
+
+    // The new phone: its own defaults, then the cloud rows arrive by the pull.
+    final b = await phone();
+    await b.setMeta('prefs', '{"theme":"dark"}');
+    for (final r in await a.dirtyRows(AppDatabase.kvTable)) {
+      await b.applyRemote(AppDatabase.kvTable, Map.of(r)..remove('dirty'));
+    }
+    expect(await b.syncKv(space), isTrue);
+    final prefs = await b.getMeta('prefs');
+    expect(prefs, contains('"plan_c:x":"7000"'));
+    expect(prefs, contains('"close_acc":"2026-10"'));
+    expect(prefs, contains('"theme":"dark"'));
+    expect(await b.getMeta('mishwar'), contains('t1'));
+    expect(await b.getMeta('mishwar'), isNot(contains('SECRET')));
+    expect(b.kvSpace, space);
+  });
+
   test('upgrading a version-2 database keeps data and marks it for upload', () async {
     final path = '${Directory.systemTemp.createTempSync('mf').path}/v2.db';
     final f = databaseFactoryFfi;

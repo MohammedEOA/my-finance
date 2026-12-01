@@ -93,6 +93,7 @@ Future<void> main() async {
   MishwarStore.autoPickups = true;
   MishwarStore.onAlerts = (items) => reminders.scheduleTrip(items).catchError((Object e) => logError('trip.alerts', e));
   await trips.load();
+  AppDatabase.onTripsFromCloud = () => unawaited(trips.load());
   await state.keepFreelanceIfUsed(hasTrips: !trips.isEmpty);
   await trips.seedJeddah().catchError((Object e) => logError('districts', e));
   unawaited(SharedIn.init());

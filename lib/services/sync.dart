@@ -300,6 +300,12 @@ class SyncService extends ChangeNotifier {
       await _refreshPeople();
       await _push();
       changed = await _pull() || changed;
+      // Settings and trips: in line with the cloud copy, and what changed here goes up.
+      final personal = await _db.getMeta('personal_space');
+      if (personal != null && !_kvMissing) {
+        changed = await _db.syncKv(personal) || changed;
+        await _push();
+      }
       if (await state.runRecurring(onChanged: () => changed = true) > 0) await _push();
       try {
         await Receipts.uploadPending(_db, state.allTxns);
@@ -430,8 +436,12 @@ class SyncService extends ChangeNotifier {
     }
   }
 
+  /// The server has no table for settings and trips yet (its update not run).
+  bool _kvMissing = false;
+
   Future<bool> _pull() async {
     var changed = false;
+    _kvMissing = false;
     for (final t in syncedTables) {
       var last = int.tryParse(await _db.getMeta('rev_$t') ?? '') ?? 0;
       // A small overlap catches writes that committed out of order.
@@ -444,17 +454,20 @@ class SyncService extends ChangeNotifier {
         } on PostgrestException catch (e) {
           if (!_missingTable(e)) rethrow;
           serverOutdated = true;
+          if (t == AppDatabase.kvTable) _kvMissing = true;
           break;
         }
         for (final r in rows.cast<Map<String, dynamic>>()) {
           final rev = (r['rev'] as num).toInt();
           if (rev > last) last = rev;
-          changed = await _db.applyRemote(
-            t,
-            Map<String, Object?>.of(r)
-              ..remove('rev')
-              ..remove('created_by'),
-          ) || changed;
+          changed =
+              await _db.applyRemote(
+                t,
+                Map<String, Object?>.of(r)
+                  ..remove('rev')
+                  ..remove('created_by'),
+              ) ||
+              changed;
         }
         if (rows.length < 1000) break;
         from = last;
