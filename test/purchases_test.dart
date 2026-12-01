@@ -8,6 +8,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/services/purchases_excel.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/ui/purchases_common.dart' show barcodeChecksumOk, BarcodeConfirm;
 import 'package:my_finance/util/format.dart';
@@ -732,6 +733,14 @@ void main() {
     final next = FinanceQueries.monthKey(DateTime(now.year, now.month + 1));
     await s.setDebtPlan(s.debt('p1')!, next, 0);
     expect(s.debt('p1')!.plan[next], 0);
+    // An amount set by hand in the budget gives way to a change in the plan.
+    final nextMonth = DateTime(now.year, now.month + 1);
+    await s.setDebtPlan(s.debt('p1')!, next, 10000);
+    await s.setPlanFixed('d:p1', 5000, month: nextMonth);
+    expect(s.planFor(nextMonth).debtsOut.where((x) => x.key == 'd:p1').single.expected, 5000);
+    await s.setDebtPlan(s.debt('p1')!, next, 25000);
+    expect(s.planFixed('d:p1', nextMonth), isNull);
+    expect(s.planFor(nextMonth).debtsOut.where((x) => x.key == 'd:p1').single.expected, 25000);
   });
 
   test('products and wishlist go out to Excel and come back with edits and order', () async {

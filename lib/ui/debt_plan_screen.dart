@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/forecast.dart';
 import '../util/format.dart';
 import 'debt_detail_screen.dart';
 import 'debt_due_date.dart';
@@ -161,6 +162,7 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                       ),
                     ),
                   ),
+                  _BudgetCard(month: month, index: _month),
                   if (free.isEmpty && scheduled.isEmpty)
                     const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد ديون مفتوحة.')),
                   if (free.isNotEmpty)
@@ -199,9 +201,11 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                         dense: true,
                         title: Text(x.$1.person),
                         subtitle: _onDate(x.$1)
-                            ? Text(x.$1.dueDate!.isBefore(today)
-                                ? 'سداد كامل · متأخر منذ ${formatShortDate(x.$1.dueDate!)}'
-                                : 'سداد كامل · موعده ${formatShortDate(x.$1.dueDate!)}')
+                            ? Text(
+                                x.$1.dueDate!.isBefore(today)
+                                    ? 'سداد كامل · متأخر منذ ${formatShortDate(x.$1.dueDate!)}'
+                                    : 'سداد كامل · موعده ${formatShortDate(x.$1.dueDate!)}',
+                              )
                             : null,
                         trailing: _onDate(x.$1)
                             ? Row(
@@ -420,6 +424,77 @@ class _PlanRowState extends State<_PlanRow> {
                 }
               },
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The month's budget beside the plan: what comes in, what goes out, what the
+/// debts take and what is left, so payments are spread to fit. It is the
+/// budget itself, so a change in the plan shows here and there at once.
+class _BudgetCard extends StatelessWidget {
+  final DateTime month;
+  final int index; // months after this one
+  const _BudgetCard({required this.month, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final p = s.plans(count: index + 1).last;
+    int sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.expected);
+    final income = p.incomeTotal;
+    final spend = sum(p.expenses);
+    final debts = sum(p.debtsOut);
+    final end = p.endBalance;
+    final share = income > 0 ? (debts * 100 / income).round() : null;
+    Widget row(String label, int v, {Color? color, bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Text(
+            formatMoney(v),
+            style: TextStyle(color: color, fontWeight: bold ? FontWeight.bold : null),
+          ),
+        ],
+      ),
+    );
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('ميزانية ${formatMonth(month)}', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            if (index > 0) row('الرصيد أول الشهر', p.startBalance),
+            row('الدخل المتوقع', income, color: incomeColor),
+            row('المصروفات والفواتير', spend, color: expenseColor),
+            row('سداد الديون', debts, color: expenseColor),
+            const Divider(height: 12),
+            row(
+              index == 0 ? 'يتبقى في نهاية الشهر' : 'يتبقى في نهاية الشهر (مع ما قبله)',
+              end,
+              color: end < 0 ? expenseColor : incomeColor,
+              bold: true,
+            ),
+            if (share != null && debts > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  share > 40 ? 'الديون $share% من الدخل، والأفضل ألا تتجاوز 40%' : 'الديون $share% من الدخل',
+                  style: theme.textTheme.bodySmall?.copyWith(color: share > 40 ? expenseColor : null),
+                ),
+              ),
+            if (end < 0)
+              Text(
+                'لا يكفي هذا الشهر: خفّف سداد بعض الديون أو انقله لشهر لاحق.',
+                style: theme.textTheme.bodySmall?.copyWith(color: expenseColor),
+              ),
           ],
         ),
       ),

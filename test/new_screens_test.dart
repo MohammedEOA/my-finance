@@ -283,6 +283,9 @@ void main() {
     expect(find.text('أقساط مجدولة في هذا الشهر'), findsOneWidget);
     expect(find.text('ماجد'), findsOneWidget);
     expect(find.textContaining('سداد كامل · موعده'), findsOneWidget);
+    // The month's budget sits beside the plan.
+    expect(find.textContaining('ميزانية '), findsOneWidget);
+    expect(find.text('سداد الديون'), findsOneWidget);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/debt_plan_lump.png'));
   });
 

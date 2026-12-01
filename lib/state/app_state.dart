@@ -2626,6 +2626,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _db.updateRows('debts', [
       {'id': d.id, 'plan': clean.isEmpty ? null : jsonEncode(clean)},
     ]);
+    // The budget follows the plan: an amount set by hand for this debt there gives way.
+    for (final k in prefs.keys.toList()) {
+      if (k == 'plan_d:${d.id}' || k.startsWith('plan_d:${d.id}_')) await setPref(k, null);
+    }
     await _afterLocalChange();
   }
 
