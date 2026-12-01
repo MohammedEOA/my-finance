@@ -60,24 +60,24 @@ class RecurringList extends StatelessWidget {
               children: [
                 ListTile(
                   leading: r.kind == TxnKind.transfer
-                  ? const CircleAvatar(child: Icon(Icons.swap_horiz))
-                  : CategoryAvatar(
-                      icon: s.category(r.categoryId)?.icon ?? 'other_out',
-                      color: s.category(r.categoryId)?.color ?? 0xFF9E9E9E,
-                    ),
-              title: Text(billName(s, r)),
-              subtitle: Text(
-                r.active
-                    ? '${r.frequencyLabel} · القادم ${formatShortDate(r.nextDate)}${s.billWaitsSalary(r)
-                              ? ' · بانتظار الراتب'
-                              : s.billAfterSalary(r)
-                              ? ' · بعد الراتب'
-                              : ''}'
-                          '${r.kind == TxnKind.expense && r.frequency != Frequency.yearly ? '\nفي السنة ${formatMoney(s.yearlyCost(r))}' : ''}'
-                          '${r.timesLeft != null ? ' · متبقي ${r.timesLeft} من المرات' : ''}'
-                    : '${r.frequencyLabel} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
-              ),
-              trailing: AmountText(r.amount, kind: r.kind),
+                      ? const CircleAvatar(child: Icon(Icons.swap_horiz))
+                      : CategoryAvatar(
+                          icon: s.category(r.categoryId)?.icon ?? 'other_out',
+                          color: s.category(r.categoryId)?.color ?? 0xFF9E9E9E,
+                        ),
+                  title: Text(billName(s, r)),
+                  subtitle: Text(
+                    r.active
+                        ? '${r.frequencyLabel} · القادم ${formatShortDate(r.nextDate)}${s.billWaitsSalary(r)
+                                  ? ' · بانتظار الراتب'
+                                  : s.billAfterSalary(r)
+                                  ? ' · بعد الراتب'
+                                  : ''}'
+                              '${r.kind == TxnKind.expense && r.frequency != Frequency.yearly ? '\nفي السنة ${formatMoney(s.yearlyCost(r))}' : ''}'
+                              '${r.timesLeft != null ? ' · متبقي ${r.timesLeft} من المرات' : ''}'
+                        : '${r.frequencyLabel} · ${r.endDate != null && r.nextDate.isAfter(r.endDate!) ? 'انتهت' : 'موقوف'}',
+                  ),
+                  trailing: AmountText(r.amount, kind: r.kind),
                   onTap: () => openRecurringForm(context, r),
                 ),
                 if (r.confirm && r.fromCategory) _BillExtraActions(bill: r),
@@ -267,7 +267,8 @@ class _RecurringFormState extends State<RecurringForm> {
       confirm: _confirm,
       fromCategory: _confirm && _kind == TxnKind.expense && _fromCategory,
       snoozeDate: e != null && dayString(e.nextDate) == dayString(_start) ? e.snoozeDate : null,
-      partial: e?.partial ?? 0,
+      // Paid in parts belongs to its date: a new date starts with nothing paid.
+      partial: e != null && dayString(e.nextDate) == dayString(_start) ? e.partial : 0,
       arrears: e?.arrears ?? 0,
     );
     if (_once) {
@@ -552,29 +553,29 @@ class _BillExtraActions extends StatelessWidget {
     final r = bill;
     return Column(
       children: [
-          for (final previous in [true, false])
-            if ((previous ? s.billPrevExtra(r) : s.billExtra(r)) > 0)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    showDragHandle: true,
-                    builder: (_) => ChangeNotifierProvider.value(
-                      value: context.read<AppState>(),
-                      child: _ExtraSheet(bill: r, previous: previous),
-                    ),
-                  ),
-                  icon: const Icon(Icons.call_split, size: 18),
-                  label: Text(
-                    previous
-                        ? 'زيادة المرة السابقة (${formatMoney(s.billPrevExtra(r))}): ماذا أفعل بها؟'
-                        : 'ماذا أفعل بالزيادة (${formatMoney(s.billExtra(r))})؟',
+        for (final previous in [true, false])
+          if ((previous ? s.billPrevExtra(r) : s.billExtra(r)) > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  builder: (_) => ChangeNotifierProvider.value(
+                    value: context.read<AppState>(),
+                    child: _ExtraSheet(bill: r, previous: previous),
                   ),
                 ),
+                icon: const Icon(Icons.call_split, size: 18),
+                label: Text(
+                  previous
+                      ? 'زيادة المرة السابقة (${formatMoney(s.billPrevExtra(r))}): ماذا أفعل بها؟'
+                      : 'ماذا أفعل بالزيادة (${formatMoney(s.billExtra(r))})؟',
+                ),
               ),
+            ),
       ],
     );
   }

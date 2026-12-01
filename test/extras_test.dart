@@ -593,6 +593,16 @@ void main() {
       confirm: true,
       partial: 30000,
     );
+    await s.saveTxn(
+      Txn(
+        id: 'r-rent-${dayString(due)}-p1',
+        kind: TxnKind.expense,
+        amount: 30000,
+        accountId: s.accounts.first.id,
+        categoryId: cat,
+        date: due,
+      ),
+    );
     await s.saveRecurring(r);
     final b = s.recurring.single;
     expect(b.arrears, 70000, reason: 'unpaid rest of last month becomes arrears');
@@ -606,7 +616,29 @@ void main() {
     expect(s.recurring.single.arrears, 0);
     await s.markBillPaid(s.recurring.single);
     expect(s.recurring.single.partial, 0);
-    expect(s.txns.fold<int>(0, (a, t) => a + t.amount), 40000 + 70000 + 60000);
+    expect(s.txns.fold<int>(0, (a, t) => a + t.amount), 30000 + 40000 + 70000 + 60000);
+  });
+
+  test('a stored paid part with no payment recorded counts as nothing paid', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final due = DateTime.now().add(const Duration(days: 5));
+    await s.saveRecurring(
+      Recurring(
+        id: 'inst',
+        kind: TxnKind.expense,
+        amount: 50000,
+        accountId: s.accounts.first.id,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+        partial: 20000,
+      ),
+    );
+    final r = s.recurring.single;
+    expect(s.billPaidPart(r), 0);
+    expect(s.billLeft(r), 50000);
   });
 
   test('month outlook subtracts what is still due this month', () async {

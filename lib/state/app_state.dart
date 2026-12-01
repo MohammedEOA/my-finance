@@ -98,9 +98,8 @@ mixin FinanceQueries {
 
   bool isAdjustment(Txn t) => t.id.startsWith('adj-') || category(t.categoryId)?.name == AppState.adjustmentName;
 
-  int sumOf(Iterable<Txn> list, TxnKind kind) => list
-      .where((t) => t.kind == kind && !isAdjustment(t))
-      .fold(0, (s, t) => s + t.amount);
+  int sumOf(Iterable<Txn> list, TxnKind kind) =>
+      list.where((t) => t.kind == kind && !isAdjustment(t)).fold(0, (s, t) => s + t.amount);
 
   /// Expense (or income) totals per category, largest first.
   List<MapEntry<Category, int>> byCategory(Iterable<Txn> list, TxnKind kind) {
@@ -850,7 +849,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
           if (following.isAfter(end)) break;
           if (b.endDate != null && following.isAfter(b.endDate!)) break; // the last one waits to be paid
           if (b.snoozeDate != null && !b.snoozeDate!.isBefore(following)) break;
-          final left = (b.remaining - coveredByCategory(b, txnsNow, all)).clamp(0, b.amount);
+          final left = (b.amount - billPaidPart(b) - coveredByCategory(b, txnsNow, all)).clamp(0, b.amount);
           b = b.copyWith(arrears: b.arrears + left, partial: 0, nextDate: following, clearSnooze: true);
         }
         if (!identical(b, r)) {
@@ -919,10 +918,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final prev = billPrevDate(r);
     if (prev == null) return 0;
     final base = 'r-${r.id}-${dayString(prev)}';
-    final direct = _allTxns.where(
-      (t) => t.spaceId == r.spaceId && t.kind == r.kind &&
-          (t.id == base || t.id == '$base-final' || t.id.startsWith('$base-p')),
-    ).fold(0, (total, t) => total + t.amount);
+    final direct = _allTxns
+        .where(
+          (t) =>
+              t.spaceId == r.spaceId &&
+              t.kind == r.kind &&
+              (t.id == base || t.id == '$base-final' || t.id.startsWith('$base-p')),
+        )
+        .fold(0, (total, t) => total + t.amount);
     final old = r.copyWith(nextDate: prev, partial: direct.clamp(0, r.amount));
     final extra = _billAlloc(old).$2;
     final done = _billCarry['${r.id}@${dayString(prev)}#done'] ?? 0;
@@ -1048,8 +1051,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
       final from = DateTime(b.nextDate.year, b.nextDate.month, b.nextDate.day);
       final to = b.after(from);
       // Carried from last time's extra spending.
-      final carried = (_billCarry['${b.id}@${dayString(b.nextDate)}'] ?? 0).clamp(0, b.remaining);
-      var need = b.remaining - carried, took = carried;
+      final rest = (b.amount - billPaidPart(b)).clamp(0, b.amount);
+      final carried = (_billCarry['${b.id}@${dayString(b.nextDate)}'] ?? 0).clamp(0, rest);
+      var need = rest - carried, took = carried;
       for (final t in pool) {
         if (need <= 0) break;
         if (t.date.isBefore(from) || !t.date.isBefore(to)) continue;
@@ -1072,7 +1076,16 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Still owed for the current occurrence after partial payments and, for
   /// bills paid through their category, the expenses recorded there.
-  int billLeft(Recurring r) => (r.remaining - coveredByCategory(r)).clamp(0, r.amount);
+  int billLeft(Recurring r) => (r.amount - billPaidPart(r) - coveredByCategory(r)).clamp(0, r.amount);
+
+  /// Paid in parts towards the current occurrence: the partial payments
+  /// recorded for its date. Counted from the operations themselves (not a
+  /// kept total), so a deleted payment, or a total left over from an earlier
+  /// time, never shows as paid.
+  int billPaidPart(Recurring r) {
+    final prefix = 'r-${r.id}-${dayString(r.nextDate)}-p';
+    return _allTxns.where((t) => t.spaceId == r.spaceId && t.id.startsWith(prefix)).fold(0, (a, t) => a + t.amount);
+  }
 
   /// Paid from the salary: no reminder until the salary of its month is recorded.
   bool billAfterSalary(Recurring r) => prefs['bill_salary_${r.id}'] == '1';
@@ -1143,7 +1156,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
     final base = 'r-${r.id}-${dayString(r.nextDate)}';
     final pay = amount ?? billLeft(r);
-    if (pay > 0) await _billTxn(r, r.partial == 0 ? base : '$base-final', pay, paidOn, accountId);
+    if (pay > 0) await _billTxn(r, billPaidPart(r) == 0 ? base : '$base-final', pay, paidOn, accountId);
     await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true, partial: 0), r.spaceId);
     await _afterLocalChange();
   }
