@@ -77,9 +77,14 @@ extension Reports on AppState {
 
   /// The dates a trend chart shows: each day of this month, the end of each
   /// of the last 12 months, or the end of every month since the first record.
-  List<DateTime> trendDates(TrendPeriod p) {
+  /// The points of a trend: the days of [month] (the one open in the reports,
+  /// up to today), the 12 months ending with it, or every month until now.
+  List<DateTime> trendDates(TrendPeriod p, {DateTime? month}) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    final open = month == null || month.isAfter(today) ? DateTime(now.year, now.month) : DateTime(month.year, month.month);
+    final lastDay = DateTime(open.year, open.month + 1, 0);
+    final days = lastDay.isAfter(today) ? today.day : lastDay.day;
     DateTime monthEnd(DateTime m) {
       final e = DateTime(m.year, m.month + 1, 0);
       return e.isAfter(today) ? today : e;
@@ -87,9 +92,9 @@ extension Reports on AppState {
 
     switch (p) {
       case TrendPeriod.month:
-        return [for (var d = 1; d <= now.day; d++) DateTime(now.year, now.month, d)];
+        return [for (var d = 1; d <= days; d++) DateTime(open.year, open.month, d)];
       case TrendPeriod.year:
-        return [for (var i = 11; i >= 0; i--) monthEnd(DateTime(now.year, now.month - i))];
+        return [for (var i = 11; i >= 0; i--) monthEnd(DateTime(open.year, open.month - i))];
       case TrendPeriod.all:
         var first = DateTime(now.year, now.month);
         for (final t in txns) {

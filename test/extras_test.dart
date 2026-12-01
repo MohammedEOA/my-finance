@@ -1019,6 +1019,13 @@ void main() {
     expect(s.debtsAt(now).$1, 40000);
     final dates = s.trendDates(TrendPeriod.all);
     expect(dates.length, 3);
+    // The month open in the reports: its days, and the year ending with it.
+    final prev = DateTime(now.year, now.month - 1);
+    final days = s.trendDates(TrendPeriod.month, month: prev);
+    expect(days.first, prev);
+    expect(days.length, DateTime(prev.year, prev.month + 1, 0).day);
+    expect(s.trendDates(TrendPeriod.month).last, DateTime(now.year, now.month, now.day));
+    expect(s.trendDates(TrendPeriod.year, month: prev).last, DateTime(prev.year, prev.month + 1, 0));
     expect(s.balanceAt(now), s.totalBalance);
     final h = await s.outlookHistory();
     expect(h[dayString(now)], s.monthOutlook().balanceAfter);

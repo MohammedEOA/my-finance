@@ -39,7 +39,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final days = _month.year == DateTime.now().year && _month.month == DateTime.now().month
         ? DateTime.now().day
         : DateTime(_month.year, _month.month + 1, 0).day;
-    final biggest = s.biggestExpenses(list);
 
     return Scaffold(
       appBar: AppBar(
@@ -74,21 +73,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 (name: e.key.name, icon: e.key.icon, color: e.key.color, value: e.value),
             ],
           ),
-          if (biggest.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text('أكبر المصروفات هذا الشهر', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Card(child: Column(children: [for (final t in biggest) TxnTile(t)])),
-          ],
           const SizedBox(height: 24),
           Text('الدخل والمصروف وسداد الديون لآخر 6 أشهر', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           _SixMonths(end: _month),
-          if (s.freelanceVisible) ...[const SizedBox(height: 24), const _FreelanceIncome()],
+          if (s.freelanceVisible) ...[const SizedBox(height: 24), _FreelanceIncome(month: _month)],
           const SizedBox(height: 24),
-          const _DebtTrend(),
+          _DebtTrend(month: _month),
           const SizedBox(height: 24),
-          const _OutlookTrend(),
+          _OutlookTrend(month: _month),
         ],
       ),
     );
@@ -116,7 +109,8 @@ class _BreakdownState extends State<_Breakdown> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final slices = widget.slices;
+    // Largest first, debt repayments included.
+    final slices = [...widget.slices]..sort((a, b) => b.value.compareTo(a.value));
     final total = slices.fold(0, (a, e) => a + e.value);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -209,7 +203,9 @@ class _BreakdownState extends State<_Breakdown> {
 /// My income from the freelance work (its category): each day of this month,
 /// or each month of the year or of the whole period.
 class _FreelanceIncome extends StatefulWidget {
-  const _FreelanceIncome();
+  /// The month open in the reports: its days, or the year ending with it.
+  final DateTime month;
+  const _FreelanceIncome({required this.month});
 
   @override
   State<_FreelanceIncome> createState() => _FreelanceIncomeState();
@@ -223,7 +219,7 @@ class _FreelanceIncomeState extends State<_FreelanceIncome> {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
     final cat = s.freelanceIncomeCategory;
-    final dates = s.trendDates(_p);
+    final dates = s.trendDates(_p, month: widget.month);
     bool mine(Txn t) => t.kind == TxnKind.income && t.categoryId == cat;
     int sum(Iterable<Txn> l) => l.where(mine).fold(0, (a, t) => a + t.amount);
     final values = [
@@ -247,7 +243,7 @@ class _FreelanceIncomeState extends State<_FreelanceIncome> {
         else ...[
           Text(
             _p == TrendPeriod.month
-                ? 'هذا الشهر ${formatMoney(total)} · المتوسط ${formatMoney(avg)} في يوم العمل'
+                ? '${formatMonth(widget.month)} ${formatMoney(total)} · المتوسط ${formatMoney(avg)} في يوم العمل'
                 : 'المجموع ${formatMoney(total)} · المتوسط ${formatMoney(avg)} شهرياً',
             style: TextStyle(color: incomeColor),
           ),
@@ -553,7 +549,9 @@ class _Trend extends StatelessWidget {
 
 /// Total of debts over time: what I owe and what is owed to me.
 class _DebtTrend extends StatefulWidget {
-  const _DebtTrend();
+  /// The month open in the reports: its days, or the year ending with it.
+  final DateTime month;
+  const _DebtTrend({required this.month});
 
   @override
   State<_DebtTrend> createState() => _DebtTrendState();
@@ -566,7 +564,7 @@ class _DebtTrendState extends State<_DebtTrend> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final dates = s.trendDates(_p);
+    final dates = s.trendDates(_p, month: widget.month);
     final values = [for (final d in dates) s.debtsAt(d)];
     final change = values.isEmpty ? 0 : values.last.$1 - values.first.$1;
     return Column(
@@ -602,7 +600,9 @@ class _DebtTrendState extends State<_DebtTrend> {
 
 /// «يتبقى معك بعد سدادها» over time.
 class _OutlookTrend extends StatefulWidget {
-  const _OutlookTrend();
+  /// The month open in the reports: its days, or the year ending with it.
+  final DateTime month;
+  const _OutlookTrend({required this.month});
 
   @override
   State<_OutlookTrend> createState() => _OutlookTrendState();
@@ -615,7 +615,7 @@ class _OutlookTrendState extends State<_OutlookTrend> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final dates = s.trendDates(_p);
+    final dates = s.trendDates(_p, month: widget.month);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -624,7 +624,7 @@ class _OutlookTrendState extends State<_OutlookTrend> {
         _PeriodSwitch(value: _p, onChanged: (v) => setState(() => _p = v)),
         const SizedBox(height: 8),
         FutureBuilder<Map<String, int>>(
-          key: ValueKey((s.allTxns, _p)),
+          key: ValueKey((s.allTxns, _p, widget.month)),
           future: s.outlookHistory(),
           builder: (context, snap) {
             if (!snap.hasData) return const SizedBox(height: 220);
