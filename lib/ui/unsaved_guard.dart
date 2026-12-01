@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
-/// Asks before a form closes with what was typed still unsaved: by the back
-/// button, a tap outside, or dragging a sheet down. It notices on its own:
-/// when closing, any text field under it whose text differs from when the form
-/// opened counts as unsaved. A save button that closes the form with
-/// `Navigator.pop` is never asked.
+/// Asks before a form closes with a change still unsaved: by the back button
+/// or a tap outside. It notices on its own: when closing, anything under it
+/// that differs from how the form looked once it opened counts: text typed, a
+/// switch, a tick, a choice, a picked account, a date or time shown. A save
+/// button that closes the form with `Navigator.pop` is never asked.
 ///
-/// A field that is not data (a search box) goes inside [NotUnsaved].
+/// What is not data (a search box) goes inside [NotUnsaved].
 class UnsavedGuard extends StatefulWidget {
   final Widget child;
 
-  /// More than text: e.g. a picked account or a switch. Null: text only.
+  /// A change the form can't show (rare). Null: only what is on screen.
   final bool Function()? changed;
   const UnsavedGuard({super.key, required this.child, this.changed});
 
@@ -28,36 +28,75 @@ class NotUnsaved extends StatelessWidget {
 }
 
 class _UnsavedGuardState extends State<UnsavedGuard> {
-  /// Each field's text as the form opened; a field that appears later starts empty.
-  final _start = Expando<String>();
+  /// How the form looked once it opened (null: not yet, so nothing to lose).
+  List<String>? _start;
   bool _asking = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _visit((c) => _start[c] ??= c.text);
+      if (!mounted) return;
+      // Taken when the form has finished opening, so what it shows by itself is in.
+      final anim = ModalRoute.of(context)?.animation;
+      if (anim == null || anim.isCompleted) return _snap();
+      void done(AnimationStatus st) {
+        if (!st.isCompleted) return;
+        anim.removeStatusListener(done);
+        if (mounted) _snap();
+      }
+
+      anim.addStatusListener(done);
     });
   }
 
-  void _visit(void Function(TextEditingController) f) {
+  void _snap() => _start = _look();
+
+  /// What the form shows that the person can change, in order.
+  List<String> _look() {
+    final out = <String>[];
+    final error = Theme.of(context).colorScheme.error;
     void walk(Element e) {
       final w = e.widget;
       if (w is NotUnsaved) return;
-      if (w is EditableText && !w.readOnly) f(w.controller);
+      switch (w) {
+        case EditableText(:final readOnly, :final controller) when !readOnly:
+          out.add('t:${controller.text.trim()}');
+        case Text(:final data, :final textSpan, :final style) when style?.color != error:
+          out.add('x:${data ?? textSpan?.toPlainText() ?? ''}');
+        case Switch(:final value):
+          out.add('s:$value');
+        case Checkbox(:final value):
+          out.add('c:$value');
+        case RadioGroup(:final groupValue):
+          out.add('r:$groupValue');
+        case DropdownButton(:final value):
+          out.add('d:$value');
+        case SegmentedButton(:final selected):
+          out.add('g:${selected.map((x) => '$x').toList()..sort()}');
+        case ChoiceChip(:final selected) || FilterChip(:final selected):
+          out.add('h:$selected');
+        case Slider(:final value):
+          out.add('l:$value');
+        default:
+      }
       e.visitChildElements(walk);
     }
 
-    if (mounted) context.visitChildElements(walk);
+    context.visitChildElements(walk);
+    return out;
   }
 
   bool get _changed {
     if (widget.changed?.call() ?? false) return true;
-    var changed = false;
-    _visit((c) {
-      if (c.text.trim() != (_start[c] ?? '').trim()) changed = true;
-    });
-    return changed;
+    final start = _start;
+    if (start == null || !mounted) return false;
+    final now = _look();
+    if (now.length != start.length) return true;
+    for (var i = 0; i < now.length; i++) {
+      if (now[i] != start[i]) return true;
+    }
+    return false;
   }
 
   @override

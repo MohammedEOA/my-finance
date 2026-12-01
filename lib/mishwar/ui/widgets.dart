@@ -5,6 +5,7 @@ import '../../util/format.dart';
 import '../models.dart' show District, Job, districtTiers, specialTier;
 import '../text.dart' show westernDigits;
 import '../../ui/unsaved_guard.dart';
+import '../../ui/search_box.dart';
 
 /// A text field bound to a value in the model: edits go out through
 /// [onChanged]; a new [value] from elsewhere shows unless you're typing.
@@ -588,13 +589,9 @@ class _PickSheetState extends State<_PickSheet> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
+              child: SearchBox(
                 autofocus: true,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'اكتب للبحث',
-                  isDense: true,
-                ),
+                hint: 'اكتب للبحث',
                 onChanged: (v) => setState(() => _q = v),
                 onSubmitted: (_) {
                   if (list.length == 1) Navigator.pop(context, list.single.$1);

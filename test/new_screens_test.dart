@@ -943,7 +943,7 @@ void main() {
       TextField,
       'رصيد البنك في ${formatShortDate(DateTime(month.year, month.month + 1, 0))}',
     );
-    await tester.enterText(field, (bal / 100).toStringAsFixed(0));
+    await tester.enterText(field, (bal / 100).toStringAsFixed(2));
     await tester.pump();
     final close = find.text('أقفل $name');
     await tester.ensureVisible(close);

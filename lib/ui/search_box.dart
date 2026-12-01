@@ -8,7 +8,15 @@ class SearchBox extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final TextEditingController? controller;
   final bool autofocus;
-  const SearchBox({super.key, required this.hint, required this.onChanged, this.controller, this.autofocus = false});
+  final ValueChanged<String>? onSubmitted;
+  const SearchBox({
+    super.key,
+    required this.hint,
+    required this.onChanged,
+    this.controller,
+    this.autofocus = false,
+    this.onSubmitted,
+  });
 
   @override
   State<SearchBox> createState() => _SearchBoxState();
@@ -29,6 +37,7 @@ class _SearchBoxState extends State<SearchBox> {
       child: TextField(
         controller: _c,
         autofocus: widget.autofocus,
+        onSubmitted: widget.onSubmitted,
         onChanged: (v) {
           setState(() {});
           widget.onChanged(v);

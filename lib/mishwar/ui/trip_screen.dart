@@ -29,6 +29,7 @@ import 'report_screen.dart';
 import 'measure_screen.dart';
 import 'widgets.dart';
 import '../../ui/unsaved_guard.dart';
+import '../../ui/search_box.dart';
 
 /// The order text being typed or shared in, kept across tabs.
 class OrderDraft {
@@ -2746,14 +2747,10 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
               if (s.specialists.isEmpty)
                 const Text('لا يوجد مختصون مسجّلون بعد.')
               else ...[
-                TextField(
+                SearchBox(
                   key: const ValueKey('spec-search'),
                   controller: _search,
-                  decoration: const InputDecoration(
-                    hintText: 'ابحث باسم المختص أو جنسيته',
-                    prefixIcon: Icon(Icons.search),
-                    isDense: true,
-                  ),
+                  hint: 'ابحث باسم المختص أو جنسيته',
                   onChanged: (v) => setState(() => _q = norm(v.trim())),
                 ),
                 Text('المذكور في الرسالة أولاً، ثم من تختارهم أكثر.', style: theme.textTheme.bodySmall),

@@ -457,9 +457,9 @@ void main() {
     expect(balance() - before, -30000, reason: 'the two paid now, from cash');
   });
 
-  test('the manual arrival message uses the selected specialist and configured minutes', () {
+  test('the manual arrival message uses the selected specialist (no minutes by default)', () {
     final specialist = TripSpec(sid: 'b', name: 'نورة');
-    expect(m.approachMsg(specialist), "I'm 2 minutes away, please be ready 🚗");
+    expect(m.approachMsg(specialist), "I'm almost there, please be ready 🚗");
     m.setApproach(minutes: 5, template: 'Hi {الاسم}, I am {الدقائق} minutes away');
     expect(m.approachMsg(specialist), 'Hi نورة, I am 5 minutes away');
   });

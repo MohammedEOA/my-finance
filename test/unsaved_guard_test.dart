@@ -103,4 +103,51 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('f')), findsNothing);
   });
+
+  testWidgets('a switch or a picked value counts too, not an error message', (t) async {
+    final ctx = await app(t);
+    var on = false;
+    var picked = 'لم يُختر';
+    String? error;
+    Widget sheet(BuildContext c) => StatefulBuilder(
+      builder: (c, set) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Switch(key: const Key('sw'), value: on, onChanged: (v) => set(() => on = v)),
+          TextButton(onPressed: () => set(() => picked = '10:30'), child: Text(picked)),
+          TextButton(onPressed: () => set(() => error = 'اكتب المبلغ'), child: const Text('حفظ')),
+          if (error != null) Text(error!, style: TextStyle(color: Theme.of(c).colorScheme.error)),
+        ],
+      ),
+    );
+
+    showFormSheet<void>(context: ctx, builder: sheet).ignore();
+    await t.pumpAndSettle();
+    await t.tap(find.text('حفظ'));
+    await t.pump();
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.text('لم تحفظ ما أدخلته'), findsNothing, reason: 'only an error appeared');
+    expect(find.byKey(const Key('sw')), findsNothing);
+
+    error = null;
+    showFormSheet<void>(context: ctx, builder: sheet).ignore();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('sw')));
+    await t.pump();
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.text('لم تحفظ ما أدخلته'), findsOneWidget);
+    await t.tap(find.text('خروج بدون حفظ'));
+    await t.pumpAndSettle();
+
+    on = false;
+    showFormSheet<void>(context: ctx, builder: sheet).ignore();
+    await t.pumpAndSettle();
+    await t.tap(find.text('لم يُختر'));
+    await t.pump();
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.text('لم تحفظ ما أدخلته'), findsOneWidget);
+  });
 }

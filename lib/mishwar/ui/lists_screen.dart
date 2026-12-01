@@ -64,12 +64,6 @@ class TripListsScreen extends StatelessWidget {
           Section(
             title: 'رسالة «اقتربت» للمختص',
             children: [
-              FieldText(
-                value: '${s.approachMinutes}',
-                label: 'قبل الوصول إليه بـ (دقيقة)',
-                keyboard: TextInputType.number,
-                onChanged: (v) => s.setApproach(minutes: int.tryParse(westernDigits(v)) ?? 2),
-              ),
               ...[
                 FieldText(
                   key: ValueKey('ap${s.approachTemplate == defaultApproachTemplate}'),
@@ -80,7 +74,7 @@ class TripListsScreen extends StatelessWidget {
                   onChanged: (v) => s.setApproach(template: v),
                 ),
                 Text(
-                  'يفتح زر «رسالة الوصول» في بطاقة المختص واتساب والرسالة جاهزة. المتغيرات: {الدقائق} {الاسم}.',
+                  'يفتح زر «رسالة الوصول» في بطاقة المختص واتساب والرسالة جاهزة. المتغير: {الاسم}.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 if (s.approachTemplate != defaultApproachTemplate)
@@ -368,12 +362,8 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'ابحث بالاسم أو الجنسية أو الملاحظة',
-                      isDense: true,
-                    ),
+                  child: SearchBox(
+                    hint: 'ابحث بالاسم أو الجنسية أو الملاحظة',
                     onChanged: (v) => setState(() => _q = v),
                   ),
                 ),
