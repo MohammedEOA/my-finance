@@ -14,6 +14,7 @@ import '../util/error_log.dart';
 import '../services/receipts.dart';
 import 'debt_form_screen.dart';
 import 'month_lock.dart';
+import 'recurring_screen.dart' show billName;
 import 'feedback.dart';
 import 'freelance_screen.dart' show FreelanceForm, weekLabel;
 import 'widgets.dart';
@@ -113,15 +114,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _applySms(bm.parsed!, sender: bm.sender, received: bm.at);
-        if (_kind == TxnKind.expense) {
-          final r = context.read<AppState>().billForMessage(bm.parsed!, _date);
-          if (r != null) {
-            setState(() {
-              _billId = r.id;
-              _billSuggested = true;
-            });
-          }
-        }
+        // Never offered as a bill payment by itself: chosen by hand only.
         _initial = _snapshot;
       });
     }
@@ -135,10 +128,25 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   /// The bill or subscription a bank message pays (instead of a new expense).
   String? _billId;
-  bool _billSuggested = false;
 
   /// An expense paid by bank transfer: its fee is recorded with it.
   bool _withFee = false;
+
+  /// Chosen: this record is not a payment of its recurring bill after all.
+  bool _unlinkChosen = false;
+
+  /// The recurring bill this record was saved as a payment of.
+  Recurring? _paidBill(AppState s) {
+    final e = widget.existing;
+    if (e == null || !e.id.startsWith('r-')) return null;
+    return s.recurring.where((r) => e.id.startsWith('r-${r.id}-')).firstOrNull;
+  }
+
+  /// Saved apart from the bill: chosen, or its category is not the bill's any more.
+  bool _unlink(AppState s) {
+    final r = _paidBill(s);
+    return r != null && (_unlinkChosen || (_categoryId != null && _categoryId != r.categoryId));
+  }
 
   /// The month the transaction counts for in reports and the budget: a
   /// bill payment keeps its due month, a salary in a month's last days
@@ -374,8 +382,9 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       setState(() => _error = error);
       return;
     }
+    final unlink = _unlink(s);
     final txn = Txn(
-      id: _id,
+      id: unlink ? newId() : _id,
       kind: _kind,
       amount: amount!,
       accountId: _accountId!,
@@ -413,6 +422,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         fee: _kind == TxnKind.expense ? _withFee && s.sendFeeFor(_accountId, 1) != null : null,
         auto: false,
       );
+      if (unlink) await s.deleteTxn(_id);
     }
     await _learnSms(s);
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
@@ -576,7 +586,11 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
           title: Text(widget.existing == null ? 'عملية جديدة' : 'تعديل العملية'),
           actions: [
             if (widget.existing == null)
-              IconButton(tooltip: 'لصق رسالة البنك', icon: const Icon(Icons.sms_outlined), onPressed: _saving ? null : _pasteSms),
+              IconButton(
+                tooltip: 'لصق رسالة البنك',
+                icon: const Icon(Icons.sms_outlined),
+                onPressed: _saving ? null : _pasteSms,
+              ),
             if (widget.existing != null)
               IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _saving ? null : _delete),
           ],
@@ -599,6 +613,30 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   _error = null;
                 }),
               ),
+              if (_paidBill(s) case final bill?) ...[
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: Icon(_unlink(s) ? Icons.link_off : Icons.link),
+                    title: Text(
+                      _unlink(s)
+                          ? 'ستُفصل عن «${billName(s, bill)}» عند الحفظ، ولا تُحسب سداداً لها'
+                          : 'مسجّلة سداداً لـ «${billName(s, bill)}»',
+                    ),
+                    trailing: _unlink(s)
+                        ? (_unlinkChosen
+                              ? TextButton(
+                                  onPressed: () => setState(() => _unlinkChosen = false),
+                                  child: const Text('تراجع'),
+                                )
+                              : null)
+                        : TextButton(
+                            onPressed: () => setState(() => _unlinkChosen = true),
+                            child: const Text('ليست سداداً لها'),
+                          ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               TextField(
                 controller: _amount,
@@ -857,11 +895,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'هل هي فاتورة أو اشتراك؟',
-                    helperText: _billId == null
-                        ? null
-                        : _billSuggested
-                        ? 'اقترحتُها لتشابه المبلغ أو الجهة، غيّرها إن لزم. تُسجَّل سداداً لها لا عمليةً جديدة.'
-                        : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
+                    helperText: _billId == null ? null : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
                     helperMaxLines: 3,
                   ),
                   items: [
@@ -874,7 +908,6 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   ],
                   onChanged: (v) => setState(() {
                     _billId = v == null || v.isEmpty ? null : v;
-                    _billSuggested = false;
                   }),
                 ),
               ],
@@ -923,7 +956,8 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                   padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
                   child: Text(
                     'يُحسب في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.primary),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: Theme.of(context).colorScheme.primary),
                   ),
                 ),
               TextField(

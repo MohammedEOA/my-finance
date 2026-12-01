@@ -351,7 +351,7 @@ void main() {
     await tester.tap(find.text('حفظ'));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
     }
     expect(find.textContaining("اختر"), findsNothing);
     final r = s.recurring.firstWhere((r) => r.amount == 75000);
@@ -772,6 +772,46 @@ void main() {
     final t = s.txns.first;
     await show(tester, s, AddTxnScreen(existing: t));
     expect(find.text('الساعة'), findsOneWidget);
+  });
+
+  testWidgets('a record saved as a bill payment by mistake can be separated from the bill', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final due = DateTime.now().add(const Duration(days: 3));
+    await tester.runAsync(() async {
+      await s.saveRecurring(
+        Recurring(
+          id: 'inst',
+          kind: TxnKind.expense,
+          amount: 50000,
+          accountId: s.accounts.first.id,
+          categoryId: cat,
+          frequency: Frequency.monthly,
+          startDate: due,
+          nextDate: due,
+          confirm: true,
+        ),
+      );
+      await s.payBillPartly(s.recurring.firstWhere((r) => r.id == 'inst'), 20000, accountId: s.accounts.first.id);
+    });
+    final r = s.recurring.firstWhere((r) => r.id == 'inst');
+    expect(s.billPaidPart(r), 20000);
+    final paid = s.txns.firstWhere((t) => t.id.startsWith('r-inst-'));
+    await show(tester, s, AddTxnScreen(existing: paid));
+    await tester.tap(find.text('ليست سداداً لها'));
+    await tester.pump();
+    expect(find.textContaining('ستُفصل عن'), findsOneWidget);
+    final save = find.text('حفظ');
+    await tester.scrollUntilVisible(save, 300, scrollable: find.byType(Scrollable).first);
+    await tester.pump();
+    await tester.tap(save);
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+    expect(s.txns.where((t) => t.id.startsWith('r-inst-')), isEmpty);
+    expect(s.txns.where((t) => t.amount == 20000 && t.categoryId == cat), isNotEmpty, reason: 'the expense stays');
+    expect(s.billLeft(s.recurring.firstWhere((r) => r.id == 'inst')), 50000);
   });
 
   testWidgets('add form: calculator and a quick transaction', (tester) async {
