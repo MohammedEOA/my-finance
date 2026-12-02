@@ -3024,7 +3024,70 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
       },
     ),
   );
-  if (ok == true) await s.setSessionTimes(t, start, end);
+  if (ok != true) return;
+  await s.setSessionTimes(t, start, end);
+  if (end != null && t.specs.length > 1 && context.mounted) await askSpecialistEnds(context, t);
+}
+
+/// When each specialist of [t] finished (the session's end unless changed).
+Future<void> askSpecialistEnds(BuildContext context, Trip t) async {
+  final s = context.read<MishwarStore>();
+  final start = t.doneAt, end = t.sessionEnd;
+  if (start == null || end == null) return;
+  final ends = {for (final x in t.specs) x.sid: t.endOf(x)!};
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 4,
+            children: [
+              Text('متى انتهى كل مختص؟', style: Theme.of(c).textTheme.titleLarge),
+              Text('بدأت ${clockText(start)}. اضغط الوقت لتغييره.', style: Theme.of(c).textTheme.bodySmall),
+              for (final x in t.specs)
+                Builder(
+                  builder: (_) {
+                    final took = ends[x.sid]!.difference(start).inMinutes;
+                    final over = took - t.plannedFor(x.sid);
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(x.name),
+                      subtitle: Text(
+                        'المحددة ${minutesText(t.plannedFor(x.sid))} · استغرقت ${minutesText(took)}'
+                        '${over > sessionGrace ? ' (زادت ${minutesText(over)})' : ''}',
+                        style: TextStyle(color: over > sessionGrace ? Theme.of(c).colorScheme.error : null),
+                      ),
+                      trailing: Text(clockText(ends[x.sid]!), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      onTap: () async {
+                        final hm = await showTimePicker(
+                          context: c,
+                          initialTime: TimeOfDay.fromDateTime(ends[x.sid]!),
+                          helpText: 'انتهى ${x.name}',
+                          confirmText: 'اعتماد الوقت',
+                          cancelText: 'إلغاء',
+                        );
+                        if (hm == null || !c.mounted) return;
+                        var v = _onDay(start, hm);
+                        if (!v.isAfter(start)) v = v.add(const Duration(days: 1));
+                        set(() => ends[x.sid] = v);
+                      },
+                    );
+                  },
+                ),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ')),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  if (ok != true) return;
+  await s.setSessionTimes(t, start, end, ends: {for (final e in ends.entries) e.key: e.value == end ? null : e.value});
 }
 
 /// «90 دقيقة» / «ساعة و10 د».
@@ -3107,8 +3170,17 @@ Future<void> endSession(BuildContext context, Trip t) async {
   await s.endSession(t, back: back2);
   context = ctx;
   if (!context.mounted) return;
-  // The session went over what is allowed: a reason from his list, if he has one.
-  if ((t.overMinutes ?? 0) > sessionGrace && !t.excuseSession) {
+  if (t.specs.length > 1) {
+    // Each specialist on their own: when they finished, and a reason if over.
+    await askSpecialistEnds(context, t);
+    if (!context.mounted) return;
+    for (final x in t.overSpecs) {
+      if (t.excusedFor(x)) continue;
+      await chooseExcuse(context, t, arrive: false, spec: x);
+      if (!context.mounted) return;
+    }
+  } else if ((t.overMinutes ?? 0) > sessionGrace && !t.excuseSession) {
+    // The session went over what is allowed: a reason from his list, if he has one.
     await chooseExcuse(context, t, arrive: false);
     if (!context.mounted) return;
   }

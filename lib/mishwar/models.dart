@@ -314,6 +314,15 @@ class TripSpec {
   /// Already with me: not picked up on the way.
   bool withMe;
 
+  /// When this specialist finished (null: when the session ended, [Trip.sessionEnd]).
+  DateTime? end;
+
+  /// A reason was chosen for this specialist's long session (else the trip's
+  /// [Trip.excuseSession] stands): [excused] with [excuseText] ('' = «ليس بسببه»).
+  bool excuseSet;
+  bool excused;
+  String excuseText;
+
   TripSpec({
     required this.sid,
     required this.name,
@@ -324,6 +333,10 @@ class TripSpec {
     this.from,
     this.backUsual = false,
     this.withMe = false,
+    this.end,
+    this.excuseSet = false,
+    this.excused = false,
+    this.excuseText = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -336,6 +349,10 @@ class TripSpec {
     'from': from?.toJson(),
     'backUsual': backUsual,
     'withMe': withMe,
+    if (end != null) 'end': end!.toIso8601String(),
+    if (excuseSet) 'excuseSet': true,
+    if (excused) 'excused': true,
+    if (excuseText.isNotEmpty) 'excuseText': excuseText,
   };
 
   factory TripSpec.fromJson(Map<String, dynamic> j) => TripSpec(
@@ -348,6 +365,10 @@ class TripSpec {
     from: LatLng.fromJson(j['from']),
     backUsual: j['backUsual'] == true,
     withMe: j['withMe'] == true,
+    end: DateTime.tryParse('${j['end']}'),
+    excuseSet: j['excuseSet'] == true,
+    excused: j['excused'] == true,
+    excuseText: '${j['excuseText'] ?? ''}',
   );
 }
 
@@ -566,6 +587,9 @@ const decorMinutes = 10;
 
 /// Minutes over the set length a specialist may take before it counts as late.
 const sessionGrace = 10;
+
+/// Minutes more for a specialist for each further person or different service.
+const extraPerUnit = 10;
 
 /// Minutes after the customer's time my arrival may be before it counts as late.
 const arriveGrace = 10;
@@ -814,19 +838,99 @@ class Trip {
   /// Decorating and setting up is needed at one of the customers.
   bool get decor => dests.any((d) => d.decor);
 
-  /// The session's set length in minutes (the longest customer's; one hour if
-  /// not said), with [decorMinutes] more for decorating.
+  /// The session's set length in minutes: the longest of the specialists'
+  /// ([plannedFor]); with none, the longest customer's (one hour if not said)
+  /// with [decorMinutes] more for decorating.
   int get plannedMinutes {
+    if (specs.isNotEmpty) return specs.fold(0, (a, s) => plannedFor(s.sid) > a ? plannedFor(s.sid) : a);
+    return _wholeMinutes;
+  }
+
+  int get _wholeMinutes {
     final h = dests.fold<double>(0, (a, d) => d.hours > a ? d.hours : a);
     return (h <= 0 ? 60 : (h * 60).round()) + (decor ? decorMinutes : 0);
   }
 
-  /// Minutes the session went over its set length (below zero: shorter).
-  int? get overMinutes => actualMinutes == null ? null : actualMinutes! - plannedMinutes;
+  /// The minutes set for one specialist: their work at the customer where it
+  /// is longest, and [extraPerUnit] more for every further person or different
+  /// service they give (one person, one service of two hours: just the two
+  /// hours), with [decorMinutes] for decorating.
+  int plannedFor(String sid) {
+    var longest = 0.0, units = 0;
+    for (final d in dests) {
+      final split = d.jobs.any((j) => j.sids.isNotEmpty);
+      if (!split) {
+        // Not split between the specialists: each is there the whole session.
+        final h = d.hours <= 0 ? 1.0 : d.hours;
+        if (h > longest) longest = h;
+        units += d.jobs.isEmpty ? 1 : d.jobs.fold(0, (a, j) => a + (j.people < 1 ? 1 : j.people));
+        continue;
+      }
+      var h = 0.0;
+      for (final j in d.jobs.where((j) => j.sids.contains(sid))) {
+        h += j.hours <= 0 ? 1.0 : j.hours;
+        units += j.people < 1 ? 1 : j.people;
+      }
+      if (h > longest) longest = h;
+    }
+    if (units == 0) return _wholeMinutes; // on no service by name (added by hand)
+    return (longest * 60).round() + extraPerUnit * (units - 1) + (decor ? decorMinutes : 0);
+  }
 
-  /// Minutes counted late for the specialists: over the set length, less [sessionGrace].
-  int? get sessionLate =>
-      overMinutes == null ? null : (overMinutes! > sessionGrace && !excuseSession ? overMinutes! - sessionGrace : 0);
+  /// When [s] finished: their own time, else the session's end.
+  DateTime? endOf(TripSpec s) => s.end ?? sessionEnd;
+
+  /// Minutes [s]'s session went over what was set for them (below zero: shorter).
+  int? overFor(TripSpec s) {
+    final e = endOf(s);
+    if (doneAt == null || e == null) return null;
+    return e.difference(doneAt!).inMinutes - plannedFor(s.sid);
+  }
+
+  /// Whether [s]'s long session is not counted (a reason for them, else the trip's).
+  bool excusedFor(TripSpec s) => s.excuseSet ? s.excused : excuseSession;
+
+  /// The reason shown for [s] ('' = «ليس بسببه»).
+  String excuseTextFor(TripSpec s) => s.excuseSet ? s.excuseText : excuseSessionText;
+
+  /// Minutes counted late for [s]: over what was set, less [sessionGrace].
+  int? lateFor(TripSpec s) {
+    final o = overFor(s);
+    if (o == null) return null;
+    return o > sessionGrace && !excusedFor(s) ? o - sessionGrace : 0;
+  }
+
+  /// Minutes the session went over its set length (below zero: shorter): the
+  /// most of the specialists'.
+  int? get overMinutes {
+    if (specs.isEmpty) return actualMinutes == null ? null : actualMinutes! - plannedMinutes;
+    int? m;
+    for (final s in specs) {
+      final o = overFor(s);
+      if (o != null && (m == null || o > m)) m = o;
+    }
+    return m;
+  }
+
+  /// Minutes counted late for the specialists: the most of theirs ([lateFor]).
+  int? get sessionLate {
+    if (specs.isEmpty) {
+      final o = overMinutes;
+      return o == null ? null : (o > sessionGrace && !excuseSession ? o - sessionGrace : 0);
+    }
+    int? m;
+    for (final s in specs) {
+      final l = lateFor(s);
+      if (l != null && (m == null || l > m)) m = l;
+    }
+    return m;
+  }
+
+  /// The specialists whose session went over what is allowed (excused or not).
+  List<TripSpec> get overSpecs => [
+    for (final s in specs)
+      if ((overFor(s) ?? 0) > sessionGrace) s,
+  ];
 
   /// Minutes I came after the customer's time (below zero: early).
   /// The trip as it was before it was reopened (null when it was not).
@@ -1042,15 +1146,16 @@ class Timing {
   /// Trips measured.
   final int count;
 
-  /// The late ones, newest first, each with its minutes late.
-  final List<(Trip, int)> late;
+  /// The late ones, newest first, each with its minutes late (and the
+  /// specialist, for sessions with more than one).
+  final List<(Trip, int, TripSpec?)> late;
 
   /// Minutes late in all, and the minutes set for all (for the share late).
   final int lateMinutes;
   final int planned;
 
   /// Late ones not counted (not their fault).
-  final List<Trip> excused;
+  final List<(Trip, TripSpec?)> excused;
 
   /// The trips' scores added up (each out of 100: [timingScore]).
   final int? scoreSum;
@@ -1075,17 +1180,23 @@ class Timing {
 /// الجلسة»: late when over the set length by more than [sessionGrace].
 Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
   var count = 0, minutes = 0, planned = 0, score = 0;
-  final late = <(Trip, int)>[];
-  final excused = <Trip>[];
+  final late = <(Trip, int, TripSpec?)>[];
+  final excused = <(Trip, TripSpec?)>[];
   for (final t in trips) {
-    if (t.sessionLate == null || (sid != null && !t.specs.any((x) => x.sid == sid))) continue;
-    count++;
-    if (t.excuseSession && t.overMinutes! > sessionGrace) excused.add(t);
-    planned += t.plannedMinutes;
-    score += timingScore(t.sessionLate!);
-    if (t.sessionLate! > 0) {
-      late.add((t, t.sessionLate!));
-      minutes += t.sessionLate!;
+    // Each specialist's session on its own.
+    for (final x in t.specs) {
+      if (sid != null && x.sid != sid) continue;
+      final l = t.lateFor(x);
+      if (l == null) continue;
+      final who = t.specs.length > 1 ? x : null;
+      count++;
+      if (t.excusedFor(x) && t.overFor(x)! > sessionGrace) excused.add((t, who));
+      planned += t.plannedFor(x.sid);
+      score += timingScore(l);
+      if (l > 0) {
+        late.add((t, l, who));
+        minutes += l;
+      }
     }
   }
   late.sort((a, b) => (b.$1.doneAt ?? b.$1.createdAt).compareTo(a.$1.doneAt ?? a.$1.createdAt));
@@ -1095,17 +1206,17 @@ Timing sessionTiming(Iterable<Trip> trips, {String? sid}) {
 /// My arrivals at «وصلت» against the customers' times: late after [arriveGrace] minutes.
 Timing arriveTiming(Iterable<Trip> trips) {
   var count = 0, minutes = 0, planned = 0, score = 0;
-  final late = <(Trip, int)>[];
-  final excused = <Trip>[];
+  final late = <(Trip, int, TripSpec?)>[];
+  final excused = <(Trip, TripSpec?)>[];
   for (final t in trips) {
     final m = t.arriveCounted;
     if (m == null) continue;
     count++;
-    if (t.excuseArrive && (t.arriveLate ?? 0) > arriveGrace) excused.add(t);
+    if (t.excuseArrive && (t.arriveLate ?? 0) > arriveGrace) excused.add((t, null));
     planned += t.plannedMinutes;
     score += timingScore(m - arriveGrace);
     if (m > arriveGrace) {
-      late.add((t, m));
+      late.add((t, m, null));
       minutes += m;
     }
   }

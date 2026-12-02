@@ -395,11 +395,15 @@ class _TripReportScreenState extends State<TripReportScreen> {
 /// The reason [t] was late (my arrival when [arrive], else the session's
 /// length): one of the accepted reasons from the settings, «ليس بسببه» with
 /// none, or no reason (counted).
-Future<void> chooseExcuse(BuildContext context, Trip t, {required bool arrive}) async {
+Future<void> chooseExcuse(BuildContext context, Trip t, {required bool arrive, TripSpec? spec}) async {
   final s = context.read<MishwarStore>();
   final list = s.excusesFor(arrive: arrive);
   const counted = '\u0000';
-  final now = arrive ? (t.excuseArrive ? t.excuseArriveText : null) : (t.excuseSession ? t.excuseSessionText : null);
+  final now = arrive
+      ? (t.excuseArrive ? t.excuseArriveText : null)
+      : spec != null
+      ? (t.excusedFor(spec) ? t.excuseTextFor(spec) : null)
+      : (t.excuseSession ? t.excuseSessionText : null);
   final picked = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -411,11 +415,20 @@ Future<void> chooseExcuse(BuildContext context, Trip t, {required bool arrive}) 
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              arrive ? 'عذر تأخرك في الوصول · مشوار ${t.no}' : 'عذر زيادة مدة الجلسة · مشوار ${t.no}',
+              arrive
+                  ? 'عذر تأخرك في الوصول · مشوار ${t.no}'
+                  : spec != null
+                  ? 'عذر ${spec.name} في زيادة مدة الجلسة · مشوار ${t.no}'
+                  : 'عذر زيادة مدة الجلسة · مشوار ${t.no}',
               style: Theme.of(c).textTheme.titleLarge,
             ),
             const SizedBox(height: 4),
-            Text('العذر المقبول لا يُحسب تأخيراً.', style: Theme.of(c).textTheme.bodySmall),
+            Text(
+              spec != null && t.overFor(spec) != null
+                  ? 'المحددة لها ${minutesText(t.plannedFor(spec.sid))} · زادت ${minutesText(t.overFor(spec)!)}. العذر المقبول لا يُحسب تأخيراً.'
+                  : 'العذر المقبول لا يُحسب تأخيراً.',
+              style: Theme.of(c).textTheme.bodySmall,
+            ),
             if (list.isEmpty)
               Text(
                 'لا أعذار مكتوبة بعد: أضفها من «إعدادات العمل الحر» ← «أعذار التأخير».',
@@ -446,12 +459,12 @@ Future<void> chooseExcuse(BuildContext context, Trip t, {required bool arrive}) 
     ),
   );
   if (picked == null) return;
-  s.setExcuse(t, arrive: arrive, reason: picked == counted ? null : picked);
+  s.setExcuse(t, arrive: arrive, reason: picked == counted ? null : picked, spec: spec);
 }
 
 /// The reason shown for an excused delay.
-String excuseLabel(Trip t, {required bool arrive}) {
-  final x = arrive ? t.excuseArriveText : t.excuseSessionText;
+String excuseLabel(Trip t, {required bool arrive, TripSpec? spec}) {
+  final x = arrive ? t.excuseArriveText : (spec != null ? t.excuseTextFor(spec) : t.excuseSessionText);
   return x.isEmpty ? 'ليس بسببه' : x;
 }
 
@@ -507,7 +520,7 @@ class TimingView extends StatelessWidget {
         if (t.late.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(arrivals ? 'أوقات التأخر' : 'الجلسات المتأخرة', style: theme.textTheme.titleSmall),
-          for (final (trip, m) in t.late.take(12))
+          for (final (trip, m, who) in t.late.take(12))
             Row(
               children: [
                 Expanded(
@@ -517,10 +530,11 @@ class TimingView extends StatelessWidget {
                       [
                         'مشوار ${trip.no}',
                         formatShortDate(trip.doneAt ?? trip.createdAt),
+                        ?who?.name,
                         if (arrivals && trip.dueAt != null)
                           'الموعد ${clockText(trip.dueAt!)} · وصلت ${clockText(trip.doneAt!)}'
                         else
-                          'المحددة ${minutesText(trip.plannedMinutes)}',
+                          'المحددة ${minutesText(who != null ? trip.plannedFor(who.sid) : trip.plannedMinutes)}',
                       ].join(' · '),
                       '+${minutesText(m)}',
                       color: theme.colorScheme.error,
@@ -532,7 +546,7 @@ class TimingView extends StatelessWidget {
                     tooltip: 'عذر مقبول: لا يُحسب',
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
-                    onPressed: () => chooseExcuse(context, trip, arrive: arrivals),
+                    onPressed: () => chooseExcuse(context, trip, arrive: arrivals, spec: who),
                   ),
               ],
             ),
@@ -540,21 +554,26 @@ class TimingView extends StatelessWidget {
         if (t.excused.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text('مستثناة بعذر', style: theme.textTheme.titleSmall),
-          for (final trip in t.excused.take(12))
+          for (final (trip, who) in t.excused.take(12))
             Row(
               children: [
                 Expanded(
                   child: InkWell(
-                    onTap: excusable ? () => chooseExcuse(context, trip, arrive: arrivals) : null,
+                    onTap: excusable ? () => chooseExcuse(context, trip, arrive: arrivals, spec: who) : null,
                     child: Text(
-                      'مشوار ${trip.no} · ${formatShortDate(trip.doneAt ?? trip.createdAt)} · ${excuseLabel(trip, arrive: arrivals)}',
+                      [
+                        'مشوار ${trip.no}',
+                        formatShortDate(trip.doneAt ?? trip.createdAt),
+                        ?who?.name,
+                        excuseLabel(trip, arrive: arrivals, spec: who),
+                      ].join(' · '),
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
                 ),
                 if (excusable)
                   TextButton(
-                    onPressed: () => context.read<MishwarStore>().setExcuse(trip, arrive: arrivals),
+                    onPressed: () => context.read<MishwarStore>().setExcuse(trip, arrive: arrivals, spec: who),
                     child: const Text('احسبه'),
                   ),
               ],

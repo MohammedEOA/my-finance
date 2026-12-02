@@ -1205,7 +1205,8 @@ void main() {
     await tester.tap(find.text('تحتاج ديكور وتزيين'));
     await settle(tester);
     expect(t.decor, isTrue);
-    expect(t.plannedMinutes, 130, reason: '2 hours + 10');
+    expect(t.plannedMinutes, 140, reason: 'سارة: 2 hours for two services + 10 for the second + 10 decorating');
+    expect(t.plannedFor('b'), 70, reason: 'نورة: one service of an hour + 10 decorating');
     expect(specialistMessage(t, t.specs.first, m.services), contains('with decoration'));
     await shot(tester, 'trip-decor');
 

@@ -165,7 +165,26 @@ class TripDetailScreen extends StatelessWidget {
                   '${minutesText(t.actualMinutes!)} من ${minutesText(t.plannedMinutes)}',
                   color: lateSession ? red : null,
                 ),
-              if (wasLateSession) excuseRow(false),
+              if (wasLateSession && t.specs.length <= 1) excuseRow(false),
+              // More than one specialist: each one's end, length and reason.
+              if (t.specs.length > 1 && t.sessionEnd != null)
+                for (final x in t.specs) ...[
+                  row(
+                    '${x.name} · انتهى ${clockText(t.endOf(x)!)}',
+                    '${minutesText(t.endOf(x)!.difference(t.doneAt!).inMinutes)} من ${minutesText(t.plannedFor(x.sid))}',
+                    color: (t.lateFor(x) ?? 0) > 0 ? red : null,
+                  ),
+                  if ((t.overFor(x) ?? 0) > sessionGrace)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(t.excusedFor(x) ? Icons.verified_outlined : Icons.help_outline, size: 20),
+                      title: Text('عذر ${x.name} · زادت ${minutesText(t.overFor(x)!)}'),
+                      subtitle: Text(t.excusedFor(x) ? excuseLabel(t, arrive: false, spec: x) : 'بلا عذر (يُحسب)'),
+                      trailing: const Icon(Icons.edit_outlined, size: 18),
+                      onTap: () => chooseExcuse(context, t, arrive: false, spec: x),
+                    ),
+                ],
               row(
                 'المسافة',
                 t.km == 0

@@ -382,9 +382,14 @@ class MishwarStore extends ChangeNotifier {
       excuses.where((e) => e.arrive == arrive && e.text.trim().isNotEmpty).toList();
 
   /// Excuses [t]'s late arrival ([arrive]) or long session with [reason]
-  /// (null: counted again).
-  void setExcuse(Trip t, {required bool arrive, String? reason}) {
-    if (arrive) {
+  /// (null: counted again); for one specialist when [spec] is given.
+  void setExcuse(Trip t, {required bool arrive, String? reason, TripSpec? spec}) {
+    if (spec != null) {
+      spec
+        ..excuseSet = true
+        ..excused = reason != null
+        ..excuseText = reason ?? '';
+    } else if (arrive) {
       t.excuseArrive = reason != null;
       t.excuseArriveText = reason ?? '';
     } else {
@@ -856,9 +861,15 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Corrects a session's times by hand (a «وصلت» or «انتهت الجلسة» pressed late or forgotten).
-  Future<void> setSessionTimes(Trip t, DateTime start, DateTime? end) async {
+  /// [ends]: each specialist's own end, by id (null: the session's).
+  Future<void> setSessionTimes(Trip t, DateTime start, DateTime? end, {Map<String, DateTime?>? ends}) async {
     t.doneAt = start;
     t.sessionEnd = end;
+    if (ends != null) {
+      for (final x in t.specs) {
+        if (ends.containsKey(x.sid)) x.end = ends[x.sid];
+      }
+    }
     await save(now: true);
   }
 

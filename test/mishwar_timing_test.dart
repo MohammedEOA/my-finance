@@ -58,4 +58,59 @@ void main() {
     expect(a.onTimePct, 72, reason: '96 (2 past the 10), 100, 20 (40 past)');
     expect(a.late.first.$1.no, 3, reason: 'newest first');
   });
+
+  test('each specialist on their own: 10 more minutes for each further person or service, own end and reason', () {
+    final at = DateTime(2026, 12, 2, 20);
+    final t = Trip(
+      id: 'm',
+      no: 1,
+      createdAt: at,
+      done: true,
+      doneAt: at,
+      sessionEnd: at.add(const Duration(minutes: 95)),
+      specs: [
+        TripSpec(sid: 'a', name: 'A'),
+        TripSpec(sid: 'b', name: 'B'),
+      ],
+      dests: [
+        Dest(
+          id: 'd',
+          hours: 2,
+          jobs: [
+            Job(name: 'مساج', hours: 1, sids: ['a']),
+            Job(name: 'حمام', hours: 1, sids: ['a']),
+            Job(name: 'حناء', hours: 1, sids: ['b'], per: 'person', people: 3),
+          ],
+        ),
+      ],
+    );
+    expect(t.plannedFor('a'), 130, reason: 'two services one after the other + 10');
+    expect(t.plannedFor('b'), 80, reason: 'three people: + 10 for each after the first');
+    // B finished at the session's end (95 minutes: 15 over, 5 late); A earlier, on time.
+    t.specs.first.end = at.add(const Duration(minutes: 120));
+    expect(t.lateFor(t.specs.first), 0);
+    expect(t.lateFor(t.specs.last), 5);
+    expect(t.overSpecs.map((x) => x.sid), ['b']);
+    t.specs.last
+      ..excuseSet = true
+      ..excused = true;
+    expect(t.lateFor(t.specs.last), 0);
+    final timing = sessionTiming([t]);
+    expect(timing.count, 2, reason: 'each specialist counted');
+    expect(timing.excused.single.$2?.sid, 'b');
+    // Saved and read back.
+    final back = Trip.fromJson(t.toJson());
+    expect(back.specs.first.end, t.specs.first.end);
+    expect(back.excusedFor(back.specs.last), isTrue);
+
+    // One person, one service of two hours: as before.
+    final one = Trip(
+      id: 'o',
+      no: 2,
+      createdAt: at,
+      specs: [TripSpec(sid: 'a', name: 'A')],
+      dests: [Dest(id: 'd', hours: 2)],
+    );
+    expect(one.plannedFor('a'), 120);
+  });
 }
