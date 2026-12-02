@@ -1266,7 +1266,7 @@ class MishwarStore extends ChangeNotifier {
     for (var i = 0; i < t.dests.length; i++) {
       final d = t.dests[i];
       final who = many ? ' (العميل ${i + 1})' : '';
-      if (d.amount <= 0) out.add('سعر الجلسة غير مكتوب$who.');
+      if (d.amount <= 0 && !d.prepaid) out.add('سعر الجلسة غير مكتوب$who.');
       if (d.serviceIds.isEmpty && d.jobs.every((j) => j.serviceIds.isEmpty)) {
         out.add('الخدمة غير مسجلة في قائمة الخدمات$who.');
       }

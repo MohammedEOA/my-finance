@@ -48,9 +48,9 @@ String customerMessage(String template, Dest d, String districtName, {List<Servi
 /// and one on the account shows the name only.
 String groupMessage(Trip t) {
   final l = <String>[];
-  if (t.collected > 0 || t.transferred == 0) l.add('كاش ${_n(t.collected)}');
-  if (t.transferred > 0) l.add('تحويل ${_n(t.transferred)}');
-  final prepaid = t.dests.isNotEmpty && t.dests.every((d) => d.prepaid);
+  if (t.anyCash) l.add('كاش ${_n(t.collected)}');
+  if (t.anyPrepaid) l.add(t.transferred > 0 ? 'تحويل ${_n(t.transferred)}' : 'تحويل');
+  final prepaid = !t.anyCash;
   for (final s in t.specs) {
     l.add(prepaid && !s.paidNow ? s.name : '${s.name} ${_n(s.amount)}');
   }
@@ -58,7 +58,7 @@ String groupMessage(Trip t) {
   for (final c in t.charges) {
     if (c.amount > 0) l.add('${c.name} ${_n(c.amount)}');
   }
-  if (t.transferred == 0) l.add('تمام ${_n(t.tamam - t.chargesTotal)}');
+  if (!t.anyPrepaid) l.add('تمام ${_n(t.tamam - t.chargesTotal)}');
   return l.join('\n');
 }
 

@@ -46,8 +46,8 @@ class TripRow extends StatelessWidget {
           Text('${formatShortDate(at)} ${clockText(at)} · ${t.specs.map((e) => e.name).join('، ')}'),
           Text(
             [
-              if (t.collected > 0 || t.transferred == 0) 'كاش ${formatMoney(t.collected)}',
-              if (t.transferred > 0) 'تحويل ${formatMoney(t.transferred)}',
+              if (t.anyCash) 'كاش ${formatMoney(t.collected)}',
+              if (t.anyPrepaid) 'تحويل ${formatMoney(t.transferred)}',
               'حصتي ${formatMoney(tripMine(t))}',
             ].join(' · '),
           ),
@@ -139,8 +139,8 @@ class TripDetailScreen extends StatelessWidget {
             title: '${formatShortDate(at)} ${clockText(at)}',
             children: [
               row('المختصون', t.specs.map((e) => e.name).join('، ')),
-              if (t.collected > 0 || t.transferred == 0) row('كاش', formatMoney(t.collected)),
-              if (t.transferred > 0) row('تحويل', formatMoney(t.transferred)),
+              if (t.anyCash) row('كاش', formatMoney(t.collected)),
+              if (t.anyPrepaid) row('تحويل', formatMoney(t.transferred)),
               if (t.paidNow > 0) row('للمختصين الآن', '− ${formatMoney(t.paidNow)}'),
               row('حصتي', formatMoney(tripMine(t))),
               row('للعمل الحر', formatMoney(t.remaining), bold: true),
@@ -424,7 +424,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
       for (final t in s.finished)
         if (_inPeriod(t) &&
             (_sid == null || t.specs.any((x) => x.sid == _sid)) &&
-            (_transfer == null || (_transfer! ? t.transferred > 0 : t.collected > 0)) &&
+            (_transfer == null || (_transfer! ? t.anyPrepaid : t.collected > 0)) &&
             _hasState(app, t) &&
             (_q.trim().isEmpty || _matches(_words(s, t), _q)))
           t,

@@ -21,4 +21,21 @@ void main() {
     trip.dests.add(Dest(id: 'cash-customer', amount: 30000));
     expect(groupMessage(trip).split('\n'), containsAll(['سارة 150', 'منى 120']));
   });
+
+  test('prepaid with no price (or 0) is still a transfer, not cash', () {
+    final trip = Trip(
+      id: 'trip',
+      no: 1,
+      createdAt: DateTime(2026, 12, 2),
+      dests: [Dest(id: 'customer', prepaid: true)],
+      specs: [TripSpec(sid: 'specialist', name: 'سارة', amount: 15000)],
+    );
+    final lines = groupMessage(trip).split('\n');
+    expect(lines, contains('تحويل'));
+    expect(lines.any((l) => l.startsWith('كاش')), isFalse);
+    expect(lines.any((l) => l.startsWith('تمام')), isFalse);
+    expect(lines, contains('سارة 150'));
+    expect(trip.anyPrepaid, isTrue);
+    expect(trip.anyCash, isFalse);
+  });
 }

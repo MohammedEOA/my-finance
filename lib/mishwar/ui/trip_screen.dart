@@ -468,8 +468,8 @@ class _TripScreenState extends State<TripScreen> {
       Section(
         title: 'الحساب',
         children: [
-          if (t.collected > 0 || t.transferred == 0) _row('كاش (استلمته أنت)', formatMoney(t.collected)),
-          if (t.transferred > 0) _row('تحويل (دُفع للعمل الحر)', formatMoney(t.transferred)),
+          if (t.anyCash) _row('كاش (استلمته أنت)', formatMoney(t.collected)),
+          if (t.anyPrepaid) _row('تحويل (دُفع للعمل الحر)', formatMoney(t.transferred)),
           if (t.paidNow > 0) _row('للمختصين الآن', '− ${formatMoney(t.paidNow)}'),
           if (t.deferred > 0) _row('للمختصين على الحساب', formatMoney(t.deferred)),
           _row(

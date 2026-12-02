@@ -786,6 +786,12 @@ class Trip {
   int get deferred => specs.fold(0, (a, s) => a + (s.paidNow ? 0 : s.amount));
   int get allSpecs => paidNow + deferred;
 
+  /// Some session was paid beforehand («تحويل»), even with no price written.
+  bool get anyPrepaid => dests.any((d) => d.prepaid);
+
+  /// Some session is paid in cash on arrival (or nothing is known yet).
+  bool get anyCash => dests.isEmpty || dests.any((d) => !d.prepaid);
+
   /// Paid by the customer beforehand (to the freelance party): «تحويل».
   int get transferred => dests.fold(0, (a, d) => a + (d.prepaid ? d.amount : 0));
 
