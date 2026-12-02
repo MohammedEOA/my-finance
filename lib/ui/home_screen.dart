@@ -421,9 +421,9 @@ class _SyncBadge extends StatelessWidget {
     final (IconData icon, Color color, String tip) = !sync.signedIn
         ? (Icons.cloud_off_outlined, scheme.error, 'غير مسجّل: بياناتك على هذا الجوال فقط')
         : sync.error != null && sync.pending > 0
-        ? (Icons.cloud_off_outlined, scheme.error, 'المزامنة متوقفة: ${sync.pending} تغيير لم يُرفع')
+        ? (Icons.cloud_off_outlined, scheme.error, '${pendingText(sync.pending)} بانتظار الرفع للسحابة')
         : sync.pending > 0
-        ? (Icons.cloud_upload_outlined, scheme.tertiary, 'جارٍ رفع ${sync.pending} تغيير')
+        ? (Icons.cloud_upload_outlined, scheme.tertiary, 'جارٍ رفع ${pendingText(sync.pending)}')
         : (
             Icons.cloud_done_outlined,
             scheme.primary,
@@ -488,6 +488,14 @@ class _SectionHeader extends StatelessWidget {
   );
 }
 
+/// «تغيير واحد» / «تغييران» / «3 تغييرات» / «11 تغييراً».
+String pendingText(int n) => switch (n) {
+  1 => 'تغيير واحد',
+  2 => 'تغييران',
+  >= 3 && <= 10 => '$n تغييرات',
+  _ => '$n تغييراً',
+};
+
 /// Loud warning while data exists only on this phone.
 class _CloudWarning extends StatelessWidget {
   const _CloudWarning();
@@ -499,11 +507,16 @@ class _CloudWarning extends StatelessWidget {
     String? text;
     if (!sync.signedIn) {
       text = 'بياناتك محفوظة على هذا الجوال فقط. سجّل الدخول لحفظها في السحابة، ولا تحذف التطبيق قبل ذلك.';
-    } else if (sync.error != null && sync.pending > 0) {
-      text = '${sync.pending} تغيير لم يُرفع للسحابة بعد: ${sync.error}';
+    } else if (sync.error != null &&
+        sync.pending > 0 &&
+        // A dropped connection is retried by itself: said only once it lasts.
+        (!sync.offline ||
+            sync.lastSync == null ||
+            DateTime.now().difference(sync.lastSync!) > const Duration(hours: 6))) {
+      text = '${pendingText(sync.pending)} بانتظار الرفع للسحابة.\n${sync.error}';
     } else if (sync.pending > 0 &&
         (sync.lastSync == null || DateTime.now().difference(sync.lastSync!) > const Duration(hours: 24))) {
-      text = '${sync.pending} تغيير لم يُرفع للسحابة منذ أكثر من يوم.';
+      text = '${pendingText(sync.pending)} لم يُرفع للسحابة منذ أكثر من يوم.';
     }
     if (text == null) return const SizedBox.shrink();
     return Card(

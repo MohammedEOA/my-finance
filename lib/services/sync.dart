@@ -7,6 +7,7 @@ import '../config.dart';
 import '../data/db.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../util/error_log.dart';
 import '../util/format.dart';
 import 'push.dart';
 import 'receipts.dart';
@@ -27,6 +28,10 @@ class SyncService extends ChangeNotifier {
   bool syncing = false;
   DateTime? lastSync;
   String? error;
+
+  /// The last sync failed only for want of a connection (it tries again by itself).
+  bool offline = false;
+  static const offlineText = 'انقطع الاتصال بالإنترنت أثناء المزامنة. تُرفع بياناتك تلقائياً حين يعود الاتصال.';
   int pending = 0;
 
   bool get configured => cloudConfigured;
@@ -315,10 +320,12 @@ class SyncService extends ChangeNotifier {
       lastSync = DateTime.now();
       await _db.setMeta('last_sync', lastSync!.toIso8601String());
       error = null;
+      offline = false;
     } catch (e) {
       changed = true;
       debugPrint('sync failed: $e');
       error = _networkMessage(e);
+      offline = error == offlineText;
     } finally {
       pending = await _db.dirtyCount();
       syncing = false;
@@ -499,11 +506,34 @@ class SyncService extends ChangeNotifier {
     return 'تعذّر الدخول: ${e.message}';
   }
 
-  String _networkMessage(Object e) {
+  String _networkMessage(Object e) => friendlyError(e);
+
+  /// Words for the person instead of the technical error (kept in the error log).
+  static String friendlyError(Object e) {
+    logError('sync', e);
     final m = e.toString().toLowerCase();
-    if (m.contains('socket') || m.contains('failed host') || m.contains('network') || m.contains('timed out')) {
-      return 'تعذّر الاتصال بالخادم. تأكد من الإنترنت ثم حاول مرة أخرى.';
+    const net = [
+      'socket',
+      'failed host',
+      'network',
+      'timed out',
+      'timeout',
+      'connection',
+      'clientexception',
+      'handshake',
+      'unreachable',
+      'no address',
+      'broken pipe',
+    ];
+    if (net.any(m.contains)) {
+      return offlineText;
     }
-    return 'حدث خطأ: $e';
+    if (m.contains('jwt') || m.contains('token') || m.contains('401') || m.contains('unauthorized')) {
+      return 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لتُرفع بياناتك.';
+    }
+    if (RegExp(r'\b5\d\d\b').hasMatch(m) || m.contains('service unavailable') || m.contains('bad gateway')) {
+      return 'الخادم مشغول الآن. ستُعاد المحاولة تلقائياً بعد قليل.';
+    }
+    return 'تعذّرت المزامنة هذه المرة، وستُعاد المحاولة تلقائياً. بياناتك محفوظة في الجوال.';
   }
 }
