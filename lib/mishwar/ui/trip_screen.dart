@@ -2979,6 +2979,43 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
                 const Text('إذا نسيت الضغط على «وصلت» أو «انتهت الجلسة» أو تأخرت فيه، صحّح الوقت هنا.'),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event_outlined),
+                  title: const Text('تاريخ الجلسة'),
+                  trailing: Text(
+                    '${start.year}/${start.month}/${start.day}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onTap: () async {
+                    if (pickingTime) return;
+                    set(() => pickingTime = true);
+                    final DateTime? day;
+                    try {
+                      day = await showDatePicker(
+                        context: c,
+                        initialDate: start,
+                        firstDate: DateTime(start.year - 1),
+                        lastDate: DateTime.now(),
+                        helpText: 'تاريخ الجلسة',
+                        confirmText: 'اعتماد',
+                        cancelText: 'إلغاء',
+                      );
+                    } finally {
+                      if (c.mounted) set(() => pickingTime = false);
+                    }
+                    if (day == null || !c.mounted) return;
+                    final shift = DateTime(
+                      day.year,
+                      day.month,
+                      day.day,
+                    ).difference(DateTime(start.year, start.month, start.day)).inDays;
+                    set(() {
+                      start = _addDays(start, shift);
+                      if (end != null) end = _addDays(end!, shift);
+                    });
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.play_circle_outline),
                   title: const Text('بدأت الجلسة (الوصول)'),
                   trailing: Text(clockText(start), style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -3036,10 +3073,28 @@ Future<void> editSessionTimes(BuildContext context, Trip t) async {
       },
     ),
   );
-  if (ok != true) return;
-  await s.setSessionTimes(t, start, end);
+  if (ok != true || !context.mounted) return;
+  final was = t.doneAt;
+  final moved = was != null && freelanceWorkDay(was) != freelanceWorkDay(start);
+  if (moved && t.done && t.fin.isNotEmpty) {
+    // Another day: its records move with it (the receipt, the fees and its week).
+    final app = context.read<AppState>();
+    if (!await mayTouchTrip(context, t) || !context.mounted) return;
+    await app.reopenTrip(s, t);
+    await s.setSessionTimes(t, start, end);
+    if (!context.mounted || !await arrive(context, t, keepSessionTimes: true)) {
+      await s.cancelEdit(t);
+      if (context.mounted) toast(context, 'لم يتغير تاريخ المشوار ${t.no}');
+      return;
+    }
+  } else {
+    await s.setSessionTimes(t, start, end);
+  }
   if (end != null && t.specs.length > 1 && context.mounted) await askSpecialistEnds(context, t);
 }
+
+/// [d] moved by whole days, at the same clock time.
+DateTime _addDays(DateTime d, int days) => DateTime(d.year, d.month, d.day + days, d.hour, d.minute, d.second);
 
 /// When each specialist of [t] finished (the session's end unless changed).
 Future<void> askSpecialistEnds(BuildContext context, Trip t) async {

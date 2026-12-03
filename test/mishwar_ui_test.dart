@@ -963,6 +963,12 @@ void main() {
     expect(find.text('اعتماد الوقت'), findsOneWidget);
     await tester.tap(find.text('إلغاء').last);
     await settle(tester);
+    // The day too (a session saved on the wrong day).
+    await tester.tap(find.text('تاريخ الجلسة'));
+    await settle(tester);
+    expect(find.text('اعتماد'), findsOneWidget);
+    await tester.tap(find.text('إلغاء').last);
+    await settle(tester);
     await tester.tap(find.text('حفظ أوقات الجلسة'));
     await settle(tester);
     expect(t.sessionEnd, isNull);
