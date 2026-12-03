@@ -1456,11 +1456,14 @@ class _DestCardState extends State<DestCard> {
   String _distIgnored = '';
 
   Widget? _mismatch(MishwarStore s, Dest d) {
+    final loc = d.loc;
     final at = d.loc == null
         ? null
         : districtOfPlace(d.loc!, expandedLinks[findUrl(d.locRaw)] ?? d.locRaw, s.districts);
     final chosen = s.district(d.districtId);
     if (at == null || chosen == null || at.id == chosen.id || _distIgnored == '${at.id}>${chosen.id}') return null;
+    // Inside the chosen one too (two borders overlap there): nothing wrong.
+    if (_inside(loc, chosen)) return null;
     return DistrictMismatch(
       link: at.name,
       chosen: chosen.name,
@@ -2410,11 +2413,14 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
 
   /// «الرابط في حي كذا وأنت اخترت حي كذا»: put it right or leave it.
   Widget? _mismatch(MishwarStore s, ParsedOrder p) {
+    final loc = p.loc;
     final at = p.loc == null
         ? null
         : districtOfPlace(p.loc!, expandedLinks[findUrl(p.locRaw)] ?? p.locRaw, s.districts);
     final chosen = s.district(p.districtId);
     if (at == null || chosen == null || at.id == chosen.id || _distIgnored == '${at.id}>${chosen.id}') return null;
+    // Inside the chosen one too (two borders overlap there): nothing wrong.
+    if (_inside(loc, chosen)) return null;
     return DistrictMismatch(
       link: at.name,
       chosen: chosen.name,
@@ -3234,4 +3240,10 @@ Future<DateTime?> pickClock(BuildContext context, DateTime? base) async {
   var at = DateTime(now.year, now.month, now.day, x.hour, x.minute);
   if (at.isBefore(now.subtract(const Duration(hours: 2)))) at = at.add(const Duration(days: 1));
   return at;
+}
+
+/// Whether [p] falls within [d]'s border.
+bool _inside(LatLng? p, District d) {
+  final poly = d.polygon;
+  return p != null && poly.length >= 3 && inPolygon(p, poly);
 }
