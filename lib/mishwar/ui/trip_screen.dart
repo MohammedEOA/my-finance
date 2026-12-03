@@ -407,7 +407,7 @@ class _TripScreenState extends State<TripScreen> {
             _stop(
               '${t.specs.length + i + 1}',
               'العميل${t.dests.length > 1 ? ' ${i + 1}' : ''}${s.districtName(t.dests[i]).isEmpty ? '' : ' — حي ${s.districtName(t.dests[i])}'}',
-              locPill(t.dests[i].loc != null, t.dests[i].locRaw),
+              locPill(t.dests[i].loc, t.dests[i].locRaw),
               color: gold,
             ),
           if (url.isNotEmpty)
@@ -1660,7 +1660,7 @@ class _DestCardState extends State<DestCard> {
         Row(
           children: [
             const Text('الموقع  '),
-            locPill(d.loc != null, d.locRaw, busy: _busy),
+            locPill(d.loc, d.locRaw, busy: _busy),
           ],
         ),
         FieldText(
@@ -2668,7 +2668,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
               Row(
                 children: [
                   const Text('الموقع  '),
-                  locPill(p.loc != null, p.locRaw, busy: _finding),
+                  locPill(p.loc, p.locRaw, busy: _finding),
                 ],
               ),
               FieldText(

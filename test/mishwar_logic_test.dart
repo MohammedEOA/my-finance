@@ -288,4 +288,15 @@ void main() {
     expect(far, isNot(contains('origin')));
     expect(far, contains('destination=21.6'));
   });
+
+  test('a place known only by its Google id is approximate: no district from it', () {
+    const link = 'https://www.google.com/maps/place/x/data=!4m6!3m5!1s0x15c17d00632d2dbf:0xa326490576e01bb8';
+    final p = parseLoc(link)!;
+    expect(p.approx, isTrue);
+    expect(LatLng.fromJson(p.toJson())!.approx, isTrue, reason: 'kept when saved');
+    final kawthar = District(id: 'k', name: 'الكوثر', polyText: '21.70,39.18\n21.75,39.18\n21.75,39.22\n21.70,39.22');
+    expect(districtOfPlace(const LatLng(21.732, 39.195), link, [kawthar])?.id, 'k');
+    expect(districtOfPlace(p, link, [kawthar]), isNull);
+    expect(parseLoc('$link!8m2!3d21.751648!4d39.1713672')!.approx, isFalse);
+  });
 }

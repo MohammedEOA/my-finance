@@ -544,7 +544,7 @@ District? districtAt(LatLng p, List<District> districts) {
 /// link's address carries («…، طيبة، جدة»), else the nearest border within 1.5 km
 /// (the drawn borders leave small gaps).
 District? districtOfPlace(LatLng p, String link, List<District> districts) {
-  final inside = districtAt(p, districts);
+  final inside = p.approx ? null : districtAt(p, districts);
   if (inside != null) return inside;
   var text = link;
   try {
@@ -559,6 +559,7 @@ District? districtOfPlace(LatLng p, String link, List<District> districts) {
       }
     }
   }
+  if (p.approx) return null;
   District? best;
   var bestKm = 1.5;
   for (final d in districts) {

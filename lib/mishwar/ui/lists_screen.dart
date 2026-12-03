@@ -678,7 +678,7 @@ class _SpecialistCardState extends State<_SpecialistCard> {
         Row(
           children: [
             const Text('موقع الاستلام  '),
-            locPill(x.loc != null, x.locRaw, busy: _busy),
+            locPill(x.loc, x.locRaw, busy: _busy),
           ],
         ),
         FieldText(

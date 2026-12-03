@@ -5,15 +5,19 @@ import 'text.dart';
 class LatLng {
   final double lat;
   final double lng;
-  const LatLng(this.lat, this.lng);
 
-  Map<String, dynamic> toJson() => {'lat': lat, 'lng': lng};
+  /// Only guessed from a Google place id (can be off by a few km): it sets no
+  /// district and raises no district warning.
+  final bool approx;
+  const LatLng(this.lat, this.lng, {this.approx = false});
+
+  Map<String, dynamic> toJson() => {'lat': lat, 'lng': lng, if (approx) 'approx': true};
 
   static LatLng? fromJson(Object? j) {
     if (j is! Map) return null;
     final a = j['lat'], b = j['lng'];
     if (a is! num || b is! num) return null;
-    return LatLng(a.toDouble(), b.toDouble());
+    return LatLng(a.toDouble(), b.toDouble(), approx: j['approx'] == true);
   }
 
   String get text => '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
@@ -25,8 +29,8 @@ class LatLng {
 }
 
 /// Where a Google Maps place is, from its feature id («0x15c2…:0xb5b3…», in
-/// `!1s…` or `ftid=`): the first half is the place's S2 cell, so it gives the
-/// exact spot without opening any page.
+/// `!1s…` or `ftid=`): the first half is an S2 cell near the place, usually on
+/// it but for some places a few km away, so it is marked [LatLng.approx].
 LatLng? latLngOfFeature(String? s) {
   final m = RegExp(r'0x([0-9a-fA-F]{16}):0x[0-9a-fA-F]+').firstMatch(s ?? '');
   if (m == null) return null;
@@ -62,7 +66,7 @@ LatLng? latLngOfFeature(String? s) {
   };
   final lat = atan2(z, sqrt(x * x + y * y)) * 180 / pi, lng = atan2(y, x) * 180 / pi;
   if (lat == 0 && lng == 0) return null;
-  return LatLng(double.parse(lat.toStringAsFixed(7)), double.parse(lng.toStringAsFixed(7)));
+  return LatLng(double.parse(lat.toStringAsFixed(7)), double.parse(lng.toStringAsFixed(7)), approx: true);
 }
 
 final _patterns = [

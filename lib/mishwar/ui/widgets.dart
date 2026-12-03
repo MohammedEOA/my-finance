@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../util/format.dart';
+import '../geo.dart' show LatLng;
 import '../models.dart' show District, Job, districtTiers, specialTier;
 import '../text.dart' show westernDigits;
 import '../../ui/unsaved_guard.dart';
@@ -216,8 +217,9 @@ class Pill extends StatelessWidget {
 
 Widget genderPill(bool male) => male ? const Pill('رجل', Color(0xFF2B5BA6)) : const Pill('امرأة', Color(0xFFA2386E));
 
-Widget locPill(bool has, String raw, {bool busy = false}) {
-  if (has) return const Pill('📍 موقع محدد', Color(0xFF0B7A5F));
+Widget locPill(LatLng? loc, String raw, {bool busy = false}) {
+  if (loc != null && loc.approx) return const Pill('📍 موقع تقريبي', Color(0xFF9A5F06));
+  if (loc != null) return const Pill('📍 موقع محدد', Color(0xFF0B7A5F));
   if (busy) return const Pill('جاري قراءة الرابط…', Color(0xFF9A5F06));
   if (raw.trim().isNotEmpty) return const Pill('لا توجد إحداثيات', Color(0xFF9A5F06));
   return const Pill('لا يوجد موقع', Color(0xFFB4371F));
