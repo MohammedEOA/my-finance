@@ -412,7 +412,7 @@ class _TripScreenState extends State<TripScreen> {
             ),
           if (url.isNotEmpty)
             FilledButton.icon(
-              onPressed: () => openLink(url),
+              onPressed: () => openRoute(url),
               icon: const Icon(Icons.map_outlined),
               label: const Text('افتح المسار في خرائط قوقل'),
             ),
@@ -3171,7 +3171,7 @@ Future<void> endSession(BuildContext context, Trip t) async {
   // Both: one route, the specialists home and on to the next trip.
   final after = choice == 'both' ? s.openTrips.where((o) => o.id != t.id).firstOrNull : null;
   final way = after == null ? stops : s.returnThenNext(t, after).skip(origin == null ? 0 : 1).toList();
-  if (back2 && way.isNotEmpty) unawaited(openLink(routeUrl(way, origin: origin)));
+  if (back2 && way.isNotEmpty) unawaited(openRoute(routeUrl(way, origin: origin)));
   final ctx = Navigator.of(context).context;
   await s.endSession(t, back: back2);
   context = ctx;

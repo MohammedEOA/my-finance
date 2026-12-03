@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../plugins/location.dart';
 import 'geo.dart';
 
 export '../plugins/location.dart' show currentLocation;
@@ -19,6 +20,26 @@ Future<bool> openLink(String url) async {
   } catch (_) {
     return false;
   }
+}
+
+/// Opens Google Maps directions for driving. A start written in the link is
+/// dropped when the phone is somewhere else (over 300 m from it), so Maps
+/// starts where the phone really is: from a start that is not here, Maps
+/// shows and moves a place that is not where he is.
+Future<bool> openRoute(String url, {Future<LatLng?> Function()? here}) async {
+  final u = Uri.tryParse(url);
+  final from = parseLoc(u?.queryParameters['origin']);
+  if (u == null || from == null) return openLink(url);
+  final at = await (here ?? currentLocation)().timeout(const Duration(seconds: 4), onTimeout: () => null);
+  return openLink(routeWithoutFarStart(url, at));
+}
+
+/// [url] without its `origin` when [at] is known and over 300 m from it.
+String routeWithoutFarStart(String url, LatLng? at) {
+  final u = Uri.parse(url);
+  final from = parseLoc(u.queryParameters['origin']);
+  if (from == null || at == null || distanceKm(from, at) <= 0.3) return url;
+  return u.replace(queryParameters: {...u.queryParameters}..remove('origin')).toString();
 }
 
 Future<void> shareText(String text) => SharePlus.instance.share(ShareParams(text: text));

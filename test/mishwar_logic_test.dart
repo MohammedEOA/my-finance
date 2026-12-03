@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/mishwar/device.dart' show routeWithoutFarStart;
 import 'package:my_finance/mishwar/english.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/geo.dart';
@@ -277,5 +278,14 @@ void main() {
     expect(plusCodeLoc('7GHXQ52C+MHF')!.lat, closeTo(21.75169, 0.0001), reason: 'a full code');
     expect(parseLoc('$link!8m2!3d21.751648!4d39.1713672')!.lng, 39.1713672, reason: 'the pin still first');
     expect(plusCodeLoc('a+b JAZA5050'), isNull);
+  });
+
+  test('a route opened away from its written start starts where the phone is', () {
+    final url = routeUrl([const LatLng(21.6, 39.2)], origin: const LatLng(21.5, 39.1));
+    expect(routeWithoutFarStart(url, const LatLng(21.5005, 39.1)), url, reason: 'still at the start');
+    expect(routeWithoutFarStart(url, null), url, reason: 'where the phone is not known');
+    final far = routeWithoutFarStart(url, const LatLng(21.55, 39.15));
+    expect(far, isNot(contains('origin')));
+    expect(far, contains('destination=21.6'));
   });
 }
