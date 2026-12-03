@@ -450,10 +450,15 @@ class _Trend extends StatelessWidget {
     final all = [for (final s in series) ...s.values];
     var minY = all.reduce((a, b) => a < b ? a : b) / 100;
     var maxY = all.reduce((a, b) => a > b ? a : b) / 100;
-    final yStep = niceStep(maxY - minY == 0 ? maxY.abs() + 100 : maxY - minY, 4);
+    // From the lowest value to the highest (not from zero); a flat line gets a little room.
+    final flat = maxY.abs() * 0.2 < 100 ? 100.0 : maxY.abs() * 0.2;
+    final yStep = niceStep(maxY - minY == 0 ? flat : maxY - minY, 4);
     minY = (minY / yStep).floor() * yStep;
     maxY = (maxY / yStep).ceil() * yStep;
-    if (minY == maxY) maxY += yStep;
+    if (minY == maxY) {
+      if (minY >= yStep || minY < 0) minY -= yStep;
+      maxY += yStep;
+    }
     final label = switch (period) {
       TrendPeriod.month => DateFormat('d', 'ar'),
       TrendPeriod.year => DateFormat('MMM', 'ar'),
@@ -584,15 +589,28 @@ class _DebtTrendState extends State<_DebtTrend> {
             style: TextStyle(color: change <= 0 ? incomeColor : expenseColor),
           ),
         const SizedBox(height: 8),
+        // Each on its own chart, its scale from its own lowest to highest.
+        Text('ما عليّ', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
         _Trend(
           dates: dates,
           period: _p,
           series: [
             (name: 'عليّ', color: expenseColor, values: [for (final v in values) v.$1]),
-            if (values.any((v) => v.$2 > 0))
-              (name: 'لي عند الناس', color: incomeColor, values: [for (final v in values) v.$2]),
           ],
         ),
+        if (values.any((v) => v.$2 > 0)) ...[
+          const SizedBox(height: 16),
+          Text('لي عند الناس', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          _Trend(
+            dates: dates,
+            period: _p,
+            series: [
+              (name: 'لي عند الناس', color: incomeColor, values: [for (final v in values) v.$2]),
+            ],
+          ),
+        ],
       ],
     );
   }
