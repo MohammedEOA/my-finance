@@ -72,6 +72,58 @@ final _patterns = [
   RegExp(r'(-?\d{1,2}\.\d+)\s*[,،]\s*(-?\d{1,3}\.\d+)'),
 ];
 
+const jeddah = LatLng(21.54, 39.17);
+const _olc = '23456789CFGHJMPQRVWX';
+
+/// The spot of a plus code in [s] («Q52C+MHF» or a full «7GF7Q52C+MHF»), a
+/// short one taken as the one nearest [near].
+LatLng? plusCodeLoc(String s, {LatLng near = jeddah}) {
+  final m = RegExp(r'(?<![0-9A-Za-z])([23456789CFGHJMPQRVWX]{4,8})\+([23456789CFGHJMPQRVWX]{2,3})(?![0-9A-Za-z])')
+      .firstMatch(s);
+  if (m == null || m[1]!.length.isOdd) return null;
+  var code = m[1]!;
+  final missing = 8 - code.length;
+  if (missing > 0) {
+    // The leading digits from [near].
+    var lat = near.lat + 90, lng = near.lng + 180, res = 20.0, pre = '';
+    for (var k = 0; k < missing ~/ 2; k++) {
+      final a = (lat / res).floor(), b = (lng / res).floor();
+      pre += _olc[a] + _olc[b];
+      lat -= a * res;
+      lng -= b * res;
+      res /= 20;
+    }
+    code = pre + code;
+  }
+  code += m[2]!;
+  var lat = -90.0, lng = -180.0, res = 20.0, last = res;
+  for (var k = 0; k < 10 && k < code.length; k += 2) {
+    lat += _olc.indexOf(code[k]) * res;
+    lng += _olc.indexOf(code[k + 1]) * res;
+    last = res;
+    res /= 20;
+  }
+  var rLat = last, rLng = last;
+  for (var k = 10; k < code.length; k++) {
+    rLat /= 5;
+    rLng /= 4;
+    final d = _olc.indexOf(code[k]);
+    lat += (d ~/ 4) * rLat;
+    lng += (d % 4) * rLng;
+  }
+  lat += rLat / 2;
+  lng += rLng / 2;
+  if (missing > 0) {
+    // The nearest of the neighbouring cells.
+    final span = 20 / pow(20, missing ~/ 2 - 1), half = span / 2;
+    if (near.lat + half < lat) lat -= span;
+    if (near.lat - half > lat) lat += span;
+    if (near.lng + half < lng) lng -= span;
+    if (near.lng - half > lng) lng += span;
+  }
+  return LatLng(lat, lng);
+}
+
 /// Coordinates from a Google Maps link, a WhatsApp location link or "lat, lng".
 LatLng? parseLoc(String? input) {
   if (input == null || input.trim().isEmpty) return null;
@@ -79,13 +131,17 @@ LatLng? parseLoc(String? input) {
   try {
     s = Uri.decodeFull(s);
   } catch (_) {}
-  s = s.replaceAll('+', ' ');
-  // The place's own pin first; its feature id when the pin is not written.
+  // The place's own pin first; else its plus code («Q52C+MHF»), placed by its
+  // feature id or Jeddah; else the feature id alone (only near the place: it
+  // can be off by a few km).
   final pin = RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)').firstMatch(s);
   if (pin == null) {
     final f = latLngOfFeature(s);
+    final code = plusCodeLoc(s, near: f ?? jeddah);
+    if (code != null) return code;
     if (f != null) return f;
   }
+  s = s.replaceAll('+', ' ');
   for (final re in _patterns) {
     final m = re.firstMatch(s);
     if (m == null) continue;

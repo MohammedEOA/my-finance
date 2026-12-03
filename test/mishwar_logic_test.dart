@@ -267,4 +267,15 @@ void main() {
     final page = '<a href="https://www.google.com/maps/@21.57,39.18,15z">x</a> "$id"';
     expect(coordsInHtml(page)!.lng, closeTo(39.33476, 0.00001));
   });
+
+  test('a place with a plus code is put by it, not by its feature id (off by 2.5 km here)', () {
+    const link =
+        'https://www.google.com/maps/place/Q52C%2BMHF+%D8%B4%D9%82%D8%A9,+%D8%AC%D8%AF%D8%A9/data=!4m6!3m5!1s0x15c17d00632d2dbf:0xa326490576e01bb8';
+    final p = parseLoc(link)!;
+    expect(p.lat, closeTo(21.75169, 0.0001));
+    expect(p.lng, closeTo(39.17142, 0.0001));
+    expect(plusCodeLoc('7GHXQ52C+MHF')!.lat, closeTo(21.75169, 0.0001), reason: 'a full code');
+    expect(parseLoc('$link!8m2!3d21.751648!4d39.1713672')!.lng, 39.1713672, reason: 'the pin still first');
+    expect(plusCodeLoc('a+b JAZA5050'), isNull);
+  });
 }
