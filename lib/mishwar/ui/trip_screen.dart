@@ -480,10 +480,16 @@ class _TripScreenState extends State<TripScreen> {
           const Divider(height: 1),
           _row('الجلسة', formatMoney(t.remaining - t.chargesTotal), bold: true, color: gold),
           _row('الإجمالي هذا الأسبوع', formatMoney(weekBefore + t.remaining - t.chargesTotal)),
-          if (t.rates.bonus > 0)
-            Text(
-              'ومبلغك الإضافي الثابت (${formatMoney(t.rates.bonus)}) يُخصم مما تدين به للعمل الحر، ولا يُكتب في الرسالة.',
-              style: Theme.of(context).textTheme.bodySmall,
+          if (s.rates.bonus > 0 || t.rates.bonus > 0)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                'مبلغك الإضافي الثابت (${formatMoney(t.rates.bonus > 0 ? t.rates.bonus : s.rates.bonus)}) في هذا المشوار',
+              ),
+              subtitle: const Text('يُخصم مما تدين به للعمل الحر، ولا يُكتب في الرسالة.'),
+              value: t.rates.bonus > 0,
+              onChanged: (on) => s.setTripBonus(t, on),
             ),
           _row(
             TripMoney.isReopened(t)

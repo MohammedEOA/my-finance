@@ -1435,12 +1435,23 @@ class MishwarStore extends ChangeNotifier {
   }
 
   void setRates(TripRates r) {
+    final hadBonus = rates.bonus > 0;
     rates = r;
-    // The open trip takes the new prices too.
+    // The open trip takes the new prices too (a trip he took the fixed extra off stays without it).
     for (final t in openTrips) {
-      t.rates = r;
+      t.rates = hadBonus && t.rates.bonus == 0 ? _noBonus(r) : r;
     }
     save();
+  }
+
+  static TripRates _noBonus(TripRates r) => TripRates(extraHour: r.extraHour, extraSpec: r.extraSpec);
+
+  /// The fixed extra on [t] or off it (it is on every trip unless taken off).
+  void setTripBonus(Trip t, bool on) {
+    final r = t.rates;
+    t.rates = on ? TripRates(extraHour: r.extraHour, extraSpec: r.extraSpec, bonus: rates.bonus) : _noBonus(r);
+    save();
+    notifyListeners();
   }
 
   /// Sessions of the finished trips in the freelance week of [t], before it.
@@ -1618,15 +1629,17 @@ class MishwarStore extends ChangeNotifier {
 
   /// The trips of a freelance [week] (arrived): how many, what they add
   /// before the fixed extra, and the fixed extra of each.
-  ({int sessions, int total, int bonus}) weekTrips(DateTime week) {
+  ({int sessions, int total, int bonus, int withBonus}) weekTrips(DateTime week) {
     final list = [
       for (final t in finished)
         if (t.doneAt != null && freelanceWeekOf(freelanceWorkDay(t.doneAt!)) == week) t,
     ];
+    final withBonus = list.where((t) => t.rates.bonus > 0).toList();
     return (
       sessions: list.length,
       total: list.fold(0, (a, t) => a + t.remaining),
-      bonus: list.isEmpty ? rates.bonus : list.last.rates.bonus,
+      bonus: withBonus.isEmpty ? rates.bonus : withBonus.last.rates.bonus,
+      withBonus: withBonus.length,
     );
   }
 

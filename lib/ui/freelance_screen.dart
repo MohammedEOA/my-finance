@@ -924,12 +924,12 @@ class ClientsScreen extends StatelessWidget {
 
 /// Two lines: the week's total after expenses, less the fixed extras,
 /// then the amount including the outstanding balance from before this week.
-String weekTamam(({int sessions, int total, int bonus}) w, int before, {int costs = 0}) {
+String weekTamam(({int sessions, int total, int bonus, int withBonus}) w, int before, {int costs = 0}) {
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   final total = w.total - costs;
-  final afterBonus = total - w.bonus * w.sessions;
+  final afterBonus = total - w.bonus * w.withBonus;
   return [
-    'تمام الاسبوع: ${n(total)}-(${n(w.bonus)}×${w.sessions})= ${n(afterBonus)}',
+    'تمام الاسبوع: ${n(total)}-(${n(w.bonus)}×${w.withBonus})= ${n(afterBonus)}',
     '${n(afterBonus)}+${n(before)}=${n(afterBonus + before)}',
   ].join('\n');
 }

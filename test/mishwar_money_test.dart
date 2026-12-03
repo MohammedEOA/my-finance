@@ -736,4 +736,21 @@ void main() {
     expect(m.districts.single.names, containsAll(['الأصالة', 'الاصالة', 'الأصيل']));
     expect(districtAt(const LatLng(21.7540036, 39.169498), m.districts)?.id, 'a2');
   });
+
+  test('the fixed extra can be taken off one trip, and the week counts only the trips with it', () {
+    m.setRates(const TripRates(extraHour: 100, bonus: 5000));
+    final a = trip(), b = trip();
+    a.rates = m.rates;
+    b.rates = m.rates;
+    m.setTripBonus(b, false);
+    expect(b.rates.bonus, 0);
+    expect(b.rates.extraHour, 100);
+    expect(b.owed, b.remaining, reason: 'nothing kept back for this trip');
+    m.trips.add(b);
+    m.setRates(const TripRates(extraHour: 200, bonus: 5000));
+    expect(b.rates.bonus, 0, reason: 'a new price keeps it off');
+    expect(b.rates.extraHour, 200);
+    m.setTripBonus(b, true);
+    expect(b.rates.bonus, 5000);
+  });
 }
