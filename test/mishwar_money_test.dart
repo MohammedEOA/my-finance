@@ -697,4 +697,10 @@ void main() {
     expect(t.sessionEnd, isNull, reason: 'ended only by «انتهت الجلسة»');
     expect(t.returned, isFalse);
   });
+
+  test('a prepaid session: the group message names the specialists without their amounts', () {
+    final t = trip(dests: [Dest(id: 'd', amount: 50000, fee: 3000, prepaid: true)]);
+    expect(groupMessage(t), 'تحويل 500\nسارة\nنورة\nأحمد\nمندوب 30');
+    expect(groupMessage(trip()), contains('سارة 150'), reason: 'cash: amounts as before');
+  });
 }
