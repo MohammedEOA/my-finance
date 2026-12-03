@@ -719,4 +719,21 @@ void main() {
     m.fixDistricts();
     expect(m.districts.single.polyText, '', reason: 'done once: a later change of his stays');
   });
+
+  test('«الاصالة» and «الأصالة» become one district, and their trips follow it', () {
+    m.districts.addAll([
+      District(id: 'a1', name: 'الاصالة', polyText: '21.7,39.1\n21.71,39.1\n21.71,39.11'),
+      District(id: 'a2', name: 'الأصالة', tier: 0),
+    ]);
+    final t = trip(
+      dests: [Dest(id: 'd', districtId: 'a1')],
+    );
+    m.trips.add(t);
+    m.fixDistricts();
+    expect(m.districts.single.id, 'a2', reason: 'the priced one stays');
+    expect(t.dests.single.districtId, 'a2');
+    expect(m.districts.single.polyText, MishwarStore.asalahBoundary);
+    expect(m.districts.single.names, containsAll(['الأصالة', 'الاصالة', 'الأصيل']));
+    expect(districtAt(const LatLng(21.7540036, 39.169498), m.districts)?.id, 'a2');
+  });
 }

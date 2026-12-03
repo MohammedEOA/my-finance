@@ -679,11 +679,25 @@ class MishwarStore extends ChangeNotifier {
       '21.77772,39.17196\n21.78172,39.16831\n21.78475,39.16392\n21.78681,39.15888\n21.78765,39.15454\n21.78779,39.15109\n21.78552,39.13473\n21.78194,39.13964\n21.7758,39.14559\n21.77093,39.14841\n21.7658,39.1499\n21.76881,39.15859\n21.75398,39.16144\n21.73837,39.15336\n21.73168,39.15773\n21.73938,39.18326\n21.77271,39.16983\n21.77416,39.17401';
 
   void fixDistricts() {
-    if (fixes.contains('asalah-2')) return;
-    fixes.add('asalah-2');
-    final d = districts.where((x) => norm(x.name) == norm('الاصالة')).firstOrNull;
-    if (d != null) {
+    if (fixes.contains('asalah-3')) return;
+    fixes.addAll(['asalah-2', 'asalah-3']);
+    final same = districts.where((x) => norm(x.name) == norm('الاصالة')).toList();
+    if (same.isNotEmpty) {
+      // «الاصالة» and «الأصالة» were two districts: keep one (the priced one first), the trips follow it.
+      final d = same.firstWhere((x) => x.sorted, orElse: () => same.first);
       d.polyText = asalahBoundary;
+      for (final x in same) {
+        if (x == d) continue;
+        for (final n in [...x.names, 'الأصيل']) {
+          if (!d.names.any((m) => n == m)) d.aliases = [d.aliases.trim(), n].where((y) => y.isNotEmpty).join('، ');
+        }
+        for (final t in trips) {
+          for (final dest in t.dests) {
+            if (dest.districtId == x.id) dest.districtId = d.id;
+          }
+        }
+        districts.remove(x);
+      }
       if (!d.names.any((n) => norm(n) == norm('الأصيل'))) {
         d.aliases = [d.aliases.trim(), 'الأصيل'].where((x) => x.isNotEmpty).join('، ');
       }
