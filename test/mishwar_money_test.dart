@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_finance/data/db.dart';
@@ -658,7 +659,9 @@ void main() {
     m.specialists.add(Specialist(id: 'p', name: 'نورة', prices: {'s1': 12000}));
     final u = trip(
       specs: [TripSpec(sid: 'p', name: 'نورة', amount: 15000)],
-      dests: [Dest(id: 'd', amount: 50000, fee: 3000, serviceIds: ['s1'], hours: 1)],
+      dests: [
+        Dest(id: 'd', amount: 50000, fee: 3000, serviceIds: ['s1'], hours: 1),
+      ],
     );
     expect(m.tripIssues(u).where((x) => x.startsWith('مبلغ نورة')).single, contains('120'));
     u.specs.single.amount = 12000;
@@ -696,5 +699,24 @@ void main() {
     await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: 'k2', accountId: cash);
     expect(t.sessionEnd, isNull, reason: 'ended only by «انتهت الجلسة»');
     expect(t.returned, isFalse);
+  });
+
+  test('«الاصالة» takes in the area he drew around the stadium, once, and answers to «الأصيل»', () {
+    m.districts.add(
+      District(
+        id: 'as',
+        name: 'الاصالة',
+        polyText: '21.77416,39.17401\n21.7658,39.1499\n21.78552,39.13473\n21.78779,39.15109',
+      ),
+    );
+    const stadium = LatLng(21.7540036, 39.169498);
+    expect(districtAt(stadium, m.districts), isNull);
+    m.fixDistricts();
+    expect(districtAt(stadium, m.districts)?.name, 'الاصالة');
+    expect(districtAt(const LatLng(21.78, 39.145), m.districts)?.name, 'الاصالة', reason: 'its old part stays');
+    expect(m.districts.single.names, contains('الأصيل'));
+    m.districts.single.polyText = '';
+    m.fixDistricts();
+    expect(m.districts.single.polyText, '', reason: 'done once: a later change of his stays');
   });
 }

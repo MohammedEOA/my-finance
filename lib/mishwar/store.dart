@@ -136,6 +136,7 @@ class MishwarStore extends ChangeNotifier {
     rules = [for (final e in list('rules')) LabelRule.fromJson(e)];
     examples = [for (final e in list('examples')) ReadExample.fromJson(e)];
     seeded = j['seeded'] == true;
+    fixes = {for (final x in (j['fixes'] as List? ?? const [])) '$x'};
     alertLead = (j['alert_lead'] as num?)?.toInt() ?? 10;
     approachMinutes = (j['approach_min'] as num?)?.toInt() ?? 2;
     approachTemplate = (j['tpl_approach'] as String?) ?? defaultApproachTemplate;
@@ -178,6 +179,7 @@ class MishwarStore extends ChangeNotifier {
     'rules': rules.map((e) => e.toJson()).toList(),
     'examples': examples.map((e) => e.toJson()).toList(),
     'seeded': seeded,
+    'fixes': fixes.toList(),
     'alert_lead': alertLead,
     'approach_min': approachMinutes,
     'tpl_approach': approachTemplate,
@@ -663,9 +665,30 @@ class MishwarStore extends ChangeNotifier {
 
   /// Adds Jeddah's districts the first time (with nothing of his own yet).
   Future<void> seedJeddah() async {
+    fixDistricts();
     if (seeded || districts.isNotEmpty) return;
     seeded = true;
     importDistricts(await jeddahDistricts());
+  }
+
+  /// Corrections to the ready-made districts, each made once on this phone.
+  Set<String> fixes = {};
+
+  /// «الاصالة» («الأصيل»): its boundary joined with the one he drew around the stadium (2026-12-03).
+  static const asalahBoundary =
+      '21.77772,39.17196\n21.78172,39.16831\n21.78475,39.16392\n21.78681,39.15888\n21.78765,39.15454\n21.78779,39.15109\n21.78552,39.13473\n21.78194,39.13964\n21.7758,39.14559\n21.77093,39.14841\n21.7658,39.1499\n21.76881,39.15859\n21.75398,39.16144\n21.73837,39.15336\n21.73168,39.15773\n21.73938,39.18326\n21.77271,39.16983\n21.77416,39.17401';
+
+  void fixDistricts() {
+    if (fixes.contains('asalah-2')) return;
+    fixes.add('asalah-2');
+    final d = districts.where((x) => norm(x.name) == norm('الاصالة')).firstOrNull;
+    if (d != null) {
+      d.polyText = asalahBoundary;
+      if (!d.names.any((n) => norm(n) == norm('الأصيل'))) {
+        d.aliases = [d.aliases.trim(), 'الأصيل'].where((x) => x.isNotEmpty).join('، ');
+      }
+    }
+    save(now: true);
   }
 
   /// Adds the ready-made districts (name and boundary) that are not here yet;
