@@ -682,11 +682,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
   Timer? _requestTimer;
 
   Future<void> _notifyRequests() async {
-    // Every family list, not only the one on screen.
-    final all = _allShop
-        .where((i) => i.needed && !i.inCart && i.requestedBy.isNotEmpty && i.requestedBy != me)
+    // Every family list, not only the one on screen. What the space's owner
+    // (its first member) asks for is not announced to the others.
+    String? owner(String spaceId) => spaces.where((sp) => sp.id == spaceId).firstOrNull?.members.firstOrNull;
+    final asked = _allShop
+        .where((i) => i.needed && i.requestedBy.isNotEmpty && i.requestedBy != me && i.requestedBy != owner(i.spaceId))
         .toList();
-    final ids = {for (final i in all) i.id};
+    final all = asked.where((i) => !i.inCart).toList();
+    // Ticked in the cart and then unticked is the same request: it stays seen.
+    final ids = {for (final i in asked) i.id};
     final raw = await _db.getMeta('seen_requests');
     if (raw == null) {
       await _db.setMeta('seen_requests', ids.join(','));
@@ -718,7 +722,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
       pending.clear();
       await _db.setMeta('seen_requests', ids.join(','));
     } else {
-      await _db.setMeta('seen_requests', seen.where(ids.contains).join(','));
+      // In the cart: someone is already buying it, so unticking it is not news.
+      final kept = {
+        ...seen.where(ids.contains),
+        for (final i in asked)
+          if (i.inCart) i.id,
+      };
+      await _db.setMeta('seen_requests', kept.join(','));
       if (pending.isNotEmpty) {
         _requestTimer?.cancel();
         _requestTimer = Timer(requestQuiet - waited + const Duration(seconds: 5), _notifyRequests);

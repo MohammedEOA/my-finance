@@ -240,6 +240,34 @@ void main() {
     expect(s.requestsFromOthers.single.id, 'w1');
     await s.load();
     expect(alerts, hasLength(1));
+    // Ticked in the cart and unticked again: the same request, no new notification.
+    const milk = ShopItem(id: 'w1', name: 'حليب', needed: true, requestedBy: 'wife');
+    await db.saveRow('shop_items', milk.copyWith(inCart: true).toMap(), 'f-1');
+    await s.load();
+    await db.saveRow('shop_items', milk.toMap(), 'f-1');
+    await s.load();
+    expect(alerts, hasLength(1));
+    // What the space's owner (its first member) asks for is not announced.
+    await db.addSpace(const Space(id: 'f-1', name: 'العائلة', kind: 'family', members: ['dad', 'mohamed', 'wife']));
+    await db.saveRow(
+      'shop_items',
+      const ShopItem(id: 'd1', name: 'قهوة', needed: true, requestedBy: 'dad').toMap(),
+      'f-1',
+    );
+    await s.load();
+    expect(alerts, hasLength(1));
+    await db.saveRow(
+      'shop_items',
+      const ShopItem(id: 'w3', name: 'شاي', needed: true, requestedBy: 'wife').toMap(),
+      'f-1',
+    );
+    await s.load();
+    expect(alerts, hasLength(2));
+    expect(alerts.last, contains('شاي'));
+    expect(alerts.last, isNot(contains('قهوة')));
+    await db.saveRow('shop_items', const ShopItem(id: 'w3', name: 'شاي', requestedBy: 'wife').toMap(), 'f-1');
+    await db.saveRow('shop_items', const ShopItem(id: 'd1', name: 'قهوة', requestedBy: 'dad').toMap(), 'f-1');
+    await s.load();
     // My own requests are not "from others"; the expense stays in my personal space.
     await s.setNeeded(s.shopItem('old')!, true);
     expect(s.shopItem('old')!.requestedBy, 'mohamed');
