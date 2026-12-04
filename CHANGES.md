@@ -2,6 +2,10 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.43 (2026-12-04)
+- AllListsScreen «كل القوائم معاً» (allListsNeeded بترتيب القائمة المعروضة، setInCartIn، finishAllLists بمصروف واحد).
+- OtherListsRequests أعلى قائمة التسوق: طلبات القوائم العائلية الأخرى مع زر لفتحها.
+
 ## 0.9.42 (2026-12-04)
 - §مفتاح المبلغ الإضافي الثابت لكل مشوار (store.setTripBonus)؛ «تمام الأسبوع» يضرب في weekTrips.withBonus.
 - §«تاريخ الجلسة» في تصحيح الأوقات؛ المشوار المسجل يُعاد تسجيله بالتاريخ الجديد (reopenTrip ثم arrive(keepSessionTimes)).
