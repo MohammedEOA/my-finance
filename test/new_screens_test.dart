@@ -917,6 +917,16 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump();
     expect(find.text('طلب سارة 2 صنف'), findsOneWidget);
+    // On «بيت أهلي»'s list: the requests waiting in «بيتنا», a tap away.
+    expect(s.listSpaceId, 'f-2');
+    await show(tester, s, const Scaffold(body: OtherListsRequests()));
+    expect(find.text('8 طلبات في قائمة «بيتنا»'), findsOneWidget);
+    expect(find.textContaining('أحمد'), findsNothing, reason: 'the open list is not repeated');
+    await tester.tap(find.text('افتحها'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    expect(s.listSpaceId, 'f-1');
+    expect(find.text('طلب في قائمة «بيت أهلي»'), findsOneWidget);
   });
 
   testWidgets('freelance form asks before leaving with something typed', (tester) async {

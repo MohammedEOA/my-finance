@@ -9,6 +9,7 @@ import '../state/requests.dart';
 import '../util/format.dart';
 import 'list_background.dart';
 import 'purchases_common.dart';
+import 'requests_ui.dart' show OtherListsRequests;
 import 'shop_scan.dart';
 import 'search_box.dart';
 import 'widgets.dart';
@@ -40,6 +41,7 @@ class _ShopTabState extends State<ShopTab> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const OtherListsRequests(),
           const EmptyHint(icon: Icons.shopping_basket_outlined, text: 'لا توجد أصناف بعد.'),
           FilledButton.icon(
             onPressed: () => editShopItem(context, null),
@@ -55,6 +57,7 @@ class _ShopTabState extends State<ShopTab> {
     return ListBackground(
       child: Column(
         children: [
+          const OtherListsRequests(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: SegmentedButton<int>(

@@ -233,3 +233,46 @@ Future<void> showRequestReminderDialog(BuildContext context) async {
   if (ok != true) return;
   await s.setRequestReminder(hour: on ? hour : null, lateHours: late, all: all);
 }
+
+/// Above a family's shopping list: requests waiting in the other family
+/// lists, which this list does not show, with a tap to open that list.
+class OtherListsRequests extends StatelessWidget {
+  const OtherListsRequests({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final here = s.listSpaceId;
+    final waiting = [
+      for (final sp in s.listSpaces)
+        if (sp.id != here) (sp, s.allRequests.where((i) => i.spaceId == sp.id && !isBrandLine(i.id)).toList()),
+    ].where((x) => x.$2.isNotEmpty).toList();
+    if (waiting.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(
+        children: [
+          for (final (sp, items) in waiting)
+            Card(
+              margin: const EdgeInsets.only(bottom: 4),
+              color: theme.colorScheme.tertiaryContainer,
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: Text('${items.length == 1 ? 'طلب' : '${items.length} طلبات'} في قائمة «${sp.name}»'),
+                subtitle: Text(
+                  '${{for (final i in items) s.nameOf(i.requestedBy)}.join('، ')}: '
+                  '${items.take(3).map((i) => i.name).join('، ')}${items.length > 3 ? '…' : ''}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Text('افتحها'),
+                onTap: () => s.selectListSpace(sp.id),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
