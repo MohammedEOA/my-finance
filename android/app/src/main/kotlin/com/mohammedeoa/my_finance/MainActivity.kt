@@ -112,6 +112,19 @@ class MainActivity : FlutterFragmentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 result.success(null)
+            } else if (call.method == "openMaps") {
+                // Directions in Google Maps as a fresh start: opened over a Maps that is
+                // already showing a route, it sometimes kept only the first stop.
+                try {
+                    val i = Intent(Intent.ACTION_VIEW, Uri.parse(call.arguments as String)).apply {
+                        setPackage("com.google.android.apps.maps")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    }
+                    startActivity(i)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
             } else if (call.method == "installApk") {
                 // The update downloaded while the app was in the background: Android blocks
                 // the installer started from there, so it is opened again from the activity.

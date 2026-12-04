@@ -29,9 +29,18 @@ Future<bool> openLink(String url) async {
 Future<bool> openRoute(String url, {Future<LatLng?> Function()? here}) async {
   final u = Uri.tryParse(url);
   final from = parseLoc(u?.queryParameters['origin']);
-  if (u == null || from == null) return openLink(url);
+  if (u == null || from == null) return _openMaps(url);
   final at = await (here ?? currentLocation)().timeout(const Duration(seconds: 4), onTimeout: () => null);
-  return openLink(routeWithoutFarStart(url, at));
+  return _openMaps(routeWithoutFarStart(url, at));
+}
+
+/// Google Maps started afresh with [url] (a Maps already open on another route
+/// sometimes kept only the first stop); any other way when that fails.
+Future<bool> _openMaps(String url) async {
+  try {
+    if (await const MethodChannel('mali/window').invokeMethod<bool>('openMaps', url) == true) return true;
+  } catch (_) {}
+  return openLink(url);
 }
 
 /// [url] without its `origin` when [at] is known and over 300 m from it.
