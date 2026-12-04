@@ -94,10 +94,21 @@ jobs:
             exit 1
           }
 
+      # A version whose news are all freelance («§», his alone) changes nothing
+      # for the others: the light edition is left as it is.
+      - name: Light edition needed?
+        id: edition
+        run: |
+          ver=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]*).*/\1/')
+          others=$(jq -r --arg v "$ver" '(.[$v] // []) | map(select(startswith("§") | not)) | length' assets/whats_new.json)
+          if [ "$others" = "0" ]; then echo "lite=false" >> "$GITHUB_OUTPUT"; else echo "lite=true" >> "$GITHUB_OUTPUT"; fi
+          echo "lines for others: $others"
+
       # The light edition for other people (tool/make_lite.sh): no reading model,
       # barcode reader, statement reader or location, so a much smaller download.
       # Made last, because it changes the checkout.
       - name: Build light APK
+        if: steps.edition.outputs.lite == 'true'
         timeout-minutes: 40
         run: |
           bash tool/make_lite.sh
@@ -159,6 +170,7 @@ jobs:
           # older builds take the first .apk of the latest release, which must
           # stay the full edition. Its link never changes:
           # releases/download/lite/my-finance.apk (the same file name as the full one).
+          if [ ! -f my-finance-lite.apk ]; then echo "Freelance-only version: the light edition stays as it is"; exit 0; fi
           title="$ver (${{ github.run_number }})"
           mkdir -p lite-out && cp my-finance-lite.apk lite-out/my-finance.apk
           for i in 1 2 3; do
