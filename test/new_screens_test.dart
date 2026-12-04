@@ -34,6 +34,7 @@ import 'package:my_finance/ui/home_layout_screen.dart';
 import 'package:my_finance/ui/home_screen.dart';
 import 'package:my_finance/ui/more_screen.dart';
 import 'package:my_finance/ui/notif_log_screen.dart';
+import 'package:my_finance/ui/all_lists_screen.dart';
 import 'package:my_finance/ui/requests_ui.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/data/purchases.dart';
@@ -927,6 +928,30 @@ void main() {
     await tester.pump();
     expect(s.listSpaceId, 'f-1');
     expect(find.text('طلب في قائمة «بيت أهلي»'), findsOneWidget);
+    // Every list together: the same product twice, each ticked and bought on its own.
+    await tester.runAsync(() async {
+      await s.selectListSpace('f-2');
+      await s.saveShopItem(const ShopItem(id: 'r4', name: 'حليب', needed: true, requestedBy: 'ahmad'));
+      await s.selectListSpace('f-1');
+    });
+    final all = s.allListsNeeded;
+    expect(all.where((i) => i.name == 'حليب').map((i) => i.spaceId), ['f-1', 'f-2'], reason: 'side by side');
+    expect(all.length, 11);
+    await show(tester, s, const AllListsScreen());
+    expect(find.text('بيت أهلي'), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('all-r4')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
+    expect(s.allShopItems.firstWhere((i) => i.id == 'r4').inCart, isTrue);
+    expect(s.allShopItems.firstWhere((i) => i.id == 'r1').inCart, isFalse, reason: 'the other «حليب» is apart');
+    final n = await tester.runAsync(
+      () => s.finishAllLists(amount: 0, accountId: '', categoryId: null, date: DateTime.now()),
+    );
+    expect(n, 1);
+    expect(s.allShopItems.firstWhere((i) => i.id == 'r4').needed, isFalse);
+    expect(s.allShopItems.firstWhere((i) => i.id == 'r4').spaceId, 'f-2');
+    expect(s.listSpaceId, 'f-1', reason: 'the list on screen stays');
+    expect(s.shopItems.any((i) => i.id == 'r1' && i.needed), isTrue);
   });
 
   testWidgets('freelance form asks before leaving with something typed', (tester) async {

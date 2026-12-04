@@ -1740,6 +1740,79 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return bought.length;
   }
 
+  /// Every family list together: what is needed in each, the same product
+  /// once per list, in the order of the list on screen (then each list's own).
+  List<ShopItem> get allListsNeeded {
+    final family = {for (final sp in listSpaces) sp.id};
+    final order = <String, int>{};
+    for (final i in shopItems) {
+      order.putIfAbsent(foldAr(i.name.trim()), () => order.length);
+    }
+    final rank = {for (var k = 0; k < listSpaces.length; k++) listSpaces[k].id: k};
+    final list = _allShop.where((i) => i.needed && family.contains(i.spaceId)).toList();
+    int key(ShopItem i) => order[foldAr(i.name.trim())] ?? order.length;
+    list.sort((a, b) {
+      final c = key(a).compareTo(key(b));
+      if (c != 0) return c;
+      // Not on the list on screen: each list's own order.
+      if (key(a) == order.length) {
+        for (final d in [
+          a.sectionPos.compareTo(b.sectionPos),
+          a.subPos.compareTo(b.subPos),
+          a.pos.compareTo(b.pos),
+          foldAr(a.name).compareTo(foldAr(b.name)),
+        ]) {
+          if (d != 0) return d;
+        }
+      }
+      return (rank[a.spaceId] ?? 99).compareTo(rank[b.spaceId] ?? 99);
+    });
+    return list;
+  }
+
+  /// Ticks a product in whichever family list it is in (it stays in that list).
+  Future<void> setInCartIn(ShopItem i, bool v) async {
+    await _db.saveRow('shop_items', i.copyWith(inCart: v).toMap(), i.spaceId);
+    await _afterLocalChange();
+  }
+
+  /// «تم الشراء» on every family list: what is ticked in each leaves its list,
+  /// with one expense for the whole bill. Returns how many products.
+  Future<int> finishAllLists({
+    required int amount,
+    required String accountId,
+    required String? categoryId,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final back = _listChoice;
+    final withCart = [
+      for (final sp in listSpaces)
+        if (_allShop.any((i) => i.spaceId == sp.id && i.needed && i.inCart)) sp.id,
+    ];
+    final total = _allShop.where((i) => withCart.contains(i.spaceId) && i.needed && i.inCart).length;
+    var n = 0;
+    try {
+      for (var k = 0; k < withCart.length; k++) {
+        _listChoice = withCart[k];
+        _filter();
+        final last = k == withCart.length - 1;
+        n += await finishShopping(
+          amount: last ? amount : 0,
+          accountId: accountId,
+          categoryId: categoryId,
+          date: date,
+          note: last && note.isEmpty && amount > 0 ? 'مشتريات ($total صنف)' : note,
+        );
+      }
+    } finally {
+      _listChoice = back;
+      _filter();
+      notifyListeners();
+    }
+    return n;
+  }
+
   /// The shopping list as plain text, grouped by section (for sharing).
   String shoppingListText() {
     final buf = StringBuffer('قائمة التسوق\n');

@@ -5,6 +5,7 @@ import '../services/sync.dart';
 import '../state/app_state.dart';
 import '../state/list_compare.dart';
 import 'account_screen.dart';
+import 'all_lists_screen.dart';
 import 'car_tab.dart';
 import 'family_screen.dart';
 import 'list_compare_screen.dart';
@@ -133,6 +134,7 @@ class _MoveCard extends StatelessWidget {
 }
 
 const _compare = '__compare';
+const _all = '__all';
 
 /// Picks which family space's shopping list is shown (each has its own list).
 class ListSpaceSwitcher extends StatelessWidget {
@@ -150,12 +152,22 @@ class ListSpaceSwitcher extends StatelessWidget {
         : s.listDiffs(current.id, others.first.id).length + s.listDiffs(others.first.id, current.id).length;
     return PopupMenuButton<String>(
       tooltip: 'قائمة أي مساحة',
-      onSelected: (v) => v == _compare
-          ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListCompareScreen()))
-          : s.selectListSpace(v),
+      onSelected: (v) => switch (v) {
+        _compare => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListCompareScreen())),
+        _all => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AllListsScreen())),
+        _ => s.selectListSpace(v),
+      },
       itemBuilder: (_) => [
         for (final l in lists) CheckedPopupMenuItem(value: l.id, checked: l.id == current.id, child: Text(l.name)),
         const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: _all,
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.view_list_outlined),
+            title: Text('كل القوائم معاً'),
+          ),
+        ),
         PopupMenuItem(
           value: _compare,
           child: ListTile(
