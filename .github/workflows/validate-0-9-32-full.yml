@@ -1,0 +1,25 @@
+name: Compare release signing certificates
+on:
+  push:
+    branches: [codex/validate-0.9.32-combined]
+permissions:
+  contents: read
+jobs:
+  signing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare the published app and configured signing certificate
+        env:
+          APP_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          APP_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$signer"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/previous.apk" https://github.com/MohammedEOA/my-finance-releases/releases/download/build-81/my-finance.apk
+          "$signer" verify --verbose --print-certs "$RUNNER_TEMP/previous.apk"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/verify.jks"' EXIT
+          printf '%s' "$APP_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/verify.jks"
+          keytool -exportcert -keystore "$RUNNER_TEMP/verify.jks" -storepass:env APP_KEYSTORE_PASS -alias myfinance | sha256sum | cut -d ' ' -f 1
