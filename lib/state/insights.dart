@@ -197,6 +197,7 @@ extension Insights on AppState {
 
   /// What a repeating payment costs in a year.
   int yearlyCost(Recurring r) => switch (r.frequency) {
+    Frequency.days => r.amount * 365 ~/ (r.everyDays < 1 ? 1 : r.everyDays),
     Frequency.weekly => r.amount * 52,
     Frequency.monthly => r.amount * 12,
     Frequency.yearly => r.amount,

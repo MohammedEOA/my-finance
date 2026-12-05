@@ -386,9 +386,22 @@ class Budget {
   Map<String, Object?> toMap() => {'id': id, 'category_id': categoryId, 'amount': amount};
 }
 
-enum Frequency { weekly, monthly, yearly }
+enum Frequency { days, weekly, monthly, yearly }
 
-const frequencyLabels = {Frequency.weekly: 'أسبوعياً', Frequency.monthly: 'شهرياً', Frequency.yearly: 'سنوياً'};
+const frequencyLabels = {
+  Frequency.days: 'كل عدد من الأيام',
+  Frequency.weekly: 'أسبوعياً',
+  Frequency.monthly: 'شهرياً',
+  Frequency.yearly: 'سنوياً',
+};
+
+/// «كل 10 أيام», «كل يومين», «يومياً».
+String everyDaysLabel(int n) => switch (n) {
+  1 => 'يومياً',
+  2 => 'كل يومين',
+  final n when n <= 10 => 'كل $n أيام',
+  final n => 'كل $n يوماً',
+};
 
 class Recurring {
   final String spaceId;
@@ -400,6 +413,9 @@ class Recurring {
   final String? categoryId;
   final String note;
   final Frequency frequency;
+
+  /// With [Frequency.days]: how many days apart (stored as «days:N» in frequency).
+  final int everyDays;
   final DateTime startDate;
   final DateTime nextDate; // first date not yet generated
   final bool active;
@@ -443,7 +459,8 @@ class Recurring {
       endDate!.day == startDate.day;
 
   /// «شهرياً», or «مرة واحدة» for a one-time one.
-  String get frequencyLabel => once ? 'مرة واحدة' : frequencyLabels[frequency]!;
+  String get frequencyLabel =>
+      once ? 'مرة واحدة' : (frequency == Frequency.days ? everyDaysLabel(everyDays) : frequencyLabels[frequency]!);
 
   /// Stops once the last occurrence is behind it.
   Recurring settled() => endDate != null && nextDate.isAfter(endDate!) && active ? copyWith(active: false) : this;
@@ -473,6 +490,7 @@ class Recurring {
     this.categoryId,
     this.note = '',
     required this.frequency,
+    this.everyDays = 1,
     required this.startDate,
     required this.nextDate,
     this.active = true,
@@ -493,7 +511,8 @@ class Recurring {
     toAccountId: m['to_account_id'] as String?,
     categoryId: m['category_id'] as String?,
     note: (m['note'] as String?) ?? '',
-    frequency: Frequency.values.byName(m['frequency'] as String),
+    frequency: _frequencyOf(m['frequency'] as String),
+    everyDays: _daysOf(m['frequency'] as String),
     startDate: DateTime.parse(m['start_date'] as String),
     nextDate: DateTime.parse(m['next_date'] as String),
     active: (m['active'] as int) == 1,
@@ -513,7 +532,7 @@ class Recurring {
     'to_account_id': toAccountId,
     'category_id': categoryId,
     'note': note,
-    'frequency': frequency.name,
+    'frequency': frequency == Frequency.days ? 'days:$everyDays' : frequency.name,
     'start_date': dayString(startDate),
     'next_date': dayString(nextDate),
     'active': active ? 1 : 0,
@@ -544,6 +563,7 @@ class Recurring {
     categoryId: categoryId,
     note: note,
     frequency: frequency,
+    everyDays: everyDays,
     startDate: startDate,
     nextDate: nextDate ?? this.nextDate,
     active: active ?? this.active,
@@ -557,6 +577,7 @@ class Recurring {
 
   /// The occurrence after [d], keeping the original day of month where possible.
   DateTime after(DateTime d) => switch (frequency) {
+    Frequency.days => DateTime(d.year, d.month, d.day + (everyDays < 1 ? 1 : everyDays)),
     Frequency.weekly => DateTime(d.year, d.month, d.day + 7),
     Frequency.monthly => _clampDay(d.year, d.month + 1, startDate.day),
     Frequency.yearly => _clampDay(d.year + 1, startDate.month, startDate.day),
@@ -566,6 +587,11 @@ class Recurring {
     final last = DateTime(y, m + 1, 0).day;
     return DateTime(y, m, day > last ? last : day);
   }
+
+  static Frequency _frequencyOf(String v) =>
+      v.startsWith('days:') ? Frequency.days : Frequency.values.asNameMap()[v] ?? Frequency.monthly;
+
+  static int _daysOf(String v) => v.startsWith('days:') ? (int.tryParse(v.substring(5)) ?? 1).clamp(1, 3650) : 1;
 }
 
 class Goal {

@@ -9,6 +9,7 @@ import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/services/purchases_excel.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/forecast.dart';
+import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/ui/purchases_common.dart' show barcodeChecksumOk, BarcodeConfirm;
 import 'package:my_finance/util/format.dart';
@@ -275,6 +276,44 @@ void main() {
     await s.setInCart(s.shopItem('w1')!, true);
     await s.finishShopping(amount: 1000, accountId: s.accounts.first.id, categoryId: null, date: DateTime.now());
     expect(s.txns.first.spaceId, startsWith('personal'));
+  });
+
+  test('recurring every N days: dates, label, stored and read back; unknown frequency does not crash', () async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 25));
+    final r = Recurring(
+      id: 'days',
+      kind: TxnKind.expense,
+      amount: 1000,
+      accountId: s.accounts.first.id,
+      categoryId: s.categoriesOf(TxnKind.expense).first.id,
+      frequency: Frequency.days,
+      everyDays: 10,
+      startDate: start,
+      nextDate: start,
+    );
+    expect(r.after(start), start.add(const Duration(days: 10)));
+    expect(r.frequencyLabel, 'كل 10 أيام');
+    expect(
+      Recurring(
+        id: 'x',
+        kind: TxnKind.expense,
+        amount: 1,
+        accountId: '',
+        frequency: Frequency.days,
+        everyDays: 2,
+        startDate: start,
+        nextDate: start,
+      ).frequencyLabel,
+      'كل يومين',
+    );
+    final back = Recurring.fromMap(r.toMap());
+    expect(back.toMap()['frequency'], 'days:10');
+    expect((back.frequency, back.everyDays), (Frequency.days, 10));
+    expect(Recurring.fromMap({...r.toMap(), 'frequency': 'hourly'}).frequency, Frequency.monthly);
+    await s.saveRecurring(r);
+    expect(s.txns.where((t) => t.id.startsWith('r-days-')), hasLength(3), reason: 'day 0, 10 and 20');
+    expect(s.yearlyCost(r), 36500);
   });
 
   test('recurring with a set number of times stops after the last one', () async {

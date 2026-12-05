@@ -193,6 +193,7 @@ class _RecurringFormState extends State<RecurringForm> {
   final _amount = TextEditingController();
   final _note = TextEditingController();
   final _times = TextEditingController();
+  final _days = TextEditingController();
   String? _categoryId, _accountId, _toAccountId;
   late Frequency _frequency;
 
@@ -211,6 +212,7 @@ class _RecurringFormState extends State<RecurringForm> {
     final e = widget.existing;
     _kind = e?.kind ?? TxnKind.expense;
     _frequency = e?.frequency ?? Frequency.monthly;
+    _days.text = e?.frequency == Frequency.days ? '${e!.everyDays}' : '';
     _once = e?.once ?? false;
     _start = e?.nextDate ?? DateTime.now();
     _active = e?.active ?? true;
@@ -230,7 +232,7 @@ class _RecurringFormState extends State<RecurringForm> {
 
   late String _initial;
   String get _snapshot =>
-      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|$_once|${dayString(_start)}|$_active|$_confirm|$_fromCategory|$_afterSalary|${_times.text}';
+      '$_kind|${_amount.text}|${_note.text}|$_categoryId|$_accountId|$_toAccountId|$_frequency|${_days.text}|$_once|${dayString(_start)}|$_active|$_confirm|$_fromCategory|$_afterSalary|${_times.text}';
   bool get _dirty => widget.existing == null
       ? _amount.text.trim().isNotEmpty || _note.text.trim().isNotEmpty || _times.text.trim().isNotEmpty
       : _snapshot != _initial;
@@ -261,6 +263,7 @@ class _RecurringFormState extends State<RecurringForm> {
       categoryId: _kind == TxnKind.transfer ? null : _categoryId,
       note: _note.text.trim(),
       frequency: _frequency,
+      everyDays: int.tryParse(_days.text.trim()) ?? 1,
       startDate: _once ? _start : e?.startDate ?? _start,
       nextDate: _start,
       active: _active,
@@ -311,6 +314,7 @@ class _RecurringFormState extends State<RecurringForm> {
       amount: 1,
       accountId: '',
       frequency: _frequency,
+      everyDays: int.tryParse(_days.text.trim()) ?? 1,
       startDate: widget.existing?.startDate ?? _start,
       nextDate: _start,
     );
@@ -434,6 +438,19 @@ class _RecurringFormState extends State<RecurringForm> {
                 if (_once) _confirm = true;
               }),
             ),
+            if (!_once && _frequency == Frequency.days)
+              TextField(
+                controller: _days,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'كل كم يوم؟',
+                  suffixText: 'يوم',
+                  helperText: (int.tryParse(_days.text.trim()) ?? 0) > 0
+                      ? everyDaysLabel(int.parse(_days.text.trim()))
+                      : null,
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.event),
