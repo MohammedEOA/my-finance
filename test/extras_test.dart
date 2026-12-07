@@ -832,6 +832,19 @@ void main() {
     expect(after('t2'), start + 7000);
     expect(after('t3'), start + 6500);
     expect(after('t3'), s.balanceOf(a.id));
+    // A transfer: the account filtered on shows its own balance, not the other side's.
+    await s.saveAccount(
+      const Account(id: 'cash2', name: 'نقد', type: AccountType.cash, openingBalance: 20000, color: 0xFF000000),
+    );
+    final other = s.account('cash2')!;
+    final otherStart = s.balanceOf(other.id);
+    await s.saveTxn(
+      Txn(id: 't4', kind: TxnKind.transfer, amount: 1000, accountId: other.id, toAccountId: a.id, date: d),
+    );
+    final t4 = s.txns.firstWhere((x) => x.id == 't4');
+    expect(s.balanceAfter(t4, accountId: a.id), start + 7500);
+    expect(s.balanceAfter(t4, accountId: other.id), otherStart - 1000);
+    expect(s.balanceAfter(t4), otherStart - 1000, reason: 'no filter: the account it is from');
   });
 
   test('freelance: weekly party is held as owed, second party paid at once', () async {

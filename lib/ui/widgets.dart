@@ -75,7 +75,10 @@ class CategoryAvatar extends StatelessWidget {
 
 class TxnTile extends StatelessWidget {
   final Txn txn;
-  const TxnTile(this.txn, {super.key});
+
+  /// The account whose balance is shown under the amount (the filtered one).
+  final String? balanceOf;
+  const TxnTile(this.txn, {super.key, this.balanceOf});
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +138,7 @@ class TxnTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           AmountText(txn.amount, kind: txn.kind, style: Theme.of(context).textTheme.titleSmall),
-          if (s.balanceAfter(txn) case final bal?)
+          if (s.balanceAfter(txn, accountId: balanceOf) case final bal?)
             Text(
               formatMoney(bal),
               textDirection: TextDirection.rtl,

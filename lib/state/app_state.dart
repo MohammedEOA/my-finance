@@ -565,9 +565,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<Txn>? _balFor;
   Map<String, int> _balAfter = {};
 
-  /// Balance of the transaction's account right after it (like a bank statement).
-  /// Transactions of the same day keep the order they were entered in.
-  int? balanceAfter(Txn t) {
+  /// Balance of an account right after the transaction (like a bank statement):
+  /// [accountId] when given (a transfer touches two), else the one it is from.
+  /// Transactions of the same day keep their order (their hour, else when entered).
+  int? balanceAfter(Txn t, {String? accountId}) {
     if (!identical(_balFor, txns)) {
       _balFor = txns;
       final running = {for (final a in accounts) a.id: a.openingBalance};
@@ -586,12 +587,14 @@ class AppState extends ChangeNotifier with FinanceQueries {
             add(x.accountId, -x.amount);
             add(x.toAccountId, x.amount);
         }
-        final v = running[x.accountId];
-        if (v != null) out[x.id] = v;
+        for (final id in [x.accountId, x.toAccountId]) {
+          final v = id == null ? null : running[id];
+          if (v != null) out['${x.id}|$id'] = v;
+        }
       }
       _balAfter = out;
     }
-    return _balAfter[t.id];
+    return _balAfter['${t.id}|${accountId ?? t.accountId}'];
   }
 
   void _filter() {

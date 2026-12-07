@@ -269,7 +269,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
                       : ListView.builder(
                           padding: const EdgeInsets.only(bottom: 120),
                           itemCount: list.length,
-                          itemBuilder: (context, i) => TxnTile(list[i]),
+                          itemBuilder: (context, i) => TxnTile(list[i], balanceOf: accountId),
                         ),
                 ),
               ],
