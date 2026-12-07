@@ -13,6 +13,9 @@ class ParsedOrder {
 
   /// Decorating and setting up asked for (ديكور / تزيين / زينة).
   bool decor = false;
+
+  /// Services split between specialists for one person, one after the other.
+  bool onePerson = false;
   bool old = false;
   String time = '';
 
@@ -55,6 +58,7 @@ class ParsedOrder {
     'amount': amount,
     'prepaid': prepaid,
     'decor': decor,
+    if (onePerson) 'onePerson': true,
     'old': old,
     'time': time,
     'districtId': districtId,
@@ -82,6 +86,7 @@ class ParsedOrder {
       ..amount = (j['amount'] as num?)?.toInt() ?? 0
       ..prepaid = j['prepaid'] == true
       ..decor = j['decor'] == true
+      ..onePerson = j['onePerson'] == true
       ..old = j['old'] == true
       ..time = str('time')
       ..districtId = str('districtId')

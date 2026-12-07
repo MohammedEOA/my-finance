@@ -1623,6 +1623,18 @@ class _DestCardState extends State<DestCard> {
             ),
           ],
         ),
+        if (d.jobs.where((j) => j.sids.isNotEmpty).expand((j) => j.sids).toSet().length > 1)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: d.onePerson,
+            title: const Text('الخدمات لشخص واحد'),
+            subtitle: const Text('واحدة بعد الأخرى: مدة الجلسة مجموعها لكل مختص'),
+            onChanged: (v) {
+              d.onePerson = v == true;
+              s.save(now: true);
+            },
+          ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,
@@ -2599,6 +2611,15 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   ),
                 ],
               ),
+              if (p.jobs.where((j) => j.sids.isNotEmpty).expand((j) => j.sids).toSet().length > 1)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: p.onePerson,
+                  title: const Text('الخدمات لشخص واحد'),
+                  subtitle: const Text('واحدة بعد الأخرى: مدة الجلسة مجموعها لكل مختص'),
+                  onChanged: (v) => setState(() => p.onePerson = v == true),
+                ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
