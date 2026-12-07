@@ -392,6 +392,10 @@ class Job {
   /// How many people it is for, when counted per person.
   int people;
 
+  /// Which person of the order it is for (1, 2…; 0 = a person of its own).
+  /// One person's services are given one after the other.
+  int who;
+
   Job({
     this.name = '',
     this.en = '',
@@ -400,6 +404,7 @@ class Job {
     List<String>? sids,
     this.per = '',
     this.people = 1,
+    this.who = 0,
   }) : serviceIds = serviceIds ?? [],
        sids = sids ?? [];
 
@@ -413,6 +418,7 @@ class Job {
     'sids': sids,
     if (per.isNotEmpty) 'per': per,
     if (people != 1) 'people': people,
+    if (who > 0) 'who': who,
   };
 
   factory Job.fromJson(Map<String, dynamic> j) => Job(
@@ -423,6 +429,7 @@ class Job {
     sids: [for (final x in (j['sids'] as List? ?? const [])) '$x'],
     per: (j['per'] ?? '') as String,
     people: (j['people'] as num?)?.toInt() ?? 1,
+    who: (j['who'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -454,7 +461,16 @@ double sessionHours(List<Job> jobs) {
       by[s] = (by[s] ?? 0) + h;
     }
   }
-  return [alone, ...by.values].fold(0.0, (a, b) => b > a ? b : a);
+  return [alone, ...by.values, ...personHours(jobs).values].fold(0.0, (a, b) => b > a ? b : a);
+}
+
+/// Hours of each person of the order ([Job.who]): their services one after the other.
+Map<int, double> personHours(List<Job> jobs) {
+  final out = <int, double>{};
+  for (final j in jobs.where((j) => j.who > 0)) {
+    out[j.who] = (out[j.who] ?? 0) + (j.hours <= 0 ? 1.0 : j.hours);
+  }
+  return out;
 }
 
 /// One customer on a trip.
@@ -867,9 +883,14 @@ class Trip {
         continue;
       }
       var h = 0.0;
+      final persons = personHours(d.jobs);
       for (final j in d.jobs.where((j) => j.sids.contains(sid))) {
         h += j.hours <= 0 ? 1.0 : j.hours;
         units += j.people < 1 ? 1 : j.people;
+      }
+      // A person given services by others too: they are there until that person is done.
+      for (final j in d.jobs.where((j) => j.sids.contains(sid) && j.who > 0)) {
+        if (persons[j.who]! > h) h = persons[j.who]!;
       }
       if (h > longest) longest = h;
     }

@@ -113,4 +113,37 @@ void main() {
     );
     expect(one.plannedFor('a'), 120);
   });
+
+  test('services for the same person are one after the other; different people at once', () {
+    final at = DateTime(2026, 12, 7, 20);
+    final t = Trip(
+      id: 'p',
+      no: 3,
+      createdAt: at,
+      specs: [
+        TripSpec(sid: 'a', name: 'A'),
+        TripSpec(sid: 'b', name: 'B'),
+        TripSpec(sid: 'c', name: 'C'),
+      ],
+      dests: [
+        Dest(
+          id: 'd',
+          jobs: [
+            Job(name: 'مساج', hours: 1, sids: ['a']),
+            Job(name: 'حمام', hours: 1, sids: ['b']),
+            Job(name: 'حناء', hours: 1, sids: ['c']),
+          ],
+        ),
+      ],
+    );
+    expect(t.plannedMinutes, 60, reason: 'not said: each for a person of its own');
+    final jobs = t.dests.single.jobs;
+    jobs[0].who = 1;
+    jobs[1].who = 1;
+    jobs[2].who = 2;
+    expect((t.plannedFor('a'), t.plannedFor('b'), t.plannedFor('c')), (120, 120, 60));
+    expect(t.plannedMinutes, 120);
+    expect(sessionHours(jobs), 2);
+    expect(Trip.fromJson(t.toJson()).dests.single.jobs.map((j) => j.who), [1, 1, 2]);
+  });
 }

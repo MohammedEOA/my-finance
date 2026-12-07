@@ -299,6 +299,13 @@ class JobsEditor extends StatelessWidget {
     this.perPerson,
   });
 
+  /// People to choose from: one more than the highest chosen, at least two, up to the services.
+  int get _persons {
+    final top = jobs.fold(0, (a, j) => j.who > a ? j.who : a);
+    final n = top + 1 < 2 ? 2 : top + 1;
+    return n > jobs.length ? jobs.length : n;
+  }
+
   /// Not said in the message: one hour (as it is counted).
   static String _hours(double h) => h <= 0 ? '1' : (h == h.roundToDouble() ? '${h.toInt()}' : '$h');
 
@@ -394,6 +401,24 @@ class JobsEditor extends StatelessWidget {
                       jobs[i].per = v.first ? 'person' : 'hour';
                       onChanged();
                     },
+                  ),
+                if (jobs.length > 1)
+                  Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('لمن؟', style: theme.textTheme.bodySmall),
+                      for (var w = 1; w <= _persons; w++)
+                        ChoiceChip(
+                          label: Text('الشخص $w'),
+                          visualDensity: VisualDensity.compact,
+                          selected: jobs[i].who == w,
+                          onSelected: (on) {
+                            jobs[i].who = on ? w : 0;
+                            onChanged();
+                          },
+                        ),
+                    ],
                   ),
                 if (english != null)
                   FieldText(
