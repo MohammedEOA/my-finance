@@ -1210,7 +1210,8 @@ Future<String?> reviewOrder(
   final what = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
+    // A pull down while scrolling closed it (back to the message): it closes only by its buttons.
+    enableDrag: false,
     builder: (_) => ChangeNotifierProvider.value(
       value: s,
       child: OrderReviewSheet(order: p, first: s.active == null, again: dest != null),
@@ -2506,7 +2507,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
     final known = s.district(p.districtId) != null;
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
