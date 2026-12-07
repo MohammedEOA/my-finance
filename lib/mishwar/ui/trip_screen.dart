@@ -3230,30 +3230,36 @@ Future<void> endSession(BuildContext context, Trip t) async {
     );
     return;
   }
-  // Open directions before the session card is removed.
+  // The route is worked out before the session card is removed, and opened
+  // once the reasons for running over are given (Maps would hide them).
   final back2 = choice == 'back' || choice == 'both';
   // Both: one route, the specialists home and on to the next trip.
   final after = choice == 'both' ? s.openTrips.where((o) => o.id != t.id).firstOrNull : null;
   final way = after == null ? stops : s.returnThenNext(t, after).skip(origin == null ? 0 : 1).toList();
-  if (back2 && way.isNotEmpty) unawaited(openRoute(routeUrl(way, origin: origin)));
+  final route = back2 && way.isNotEmpty ? routeUrl(way, origin: origin) : null;
+  void openWay() {
+    if (route != null) unawaited(openRoute(route));
+  }
+
   final ctx = Navigator.of(context).context;
   await s.endSession(t, back: back2);
   context = ctx;
-  if (!context.mounted) return;
+  if (!context.mounted) return openWay();
   if (t.specs.length > 1) {
     // Each specialist on their own: when they finished, and a reason if over.
     await askSpecialistEnds(context, t);
-    if (!context.mounted) return;
+    if (!context.mounted) return openWay();
     for (final x in t.overSpecs) {
       if (t.excusedFor(x)) continue;
       await chooseExcuse(context, t, arrive: false, spec: x);
-      if (!context.mounted) return;
+      if (!context.mounted) return openWay();
     }
   } else if ((t.overMinutes ?? 0) > sessionGrace && !t.excuseSession) {
     // The session went over what is allowed: a reason from his list, if he has one.
     await chooseExcuse(context, t, arrive: false);
-    if (!context.mounted) return;
+    if (!context.mounted) return openWay();
   }
+  openWay();
   if (choice == 'next') {
     if (s.active == null && s.drafts.isNotEmpty) {
       await reviewOrder(context, s.drafts.first.order, draftId: s.drafts.first.id);
