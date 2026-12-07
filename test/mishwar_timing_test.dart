@@ -113,30 +113,4 @@ void main() {
     );
     expect(one.plannedFor('a'), 120);
   });
-
-  test('one person with two services by two specialists: the session is both together', () {
-    final at = DateTime(2026, 12, 7, 20);
-    final t = Trip(
-      id: 'p',
-      no: 3,
-      createdAt: at,
-      specs: [
-        TripSpec(sid: 'a', name: 'A'),
-        TripSpec(sid: 'b', name: 'B'),
-      ],
-      dests: [
-        Dest(
-          id: 'd',
-          jobs: [
-            Job(name: 'مساج', hours: 1, sids: ['a']),
-            Job(name: 'حمام', hours: 1, sids: ['b']),
-          ],
-        ),
-      ],
-    );
-    expect((t.plannedFor('a'), t.plannedFor('b'), t.plannedMinutes), (60, 60, 60), reason: 'two people at once');
-    t.dests.single.onePerson = true;
-    expect((t.plannedFor('a'), t.plannedFor('b'), t.plannedMinutes), (120, 120, 120));
-    expect(Trip.fromJson(t.toJson()).dests.single.onePerson, isTrue);
-  });
 }

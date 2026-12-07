@@ -495,10 +495,6 @@ class Dest {
   /// The session needs decorating and setting up: [decorMinutes] more.
   bool decor;
 
-  /// Its services split between specialists are for one person, one after
-  /// the other: the session is all of them together, for each specialist.
-  bool onePerson;
-
   Dest({
     required this.id,
     this.phone = '',
@@ -521,7 +517,6 @@ class Dest {
     this.servicesEn = '',
     List<Job>? jobs,
     this.decor = false,
-    this.onePerson = false,
   }) : serviceIds = serviceIds ?? [],
        jobs = jobs ?? [];
 
@@ -560,7 +555,6 @@ class Dest {
     'servicesEn': servicesEn,
     'jobs': [for (final x in jobs) x.toJson()],
     'decor': decor,
-    if (onePerson) 'onePerson': true,
   };
 
   factory Dest.fromJson(Map<String, dynamic> j) => Dest(
@@ -585,7 +579,6 @@ class Dest {
     servicesEn: (j['servicesEn'] ?? '') as String,
     jobs: jobsFromJson(j['jobs']),
     decor: j['decor'] == true,
-    onePerson: j['onePerson'] == true,
   );
 }
 
@@ -871,13 +864,6 @@ class Trip {
         final h = d.hours <= 0 ? 1.0 : d.hours;
         if (h > longest) longest = h;
         units += d.jobs.isEmpty ? 1 : d.jobs.fold(0, (a, j) => a + (j.people < 1 ? 1 : j.people));
-        continue;
-      }
-      if (d.onePerson && d.jobs.any((j) => j.sids.contains(sid))) {
-        // One person, the services one after the other: everyone's session is all of them.
-        final all = d.jobs.fold(0.0, (a, j) => a + (j.hours <= 0 ? 1.0 : j.hours));
-        if (all > longest) longest = all;
-        units += 1;
         continue;
       }
       var h = 0.0;
