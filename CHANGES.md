@@ -2,6 +2,13 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.45 (2026-12-07)
+- التكرار «days:N» (Frequency.days، everyDays)؛ التكرار غير المعروف يُقرأ شهرياً.
+- balanceAfter لكل حساب: مع فلتر الحساب يظهر رصيد ذلك الحساب بعد التحويل.
+- §ورقة «هذا ما فهمته»: enableDrag=false وisDismissible=false.
+- §endSession: openWay بعد askSpecialistEnds وchooseExcuse.
+- §Job.who «لمن؟ الشخص N»: personHours؛ sessionHours وplannedFor يجمعان خدمات الشخص نفسه.
+
 ## 0.9.44 (2026-12-05)
 - إشعارات الطلبات: الصنف المصحح في السلة يبقى «مُشعَراً به» فلا يتكرر إشعاره عند إلغاء التصحيح؛ طلبات مالك المساحة (أول عضو) لا تُعلن.
 - §openRoute يفتح خرائط جوجل بمهمة جديدة (mali/window openMaps، FLAG_ACTIVITY_CLEAR_TASK) حتى لا تأخذ أول نقطة فقط.
