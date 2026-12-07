@@ -1210,8 +1210,10 @@ Future<String?> reviewOrder(
   final what = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
-    // A pull down while scrolling closed it (back to the message): it closes only by its buttons.
+    // A pull down while scrolling or a tap beside it closed it (back to the message):
+    // it closes only by its buttons.
     enableDrag: false,
+    isDismissible: false,
     builder: (_) => ChangeNotifierProvider.value(
       value: s,
       child: OrderReviewSheet(order: p, first: s.active == null, again: dest != null),
