@@ -536,6 +536,8 @@ void main() {
     await shot(tester, 'trip-rates');
 
     // Sara's prices to every other woman.
+    await tester.dragUntilVisible(find.text('المختصون'), find.byType(ListView).first, const Offset(0, 300));
+    await settle(tester);
     await tester.tap(find.text('المختصون'));
     await settle(tester);
     await tester.tap(find.byTooltip('تعديل سارة'));
