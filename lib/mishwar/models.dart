@@ -27,8 +27,15 @@ class Specialist {
   /// What to dial: their calling number, else their WhatsApp one.
   String get dialNumber => callPhone.trim().isNotEmpty ? callPhone.trim() : phone.trim();
 
-  /// What they get for each service they give: service id → halalas.
+  /// The services they give (the keys), with their own amount for each: used
+  /// only for those in [own], or where their category has no price.
   Map<String, int> prices;
+
+  /// Services whose amount is theirs alone instead of their category's.
+  Set<String> own;
+
+  /// Their price category: on salary or free, man or woman.
+  String get category => specCategory(later: later, male: male);
 
   /// Other places they were picked up from lately (newest first, at most 3).
   List<OtherPlace> otherLocs;
@@ -52,11 +59,21 @@ class Specialist {
     this.phone = '',
     this.callPhone = '',
     Map<String, int>? prices,
+    Set<String>? own,
     List<OtherPlace>? otherLocs,
     this.available = true,
     this.note = '',
   }) : prices = prices ?? {},
+       own = own ?? {},
        otherLocs = otherLocs ?? [];
+
+  /// What they get for service [id] (null: they don't give it): their own
+  /// amount when it's an exception, else their category's [byCategory].
+  int? priceOf(String id, Map<String, int> byCategory) {
+    final p = prices[id];
+    if (p == null) return null;
+    return own.contains(id) ? p : byCategory[id] ?? p;
+  }
 
   /// Keeps [p] first among their other places (at most 3).
   void rememberPlace(OtherPlace p) {
@@ -71,8 +88,8 @@ class Specialist {
 
   /// Their amount for an order with [serviceIds]: the prices of the services
   /// they give, else their usual amount.
-  int amountFor(List<String> serviceIds) {
-    final known = [for (final id in serviceIds) ?prices[id]];
+  int amountFor(List<String> serviceIds, [Map<String, int> byCategory = const {}]) {
+    final known = [for (final id in serviceIds) ?priceOf(id, byCategory)];
     return known.isEmpty ? fee : known.fold(0, (a, b) => a + b);
   }
 
@@ -92,6 +109,7 @@ class Specialist {
     'phone': phone,
     'callPhone': callPhone,
     'prices': prices,
+    if (own.isNotEmpty) 'own': own.toList(),
     'otherLocs': [for (final x in otherLocs) x.toJson()],
     'available': available,
     'note': note,
@@ -113,11 +131,17 @@ class Specialist {
       for (final e in ((j['prices'] as Map?) ?? const {}).entries)
         if (e.value is num) '${e.key}': (e.value as num).toInt(),
     },
+    own: {for (final x in (j['own'] as List?) ?? const []) '$x'},
     otherLocs: [for (final x in (j['otherLocs'] as List?) ?? const []) ?OtherPlace.fromJson(x)],
     available: j['available'] != false,
     note: (j['note'] ?? '') as String,
   );
 }
+
+/// The four price categories of specialists, in the order shown.
+const specCategories = {'rm': 'مختص على الراتب', 'rf': 'مختصة على الراتب', 'fm': 'مختص حر', 'ff': 'مختصة حرة'};
+
+String specCategory({required bool later, required bool male}) => '${later ? 'r' : 'f'}${male ? 'm' : 'f'}';
 
 /// A place a specialist is at for a while instead of their usual one.
 class OtherPlace {

@@ -50,6 +50,12 @@ class TripListsScreen extends StatelessWidget {
             onTap: () => _push(context, const ServicesScreen()),
           ),
           ListTile(
+            leading: const Icon(Icons.price_change_outlined),
+            title: const Text('أسعار الفئات'),
+            subtitle: const Text('مبلغ المختص والمختصة، على الراتب والحر، في كل خدمة'),
+            onTap: () => _push(context, const CategoryPricesScreen()),
+          ),
+          ListTile(
             leading: const Icon(Icons.chat_outlined),
             title: const Text('قوالب الرسائل'),
             subtitle: const Text('رسالة الموعد ورسالة «وصلت» للعميل'),
@@ -1254,16 +1260,27 @@ class _ServicePrices extends StatefulWidget {
 class _ServicePricesState extends State<_ServicePrices> {
   @override
   Widget build(BuildContext context) {
-    final all = context.watch<MishwarStore>().services.where((x) => x.name.isNotEmpty).toList();
+    final s = context.watch<MishwarStore>();
+    final all = s.services.where((x) => x.name.isNotEmpty).toList();
     final x = widget.sp;
     final theme = Theme.of(context);
+    final byCat = s.pricesOf(x);
     if (all.isEmpty) {
       return Text('أضف الخدمات من «الخدمات» لتحدد ما يقدمه المختص وسعر كل خدمة له.', style: theme.textTheme.bodySmall);
     }
+    void changed(VoidCallback f) {
+      setState(f);
+      widget.onChanged();
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('الخدمات التي يقدمها ومبلغه في كل خدمة', style: theme.textTheme.titleSmall),
+        Text(
+          'الفئة: ${specCategories[x.category]}. المبلغ من «أسعار الفئات» إلا ما جعلته استثناءً له.',
+          style: theme.textTheme.bodySmall,
+        ),
         for (final v in all)
           Row(
             children: [
@@ -1274,28 +1291,99 @@ class _ServicePricesState extends State<_ServicePrices> {
                   controlAffinity: ListTileControlAffinity.leading,
                   value: x.prices.containsKey(v.id),
                   title: Text(v.name),
-                  onChanged: (on) {
-                    setState(() => on == true ? x.prices[v.id] = x.prices[v.id] ?? x.fee : x.prices.remove(v.id));
-                    widget.onChanged();
-                  },
+                  onChanged: (on) => changed(() {
+                    if (on == true) {
+                      x.prices[v.id] = x.prices[v.id] ?? byCat[v.id] ?? x.fee;
+                    } else {
+                      x.prices.remove(v.id);
+                      x.own.remove(v.id);
+                    }
+                  }),
                 ),
               ),
               if (x.prices.containsKey(v.id))
-                SizedBox(
-                  width: 110,
-                  child: MoneyField(
-                    key: ValueKey('price-${x.id}-${v.id}'),
-                    halalas: x.prices[v.id] ?? 0,
-                    label: 'مبلغه',
-                    onChanged: (h) {
-                      x.prices[v.id] = h;
-                      widget.onChanged();
-                    },
+                if (x.own.contains(v.id) || byCat[v.id] == null) ...[
+                  SizedBox(
+                    width: 110,
+                    child: MoneyField(
+                      key: ValueKey('price-${x.id}-${v.id}'),
+                      halalas: x.prices[v.id] ?? 0,
+                      label: x.own.contains(v.id) ? 'استثناء' : 'مبلغه',
+                      onChanged: (h) {
+                        x.prices[v.id] = h;
+                        widget.onChanged();
+                      },
+                    ),
                   ),
-                ),
+                  if (byCat[v.id] != null)
+                    IconButton(
+                      tooltip: 'ارجع لسعر الفئة',
+                      icon: const Icon(Icons.undo, size: 20),
+                      onPressed: () => changed(() => x.own.remove(v.id)),
+                    ),
+                ] else
+                  TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => changed(() {
+                      x.own.add(v.id);
+                      x.prices[v.id] = byCat[v.id]!;
+                    }),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: Text(formatMoney(byCat[v.id]!, withCurrency: false, mask: false)),
+                  ),
             ],
           ),
       ],
+    );
+  }
+}
+
+/// What each of the four categories of specialists gets for each service.
+class CategoryPricesScreen extends StatelessWidget {
+  const CategoryPricesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<MishwarStore>();
+    final all = s.services.where((x) => x.name.isNotEmpty).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('أسعار الفئات')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text(
+              'كل مختص يأخذ أسعار فئته حسب جنسه وطريقة دفعه (راتب أو حر). '
+              'للاستثناء في خدمة معينة افتح صفحة المختص واضغط على السعر.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          for (final c in specCategories.entries)
+            Section(
+              title: c.value,
+              trailing: Text('${s.specialists.where((x) => x.category == c.key).length} مختص'),
+              children: [
+                if (all.isEmpty) const Text('أضف الخدمات أولاً من «الخدمات».'),
+                for (final v in all)
+                  Row(
+                    children: [
+                      Expanded(child: Text(v.name)),
+                      SizedBox(
+                        width: 120,
+                        child: MoneyField(
+                          key: ValueKey('cat-${c.key}-${v.id}'),
+                          halalas: s.categoryPrices[c.key]?[v.id] ?? 0,
+                          label: 'المبلغ',
+                          onChanged: (h) => s.setCategoryPrice(c.key, v.id, h),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

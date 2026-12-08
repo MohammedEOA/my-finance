@@ -41,6 +41,18 @@ class MishwarStore extends ChangeNotifier {
   /// The driver's prices besides the districts' (set in the trips settings).
   TripRates rates = const TripRates();
 
+  /// Each specialist category's amount for each service: category → service id → halalas.
+  Map<String, Map<String, int>> categoryPrices = {};
+
+  /// [sp]'s category's prices.
+  Map<String, int> pricesOf(Specialist sp) => categoryPrices[sp.category] ?? const {};
+
+  void setCategoryPrice(String category, String serviceId, int halalas) {
+    final m = categoryPrices.putIfAbsent(category, () => {});
+    halalas > 0 ? m[serviceId] = halalas : m.remove(serviceId);
+    save();
+  }
+
   /// Delivery price of each district category ([districtTiers]).
   List<int> tierPrices = List.filled(districtTiers.length, 0);
 
@@ -125,6 +137,13 @@ class MishwarStore extends ChangeNotifier {
     _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
     lastDoneId = j['last_done'] as String?;
     rates = TripRates.fromJson(j['rates']);
+    categoryPrices = {
+      for (final e in ((j['category_prices'] as Map?) ?? const {}).entries)
+        '${e.key}': {
+          for (final p in ((e.value as Map?) ?? const {}).entries)
+            if (p.value is num) '${p.key}': (p.value as num).toInt(),
+        },
+    };
     final tp = [for (final x in (j['tier_prices'] as List? ?? const [])) (x as num?)?.toInt() ?? 0];
     tierPrices = [for (var i = 0; i < districtTiers.length; i++) i < tp.length ? tp[i] : 0];
     sessionFees = [for (final e in list('session_fees')) SessionFee.fromJson(e)];
@@ -169,6 +188,7 @@ class MishwarStore extends ChangeNotifier {
     'seq': _seq,
     'last_done': lastDoneId,
     'rates': rates.toJson(),
+    'category_prices': categoryPrices,
     'tier_prices': tierPrices,
     'session_fees': [for (final f in sessionFees) f.toJson()],
     'excuses': [for (final e in excuses) e.toJson()],
@@ -1348,7 +1368,7 @@ class MishwarStore extends ChangeNotifier {
         0,
         (a, j) =>
             a +
-            (s.amountFor(j.serviceIds) *
+            (s.amountFor(j.serviceIds, pricesOf(s)) *
                     (jobPerPerson(j, services) ? (j.people < 1 ? 1 : j.people) : specUnits(j.hours)))
                 .round(),
       );
@@ -1358,7 +1378,7 @@ class MishwarStore extends ChangeNotifier {
     if (plain.isEmpty) return 0;
     final svc = [for (final d in plain) ...d.serviceIds];
     final units = plain.fold<double>(1, (a, d) => specUnits(d.hours) > a ? specUnits(d.hours) : a);
-    return (s.amountFor(svc) * units).round();
+    return (s.amountFor(svc, pricesOf(s)) * units).round();
   }
 
   /// The arrival time of [d]: now plus [minutes] of driving, rounded up to 5 minutes.
@@ -1501,11 +1521,14 @@ class MishwarStore extends ChangeNotifier {
     for (final x in to) {
       if (pricesOnly) {
         for (final k in x.prices.keys.toList()) {
-          if (from.prices.containsKey(k)) x.prices[k] = from.prices[k]!;
+          if (!from.prices.containsKey(k)) continue;
+          x.prices[k] = from.prices[k]!;
+          from.own.contains(k) ? x.own.add(k) : x.own.remove(k);
         }
         continue;
       }
       x.prices = {...from.prices};
+      x.own = {...from.own};
       x.later = from.later;
       x.fee = from.fee;
     }
