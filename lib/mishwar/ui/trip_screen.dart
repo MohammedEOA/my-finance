@@ -2431,6 +2431,11 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
     }
   });
 
+  /// Who is asked for which services: by each service, or all for all.
+  List<({List<String> sids, List<String> serviceIds})> _asked(ParsedOrder p) => p.jobs.length > 1
+      ? [for (final j in p.jobs) (sids: j.sids, serviceIds: j.serviceIds)]
+      : [(sids: p.specIds, serviceIds: p.serviceIds)];
+
   /// What must be there before the trip starts.
   List<String> _missing(ParsedOrder p) => [
     if (p.phone.trim().isEmpty) 'جوال العميل',
@@ -2809,6 +2814,21 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                   ),
               ],
               const SizedBox(height: 4),
+              for (final w in s.unskilledOf(_asked(p)))
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '⚠ ${MishwarStore.unskilledLine(w)}، ويمكنك المواصلة.',
+                        style: TextStyle(color: Colors.orange.shade800),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => s.teach(w.sp, w.no)),
+                      child: Text(w.sp.male ? 'يعرفها' : 'تعرفها'),
+                    ),
+                  ],
+                ),
               if (_missing(p).isNotEmpty)
                 Text(
                   'ينقص قبل البدء: ${_missing(p).join('، ')}',

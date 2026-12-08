@@ -1310,6 +1310,57 @@ class MishwarStore extends ChangeNotifier {
     if (save) this.save(now: true);
   }
 
+  /// Each specialist given services they don't give, with those services (one
+  /// whose services aren't set yet is not judged).
+  List<({Specialist sp, List<Service> no})> unskilledOf(
+    Iterable<({List<String> sids, List<String> serviceIds})> asked,
+  ) {
+    final out = <({Specialist sp, List<Service> no})>[];
+    for (final a in asked) {
+      for (final sid in a.sids) {
+        final sp = specialist(sid);
+        if (sp == null || sp.prices.isEmpty) continue;
+        final no = [
+          for (final id in a.serviceIds)
+            if (!sp.prices.containsKey(id)) ?services.where((x) => x.id == id).firstOrNull,
+        ];
+        if (no.isEmpty) continue;
+        final i = out.indexWhere((x) => x.sp == sp);
+        if (i < 0) {
+          out.add((sp: sp, no: no));
+        } else {
+          out[i].no.addAll(no.where((v) => !out[i].no.contains(v)));
+        }
+      }
+    }
+    return out;
+  }
+
+  /// «سارة غير مختصة في مساج».
+  static String unskilledLine(({Specialist sp, List<Service> no}) x) =>
+      '${x.sp.name} ${x.sp.male ? 'غير مختص' : 'غير مختصة'} في ${[for (final v in x.no) v.name].join(' و')}';
+
+  List<String> unskilled(Iterable<({List<String> sids, List<String> serviceIds})> asked) => [
+    for (final x in unskilledOf(asked)) unskilledLine(x),
+  ];
+
+  /// «يعرفها»: [services] become ones [sp] gives, at their category's price.
+  void teach(Specialist sp, Iterable<Service> services) {
+    for (final v in services) {
+      sp.prices[v.id] = pricesOf(sp)[v.id] ?? sp.fee;
+    }
+    save(now: true);
+  }
+
+  /// Who is given what in [t]: by each service, or all of them for all.
+  List<({List<String> sids, List<String> serviceIds})> tripAsked(Trip t) => [
+    for (final d in t.dests)
+      if (d.jobs.isNotEmpty)
+        for (final j in d.jobs) (sids: j.sids, serviceIds: j.serviceIds)
+      else
+        (sids: [for (final x in t.specs) x.sid], serviceIds: d.serviceIds),
+  ];
+
   /// What looks wrong or missing in [t] before «وصلت» records it: one line each.
   List<String> tripIssues(Trip t) {
     final out = <String>[];
@@ -1346,6 +1397,9 @@ class MishwarStore extends ChangeNotifier {
       for (final j in d.jobs) {
         if (j.sids.isEmpty) out.add('خدمة «${j.name}» بلا مختص$who.');
       }
+    }
+    for (final x in unskilled(tripAsked(t))) {
+      out.add('$x.');
     }
     final total = t.collected + t.transferred;
     if (total > 0 && t.allSpecs + t.fees > total) {

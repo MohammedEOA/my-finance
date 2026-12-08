@@ -753,4 +753,21 @@ void main() {
     m.setTripBonus(b, true);
     expect(b.rates.bonus, 5000);
   });
+
+  test('a specialist asked for a service they don\'t give: a warning, and «تعرفها» adds it', () {
+    m.services
+      ..add(Service(id: 'm', name: 'مساج'))
+      ..add(Service(id: 'h', name: 'حمام مغربي'));
+    final sara = Specialist(id: 'sa', name: 'سارة', prices: {'m': 10000});
+    final new_ = Specialist(id: 'nw', name: 'نورة');
+    m.specialists.addAll([sara, new_]);
+    m.categoryPrices['ff'] = {'h': 9000};
+    final asked = [
+      (sids: ['sa', 'nw'], serviceIds: ['m', 'h']),
+    ];
+    expect(m.unskilled(asked), ['سارة غير مختصة في حمام مغربي']);
+    m.teach(sara, m.unskilledOf(asked).single.no);
+    expect(sara.prices, {'m': 10000, 'h': 9000});
+    expect(m.unskilled(asked), isEmpty);
+  });
 }
