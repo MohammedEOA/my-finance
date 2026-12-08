@@ -2,6 +2,11 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.46 (2026-12-08)
+- §placeOnly/isMapsLink: مشاركة الخرائط (اسم وعنوان ورابط) تذهب للموقع؛ «لصق» للرسالة دائماً؛ زر لصق في خانة الموقع.
+- §store.categoryPrices (rm/rf/fm/ff) وSpecialist.own للاستثناءات؛ CategoryPricesScreen.
+- §store.unskilledOf/teach: تنبيه غير مانع في «هذا ما فهمته» وtripIssues، وزر «يعرفها».
+
 ## 0.9.45 (2026-12-07)
 - التكرار «days:N» (Frequency.days، everyDays)؛ التكرار غير المعروف يُقرأ شهرياً.
 - balanceAfter لكل حساب: مع فلتر الحساب يظهر رصيد ذلك الحساب بعد التحويل.
