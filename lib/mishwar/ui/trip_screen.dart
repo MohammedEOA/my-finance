@@ -48,19 +48,38 @@ class OrderDraft {
     });
   }
 
-  /// Puts shared text where it belongs: a bare link goes to the location.
+  /// Puts shared text where it belongs: a place goes to the location.
   static void fill(String text) {
-    final url = findUrl(text);
-    final rest = url.isEmpty ? text : text.replaceAll(url, '');
-    final onlyLocation = url.isNotEmpty && rest.replaceAll(RegExp(r'[^ء-ي\d]'), '').length < 25;
-    if (onlyLocation) {
-      // «دبوس مثبت https://maps.app.goo.gl/…»: only the link is the place.
-      location.text = url.isNotEmpty && parseLoc(text) == null ? url : text.trim();
+    if (placeOnly(text)) {
+      setLocation(text);
     } else {
       message.text = text;
     }
   }
+
+  /// The location box: only the link of «دبوس مثبت https://…» or of a
+  /// place shared from Google Maps (its name and address dropped).
+  static void setLocation(String text) {
+    final url = findUrl(text);
+    location.text = url.isNotEmpty && parseLoc(text) == null ? url : text.trim();
+  }
 }
+
+/// A place and nothing else: a bare link or coordinates, or what Google Maps
+/// shares (a place's name and address, then its link). An order with a link
+/// inside it has more lines than that.
+bool placeOnly(String text) {
+  final url = findUrl(text);
+  if (url.isEmpty && parseLoc(text) == null) return false;
+  final rest = url.isEmpty ? text : text.replaceAll(url, '');
+  if (rest.replaceAll(RegExp(r'[^ء-ي\d]'), '').length < 25) return true;
+  final lines = rest.split('\n').where((l) => l.trim().isNotEmpty).length;
+  return isMapsLink(url) && lines <= 3 && rest.trim().length < 160;
+}
+
+/// A link from Google Maps.
+bool isMapsLink(String url) =>
+    RegExp(r'maps\.app\.goo\.gl|goo\.gl/maps|google\.[a-z.]+/maps|maps\.google\.', caseSensitive: false).hasMatch(url);
 
 /// A place's text as kept: only its link when it has one («دبوس مثبت
 /// https://…» → the link), so editing it never loses the place.
@@ -80,9 +99,7 @@ SharedTo takeShared(BuildContext context, String text) {
   final s = context.read<MishwarStore>();
   final t = s.active;
   final url = findUrl(text);
-  final rest = url.isEmpty ? text : text.replaceAll(url, '');
-  final onlyLocation =
-      (url.isNotEmpty || parseLoc(text) != null) && rest.replaceAll(RegExp(r'[^ء-ي\d]'), '').length < 25;
+  final onlyLocation = placeOnly(text);
   // The order being checked takes the place first.
   final sheet = OrderReviewSheet.takePlace;
   if (onlyLocation && sheet != null) {
@@ -96,7 +113,7 @@ SharedTo takeShared(BuildContext context, String text) {
   }
   final waiting = t?.dests.where((d) => d.loc == null && d.locRaw.isEmpty).firstOrNull;
   if (onlyLocation && waiting != null) {
-    waiting.locRaw = text.trim();
+    waiting.locRaw = linkOnly(text);
     s.setDestLoc(waiting, parseLoc(text));
     if (waiting.loc == null && isShortLink(text)) {
       resolveShort(text).then((ll) {
@@ -1084,7 +1101,18 @@ class NewOrderCard extends StatelessWidget {
           controller: OrderDraft.location,
           textDirection: TextDirection.ltr,
           keyboardType: TextInputType.url,
-          decoration: const InputDecoration(labelText: 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)', isDense: true),
+          decoration: InputDecoration(
+            labelText: 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)',
+            isDense: true,
+            suffixIcon: IconButton(
+              tooltip: 'الصق الموقع',
+              icon: const Icon(Icons.content_paste, size: 18),
+              onPressed: () async {
+                final x = await pasteText();
+                if (x.isNotEmpty) OrderDraft.setLocation(x);
+              },
+            ),
+          ),
         ),
         const SizedBox(height: 10),
         Row(
@@ -1099,8 +1127,7 @@ class NewOrderCard extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: () async {
                 final x = await pasteText();
-                if (x.isEmpty) return;
-                OrderDraft.fill(x);
+                if (x.isNotEmpty) OrderDraft.message.text = x;
               },
               icon: const Icon(Icons.content_paste, size: 18),
               label: const Text('لصق'),
