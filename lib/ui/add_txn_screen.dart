@@ -129,6 +129,9 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   /// The bill or subscription a bank message pays (instead of a new expense).
   String? _billId;
 
+  /// The debt a bank message pays (or that is paid back to me), instead of a new record.
+  String? _debtId;
+
   /// An expense paid by bank transfer: its fee is recorded with it.
   bool _withFee = false;
 
@@ -324,7 +327,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       error = 'اختر الحساب';
     } else if (_kind == TxnKind.transfer && (_toAccountId == null || _toAccountId == _accountId)) {
       error = 'اختر حساباً مختلفاً للتحويل إليه';
-    } else if (_kind != TxnKind.transfer && _categoryId == null && _bill(s) == null) {
+    } else if (_kind != TxnKind.transfer && _categoryId == null && _bill(s) == null && _debt(s) == null) {
       error = 'اختر التصنيف';
     }
     if (error == null) {
@@ -340,6 +343,23 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
           _dateTouched = true;
         });
       }
+    }
+    final debt = _debt(s);
+    if (error == null && debt != null) {
+      await s.addPayment(
+        debt,
+        amount!,
+        _accountId!,
+        _date,
+        _note.text.trim(),
+        fee: _kind == TxnKind.expense ? _withFee && s.sendFeeFor(_accountId, 1) != null : null,
+      );
+      await _learnSms(s);
+      if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
+      showMessage('سُجّلت سداداً لدين ${debt.person}');
+      hapticOk();
+      if (mounted) Navigator.of(context).pop();
+      return;
     }
     final bill = _bill(s);
     if (error == null && bill != null) {
@@ -454,6 +474,28 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   Recurring? _bill(AppState s) => widget.bankMessage == null || _kind != TxnKind.expense || _billId == null
       ? null
       : s.billChoices.where((r) => r.id == _billId).firstOrNull;
+
+  /// The chosen debt, while the form is from a bank message.
+  Debt? _debt(AppState s) => widget.bankMessage == null || _debtId == null
+      ? null
+      : s.debtChoices(_kind).where((d) => d.id == _debtId).firstOrNull;
+
+  /// The bills, subscriptions and debts in the list: those whose amount
+  /// matches the message's come first, then bills and subscriptions, then debts.
+  List<(String, String, bool)> _payChoices(AppState s) {
+    final amount = parseMoney(_amount.text) ?? 0;
+    final out = <(String, String, bool)>[
+      if (_kind == TxnKind.expense)
+        for (final r in s.billChoices) (r.id, _billName(s, r), BillMessages.matchesAmount(amount, r.amount)),
+      for (final d in s.debtChoices(_kind))
+        (
+          'debt:${d.id}',
+          '${d.direction == DebtDirection.iOwe ? 'دين عليّ' : 'دين لي'}: ${d.person} · ${formatMoney(s.remainingOf(d))}',
+          s.debtMatches(d, amount),
+        ),
+    ];
+    return [...out.where((x) => x.$3), ...out.where((x) => !x.$3)];
+  }
 
   String _billName(AppState s, Recurring r) =>
       '${r.note.isNotEmpty ? r.note : (s.category(r.categoryId)?.name ?? 'فاتورة')} · ${formatMoney(r.amount)}';
@@ -719,7 +761,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                     ),
                   ),
               ],
-              if (cats.isNotEmpty && _bill(s) == null) ...[
+              if (cats.isNotEmpty && _bill(s) == null && _debt(s) == null) ...[
                 const SizedBox(height: 16),
                 Text('التصنيف', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 8),
@@ -887,27 +929,34 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
                 ),
               ],
               // After the category and before the date (his order).
-              if (widget.bankMessage != null && _kind == TxnKind.expense && s.billChoices.isNotEmpty) ...[
+              if (widget.bankMessage != null && _payChoices(s).isNotEmpty) ...[
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  key: ValueKey('bill-$_billId'),
-                  initialValue: _billId ?? '',
+                  key: ValueKey('bill-$_billId-$_debtId-$_kind'),
+                  initialValue: switch (_debtId != null ? 'debt:$_debtId' : _billId ?? '') {
+                    final v when _payChoices(s).any((c) => c.$1 == v) => v,
+                    _ => '',
+                  },
                   isExpanded: true,
                   decoration: InputDecoration(
-                    labelText: 'هل هي فاتورة أو اشتراك؟',
-                    helperText: _billId == null ? null : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
+                    labelText: _kind == TxnKind.expense ? 'هل هي فاتورة أو اشتراك أو دين؟' : 'هل هي سداد دين لك؟',
+                    helperText: _billId == null && _debtId == null
+                        ? (_payChoices(s).first.$3 ? 'المطابق لمبلغ الرسالة في أول القائمة (✓).' : null)
+                        : 'تُسجَّل سداداً لها لا عمليةً جديدة.',
                     helperMaxLines: 3,
                   ),
                   items: [
                     const DropdownMenuItem(value: '', child: Text('لا، عملية جديدة')),
-                    for (final r in s.billChoices)
+                    for (final c in _payChoices(s))
                       DropdownMenuItem(
-                        value: r.id,
-                        child: Text(_billName(s, r), overflow: TextOverflow.ellipsis),
+                        value: c.$1,
+                        child: Text('${c.$3 ? '✓ ' : ''}${c.$2}', overflow: TextOverflow.ellipsis),
                       ),
                   ],
                   onChanged: (v) => setState(() {
-                    _billId = v == null || v.isEmpty ? null : v;
+                    final x = v ?? '';
+                    _debtId = x.startsWith('debt:') ? x.substring(5) : null;
+                    _billId = x.isEmpty || x.startsWith('debt:') ? null : x;
                   }),
                 ),
               ],

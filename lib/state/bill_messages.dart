@@ -10,6 +10,20 @@ extension BillMessages on AppState {
       recurring.where((r) => r.active && r.kind == TxnKind.expense).toList()
         ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
+  /// Open debts a bank message can pay: mine for money out, others' for money in.
+  List<Debt> debtChoices(TxnKind kind) => kind == TxnKind.expense
+      ? openDebts(DebtDirection.iOwe)
+      : kind == TxnKind.income
+      ? openDebts(DebtDirection.owedToMe)
+      : const [];
+
+  /// [amount] is [due], or differs by no more than a transfer fee (1.15).
+  static bool matchesAmount(int amount, int due) => due > 0 && (amount - due).abs() <= 115;
+
+  /// The message's amount matches the debt's next payment or all that is left.
+  bool debtMatches(Debt d, int amount) =>
+      matchesAmount(amount, remainingOf(d)) || matchesAmount(amount, nextDue(d)?.$2 ?? 0);
+
   /// The bill this message most likely pays: the one chosen before for the
   /// same place, else one with (about) the same amount due near that date.
   Recurring? billForMessage(BankSms m, DateTime date) {

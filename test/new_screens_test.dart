@@ -12,6 +12,7 @@ import 'package:my_finance/main.dart' show appTheme;
 import 'package:my_finance/services/bank_inbox.dart';
 import 'package:my_finance/services/sync.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/bill_messages.dart';
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/insights.dart';
 import 'package:my_finance/state/month_close.dart';
@@ -865,6 +866,22 @@ void main() {
     expect(find.textContaining('حسب اختيارك السابق'), findsOneWidget);
     final chip = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, cat.name));
     expect(chip.selected, isTrue);
+  });
+
+  testWidgets('a bank message paying a debt: debts in the list, the matching one first', (tester) async {
+    final s = await tester.runAsync(seeded);
+    final d = s!.debt('d1')!;
+    final left = s.remainingOf(d);
+    expect(BillMessages.matchesAmount(left + 115, left), isTrue);
+    expect(BillMessages.matchesAmount(left + 116, left), isFalse);
+    expect(s.debtMatches(d, left + 115), isTrue);
+    final body = 'حوالة صادرة\nبطاقة:4321;مدى\nمبلغ:SAR ${(left + 115) / 100}\nإلى:سعد';
+    final msg = BankMessage('m3', 'AlRajhiBank', body, DateTime.now(), parseBankSms(body));
+    await show(tester, s, AddTxnScreen(bankMessage: msg));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('هل هي فاتورة أو اشتراك أو دين؟'), findsOneWidget);
+    expect(find.textContaining('المطابق لمبلغ الرسالة'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('family requests from every space, late ones marked; the notification log', (tester) async {
