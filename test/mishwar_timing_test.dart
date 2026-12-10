@@ -79,17 +79,17 @@ void main() {
           jobs: [
             Job(name: 'مساج', hours: 1, sids: ['a']),
             Job(name: 'حمام', hours: 1, sids: ['a']),
-            Job(name: 'حناء', hours: 1, sids: ['b'], per: 'person', people: 3),
+            Job(name: 'حناء', hours: 0.25, sids: ['b'], per: 'person', people: 3),
           ],
         ),
       ],
     );
     expect(t.plannedFor('a'), 130, reason: 'two services one after the other + 10');
-    expect(t.plannedFor('b'), 80, reason: 'three people: + 10 for each after the first');
-    // B finished at the session's end (95 minutes: 15 over, 5 late); A earlier, on time.
+    expect(t.plannedFor('b'), 65, reason: 'three people one after the other (3 × 15 minutes) + 10 for each after the first');
+    // B finished at the session's end (95 minutes: 30 over, 20 late); A earlier, on time.
     t.specs.first.end = at.add(const Duration(minutes: 120));
     expect(t.lateFor(t.specs.first), 0);
-    expect(t.lateFor(t.specs.last), 5);
+    expect(t.lateFor(t.specs.last), 20);
     expect(t.overSpecs.map((x) => x.sid), ['b']);
     t.specs.last
       ..excuseSet = true
@@ -145,5 +145,11 @@ void main() {
     expect(t.plannedMinutes, 120);
     expect(sessionHours(jobs), 2);
     expect(Trip.fromJson(t.toJson()).dests.single.jobs.map((j) => j.who), [1, 1, 2]);
+  });
+
+  test('a session counted per person lasts its length for each person', () {
+    expect(sessionHours([Job(name: 'حمام', serviceIds: ['h'], hours: 1, people: 2)]), 2);
+    expect(sessionHours([Job(name: 'حمام', serviceIds: ['h'], hours: 1, people: 3, sids: ['a', 'b'])]), 2);
+    expect(sessionHours([Job(name: 'حمام', serviceIds: ['h'], hours: 1.5, people: 2, sids: ['a', 'b'])]), 1.5);
   });
 }

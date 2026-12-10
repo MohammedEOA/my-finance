@@ -470,13 +470,22 @@ List<Job> jobsFromJson(Object? j) => [
     if (x is Map) Job.fromJson(Map<String, dynamic>.from(x)),
 ];
 
+/// How long [j] takes: its length once for each person, the people shared out
+/// between its specialists (two people, one specialist: twice its length).
+double jobLength(Job j) {
+  final h = j.hours <= 0 ? 1.0 : j.hours;
+  final people = j.people < 1 ? 1 : j.people;
+  final specs = j.sids.isEmpty ? 1 : j.sids.length;
+  return h * ((people + specs - 1) ~/ specs);
+}
+
 /// How long the customer's session lasts with these services: each specialist
 /// gives theirs one after another, side by side with the others.
 double sessionHours(List<Job> jobs) {
   final by = <String, double>{};
   var alone = 0.0;
   for (final j in jobs) {
-    final h = j.hours <= 0 ? 1.0 : j.hours;
+    final h = jobLength(j);
     if (j.sids.isEmpty) {
       if (h > alone) alone = h;
       continue;
@@ -492,7 +501,7 @@ double sessionHours(List<Job> jobs) {
 Map<int, double> personHours(List<Job> jobs) {
   final out = <int, double>{};
   for (final j in jobs.where((j) => j.who > 0)) {
-    out[j.who] = (out[j.who] ?? 0) + (j.hours <= 0 ? 1.0 : j.hours);
+    out[j.who] = (out[j.who] ?? 0) + jobLength(j);
   }
   return out;
 }
@@ -909,7 +918,7 @@ class Trip {
       var h = 0.0;
       final persons = personHours(d.jobs);
       for (final j in d.jobs.where((j) => j.sids.contains(sid))) {
-        h += j.hours <= 0 ? 1.0 : j.hours;
+        h += jobLength(j);
         units += j.people < 1 ? 1 : j.people;
       }
       // A person given services by others too: they are there until that person is done.
