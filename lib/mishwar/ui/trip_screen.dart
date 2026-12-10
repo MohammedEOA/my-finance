@@ -1971,6 +1971,7 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   final newAccounts = [
     accountId,
     payAccountId,
+    if (t.split > 0) t.splitAccountId,
     for (final c in t.charges)
       if (c.amount > 0) c.accountId,
   ];
@@ -1981,6 +1982,7 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   // The same moment determines the receipt, the expenses and the trip's week.
   final costs = app.tripCostsBefore(t, at);
   final key = await app.recordTrip(t, accountId, at: at, payAccountId: payAccountId);
+  await app.recordSplit(t, accountId, at: at);
   // This session's own fees are included separately in its message.
   await app.recordCharges(t, at: at);
   await store.finish(
@@ -2173,6 +2175,11 @@ class _ArriveSheetState extends State<_ArriveSheet> {
   /// Where the specialists paid now were paid from: often cash, not the account the money came to.
   String? _pay;
 
+  /// Part of the cash went to another account (rare).
+  bool _splitOn = false;
+  int _split = 0;
+  String? _splitTo;
+
   /// Both are asked: the money came in and specialists were paid on the spot.
   bool get _two => widget.trip.collected > 0 && widget.paidNow.isNotEmpty;
 
@@ -2193,6 +2200,21 @@ class _ArriveSheetState extends State<_ArriveSheet> {
     final previous = t.collected == 0 && t.paidNow > 0 ? t.payAccountId ?? t.accountId : t.accountId;
     if (widget.accounts.any((account) => account.id == previous)) _account = previous;
     if (widget.accounts.any((account) => account.id == t.payAccountId)) _pay = t.payAccountId;
+    if (t.split > 0 && widget.accounts.any((a) => a.id == t.splitAccountId)) {
+      _splitOn = true;
+      _split = t.split;
+      _splitTo = t.splitAccountId;
+    }
+  }
+
+  bool get _splitOk =>
+      !_splitOn || (_split > 0 && _split < widget.trip.collected && _splitTo != null && _splitTo != _account);
+
+  void _done(String account, String? pay) {
+    final t = widget.trip;
+    t.split = _splitOn ? _split : 0;
+    t.splitAccountId = _splitOn ? _splitTo : null;
+    Navigator.pop(context, (account, pay));
   }
 
   Widget _radios(String? value, List<Account> list, ValueChanged<String?> pick) => RadioGroup<String>(
@@ -2260,6 +2282,28 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                   style: theme.textTheme.titleSmall,
                 ),
                 _radios(_account, widget.accounts, (v) => setState(() => _account = v)),
+                if (t.collected > 0)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('جزء منه في حساب آخر'),
+                    value: _splitOn,
+                    onChanged: (v) => setState(() => _splitOn = v),
+                  ),
+                if (_splitOn) ...[
+                  MoneyField(
+                    halalas: _split,
+                    label: 'المبلغ في الحساب الآخر (من ${formatMoney(t.collected)})',
+                    onChanged: (v) => setState(() => _split = v),
+                  ),
+                  if (_split >= t.collected)
+                    Text('أقل من المبلغ كله', style: TextStyle(color: theme.colorScheme.error)),
+                  Text('في أي حساب؟', style: theme.textTheme.titleSmall),
+                  _radios(
+                    _splitTo,
+                    widget.accounts.where((a) => a.id != _account).toList(),
+                    (v) => setState(() => _splitTo = v),
+                  ),
+                ],
               ],
               if (_two) ...[
                 const Divider(height: 24),
@@ -2271,9 +2315,9 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: _quiet
                     ? () => Navigator.pop(context, (widget.quietAccount!, null))
-                    : _account == null || (_two && _pay == null)
+                    : _account == null || (_two && _pay == null) || !_splitOk
                     ? null
-                    : () => Navigator.pop(context, (_account!, _two ? _pay : null)),
+                    : () => _done(_account!, _two ? _pay : null),
                 icon: const Icon(Icons.check_circle_outline),
                 label: Text(widget.keepSessionTimes ? 'حفظ التعديلات' : 'سجّل وجهّز رسالة المجموعة'),
               ),

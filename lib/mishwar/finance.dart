@@ -58,6 +58,29 @@ extension TripMoney on AppState {
     );
   }
 
+  /// The part of [t]'s cash that went to another account: a transfer to it
+  /// from the account the receipt was recorded in, so both balances are right.
+  Future<void> recordSplit(Trip t, String accountId, {DateTime? at}) async {
+    t.splitTxnId = '';
+    final to = t.splitAccountId;
+    if (t.split <= 0 || to == null || to == accountId || t.split >= t.collected) return;
+    final day = freelanceWorkDay(at ?? DateTime.now());
+    final id = 'fls-${newId()}';
+    await saveTxn(
+      Txn(
+        id: id,
+        kind: TxnKind.transfer,
+        amount: t.split,
+        accountId: accountId,
+        toAccountId: to,
+        date: DateTime(day.year, day.month, day.day),
+        note: 'جزء من كاش $tripNotePrefix${t.no}',
+      ),
+      fee: false,
+    );
+    t.splitTxnId = id;
+  }
+
   /// The receipt key of a trip: its id in hex (receipt keys are hex).
   static String tripReceiptKey(Trip t) => RegExp(r'^[0-9a-f]+$').hasMatch(t.id)
       ? t.id
@@ -120,6 +143,7 @@ extension TripMoney on AppState {
   static List<String?> accountsOf(Trip t) => [
     t.accountId,
     t.payAccountId,
+    if (t.splitTxnId.isNotEmpty) t.splitAccountId,
     for (final c in t.charges)
       if (c.txnId.isNotEmpty) c.accountId,
   ];
@@ -127,6 +151,10 @@ extension TripMoney on AppState {
   /// Removes what [t] recorded (before saving it again or deleting it).
   Future<void> unrecordTrip(Trip t) async {
     await toPersonalSpace();
+    if (t.splitTxnId.isNotEmpty) {
+      if (txns.any((x) => x.id == t.splitTxnId)) await deleteTxn(t.splitTxnId);
+      t.splitTxnId = '';
+    }
     for (final c in t.charges.where((c) => c.txnId.isNotEmpty)) {
       if (txns.any((x) => x.id == c.txnId)) await deleteTxn(c.txnId);
       c.txnId = '';

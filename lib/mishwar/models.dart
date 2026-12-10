@@ -741,6 +741,12 @@ class Trip {
   String accountId;
   String? payAccountId;
 
+  /// Part of the cash that went to another account (rare): [split] of it to
+  /// [splitAccountId], recorded as a transfer from [accountId] ([splitTxnId]).
+  String? splitAccountId;
+  int split;
+  String splitTxnId;
+
   /// While reopened for editing: the trip as it was (its JSON), for «خروج بدون تعديل».
   String? reopenedFrom;
   List<TripSpec> specs;
@@ -819,6 +825,9 @@ class Trip {
     this.fin = '',
     this.accountId = '',
     this.payAccountId,
+    this.splitAccountId,
+    this.split = 0,
+    this.splitTxnId = '',
     this.reopenedFrom,
     List<TripSpec>? specs,
     List<Dest>? dests,
@@ -1041,6 +1050,9 @@ class Trip {
     'fin': fin,
     'accountId': accountId,
     if (payAccountId != null) 'payAccountId': payAccountId,
+    if (splitAccountId != null && split > 0) 'splitAccountId': splitAccountId,
+    if (split > 0) 'split': split,
+    if (splitTxnId.isNotEmpty) 'splitTxnId': splitTxnId,
     if (reopenedFrom != null) 'reopenedFrom': reopenedFrom,
     'specs': specs.map((e) => e.toJson()).toList(),
     'dests': dests.map((e) => e.toJson()).toList(),
@@ -1080,6 +1092,9 @@ class Trip {
     fin: (j['fin'] ?? '') as String,
     accountId: (j['accountId'] ?? '') as String,
     payAccountId: j['payAccountId'] as String?,
+    splitAccountId: j['splitAccountId'] as String?,
+    split: (j['split'] as num?)?.toInt() ?? 0,
+    splitTxnId: (j['splitTxnId'] ?? '') as String,
     reopenedFrom: j['reopenedFrom'] as String?,
     specs: [for (final s in (j['specs'] as List? ?? const [])) TripSpec.fromJson(Map<String, dynamic>.from(s as Map))],
     dests: [for (final d in (j['dests'] as List? ?? const [])) Dest.fromJson(Map<String, dynamic>.from(d as Map))],

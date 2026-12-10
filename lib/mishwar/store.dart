@@ -1728,7 +1728,13 @@ class MishwarStore extends ChangeNotifier {
     if (trips.any((t) => t.smsId == smsId)) return true;
     for (final t in finished) {
       if (t.smsId.isNotEmpty || t.accountId.isEmpty || t.doneAt == null) continue;
-      if (t.collected != amount && t.collected + t.transferred != amount) continue;
+      // Cash split between two accounts: either part.
+      final parts = [
+        t.collected,
+        t.collected + t.transferred,
+        if (t.split > 0) ...[t.split, t.collected - t.split],
+      ];
+      if (!parts.contains(amount)) continue;
       if (at.difference(t.doneAt!).inMinutes.abs() > 180) continue;
       t.smsId = smsId;
       save();

@@ -770,4 +770,22 @@ void main() {
     expect(sara.prices, {'m': 10000, 'h': 9000});
     expect(m.unskilled(asked), isEmpty);
   });
+
+  test('part of the cash in another account: a transfer to it, undone with the trip', () async {
+    await s.saveAccount(Account(id: 'bank2', name: 'الراجحي', type: AccountType.bank, openingBalance: 0, color: 0));
+    final bank = s.accounts.firstWhere((a) => a.id == 'bank2');
+    final t = trip()
+      ..split = 20000
+      ..splitAccountId = bank.id;
+    final (c0, b0) = (balance(), s.balanceOf(bank.id));
+    await s.recordTrip(t, cash);
+    await s.recordSplit(t, cash);
+    expect(t.splitTxnId, isNotEmpty);
+    expect(s.balanceOf(bank.id) - b0, 20000);
+    expect(balance() - c0, 0, reason: '500 in, 300 to specialists, 200 of it in the other account');
+    expect(Trip.fromJson(t.toJson()).split, 20000);
+    await s.unrecordTrip(t);
+    expect(s.balanceOf(bank.id), b0);
+    expect(t.splitTxnId, isEmpty);
+  });
 }
