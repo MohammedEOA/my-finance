@@ -2,6 +2,11 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.48 (2026-12-10)
+- §jobLength: مدة الخدمة × ceil(الأشخاص/المختصين) في sessionHours وpersonHours وplannedFor.
+- §routeInPath: رابط الخرائط بالمحطات في المسار (/maps/dir/…/data=!4m2!4m1!3e0).
+- §Trip.split/splitAccountId: جزء من الكاش تحويلٌ إلى حساب آخر (recordSplit، يُلغى مع unrecordTrip).
+
 ## 0.9.47 (2026-12-09)
 - رسالة البنك: debtChoices (عليّ للمصروف، لي للدخل) بعد الفواتير والاشتراكات؛ المطابق (فرق ≤ 1.15) أولاً بعلامة ✓؛ الاختيار يسجّل addPayment للدين.
 
