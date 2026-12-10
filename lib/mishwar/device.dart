@@ -34,11 +34,27 @@ Future<bool> openRoute(String url, {Future<LatLng?> Function()? here}) async {
   return _openMaps(routeWithoutFarStart(url, at));
 }
 
+/// A directions link written with every stop in its path
+/// (`/maps/dir/<start>/<stop>/…/<end>`, an empty start being where the phone
+/// is): the Maps app sometimes drops the `waypoints` of the other form and
+/// leads only to the first stop. Other links stay as they are.
+String routeInPath(String url) {
+  final u = Uri.tryParse(url);
+  final q = u?.queryParameters ?? const {};
+  if (u == null || q['api'] != '1' || !u.path.startsWith('/maps/dir') || q['destination'] == null) return url;
+  final stops = [
+    q['origin'] ?? '',
+    ...?q['waypoints']?.split('|').where((w) => w.trim().isNotEmpty),
+    q['destination']!,
+  ];
+  return 'https://www.google.com/maps/dir/${stops.map((x) => Uri.encodeComponent(x).replaceAll('%2C', ',')).join('/')}/data=!4m2!4m1!3e0';
+}
+
 /// Google Maps started afresh with [url] (a Maps already open on another route
 /// sometimes kept only the first stop); any other way when that fails.
 Future<bool> _openMaps(String url) async {
   try {
-    if (await const MethodChannel('mali/window').invokeMethod<bool>('openMaps', url) == true) return true;
+    if (await const MethodChannel('mali/window').invokeMethod<bool>('openMaps', routeInPath(url)) == true) return true;
   } catch (_) {}
   return openLink(url);
 }

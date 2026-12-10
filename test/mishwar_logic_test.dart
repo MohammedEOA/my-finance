@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_finance/mishwar/device.dart' show routeWithoutFarStart;
+import 'package:my_finance/mishwar/device.dart' show routeWithoutFarStart, routeInPath;
 import 'package:my_finance/mishwar/english.dart';
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/geo.dart';
@@ -281,6 +281,12 @@ void main() {
   });
 
   test('a route opened away from its written start starts where the phone is', () {
+    expect(
+      routeInPath(routeUrl([const LatLng(21.6, 39.2), const LatLng(21.7, 39.3), const LatLng(21.8, 39.4)])),
+      'https://www.google.com/maps/dir//21.600000,39.200000/21.700000,39.300000/21.800000,39.400000/data=!4m2!4m1!3e0',
+      reason: 'every stop in the path, starting where the phone is',
+    );
+    expect(routeInPath('https://maps.app.goo.gl/x'), 'https://maps.app.goo.gl/x');
     final url = routeUrl([const LatLng(21.6, 39.2)], origin: const LatLng(21.5, 39.1));
     expect(routeWithoutFarStart(url, const LatLng(21.5005, 39.1)), url, reason: 'still at the start');
     expect(routeWithoutFarStart(url, null), url, reason: 'where the phone is not known');
