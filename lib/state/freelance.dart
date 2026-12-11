@@ -608,7 +608,8 @@ extension Freelance on AppState {
     // An edit replaces the old records (deleted rows can't be reused by id).
     if (id != null) await deleteFreelance(id);
     final key = newId();
-    final day = DateTime(date.year, date.month, date.day);
+    // The hour picked is kept with the day (shown and ordering the records).
+    final day = date;
     final mine = total - first - second;
     if (receivedByFirst) {
       return _savedWithFirst(

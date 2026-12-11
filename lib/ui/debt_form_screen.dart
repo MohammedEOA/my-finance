@@ -224,9 +224,10 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
             subtitle: Text(_trust ? 'تاريخ الاستلام' : 'تاريخ الدين'),
             onTap: () async {
               final d = await _pick(_start);
-              if (d != null) setState(() => _start = d);
+              if (d != null) setState(() => _start = withTimeOf(d, _start));
             },
           ),
+          TimeTile(value: _start, onChanged: (v) => setState(() => _start = v)),
           const Divider(),
           Text('طريقة السداد', style: Theme.of(context).textTheme.titleSmall),
           RadioGroup<DebtMode>(

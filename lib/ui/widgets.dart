@@ -359,3 +359,31 @@ String? txnTime(Txn t) {
   if (d.hour != 0 || d.minute != 0) return formatTime(d);
   return t.createdAt == null ? null : formatTime(t.createdAt!);
 }
+
+/// «الساعة» under a date: the hour of a money record (none set: «بدون ساعة»).
+class TimeTile extends StatelessWidget {
+  final DateTime value;
+  final ValueChanged<DateTime> onChanged;
+  const TimeTile({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final none = value.hour == 0 && value.minute == 0;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.schedule),
+      title: Text(none ? 'بدون ساعة' : formatTime(value)),
+      subtitle: const Text('الساعة'),
+      onTap: () async {
+        final t = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay.fromDateTime(none ? DateTime.now() : value),
+        );
+        if (t != null) onChanged(DateTime(value.year, value.month, value.day, t.hour, t.minute));
+      },
+    );
+  }
+}
+
+/// [day] with the hour of [time] kept (a new date picked after the hour).
+DateTime withTimeOf(DateTime day, DateTime time) => DateTime(day.year, day.month, day.day, time.hour, time.minute);

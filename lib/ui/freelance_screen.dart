@@ -845,9 +845,10 @@ class _FreelanceFormState extends State<FreelanceForm> {
                   firstDate: DateTime(2000),
                   lastDate: DateTime.now().add(const Duration(days: 365)),
                 );
-                if (d != null) setState(() => _date = d);
+                if (d != null) setState(() => _date = withTimeOf(d, _date));
               },
             ),
+            TimeTile(value: _date, onChanged: (v) => setState(() => _date = v)),
             TextField(
               controller: _note,
               decoration: const InputDecoration(

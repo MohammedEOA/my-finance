@@ -556,9 +556,10 @@ class _ServiceFormState extends State<_ServiceForm> {
                   firstDate: DateTime(2000),
                   lastDate: DateTime.now(),
                 );
-                if (d != null) setState(() => _date = d);
+                if (d != null) setState(() => _date = withTimeOf(d, _date));
               },
             ),
+            TimeTile(value: _date, onChanged: (v) => setState(() => _date = v)),
             if (_repair)
               TextField(
                 controller: _cost,
