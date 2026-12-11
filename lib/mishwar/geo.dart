@@ -143,7 +143,15 @@ LatLng? parseLoc(String? input) {
     final f = latLngOfFeature(s);
     final code = plusCodeLoc(s, near: f ?? jeddah);
     if (code != null) return code;
-    if (f != null) return f;
+    // The map's view of a shared place is centred on it: nearer than the feature id.
+    if (f != null) {
+      for (final re in [_patterns[1], _patterns[2]]) {
+        final m = re.firstMatch(s);
+        final lat = double.tryParse(m?[1] ?? ''), lng = double.tryParse(m?[2] ?? '');
+        if (lat != null && lng != null && distanceKm(LatLng(lat, lng), f) < 5) return LatLng(lat, lng);
+      }
+      return f;
+    }
   }
   s = s.replaceAll('+', ' ');
   for (final re in _patterns) {
@@ -162,13 +170,20 @@ LatLng? coordsInHtml(String html) {
   // centred on where the phone is, not on the place).
   final pin = RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)').firstMatch(t);
   if (pin != null) return LatLng(double.parse(pin[1]!), double.parse(pin[2]!));
-  final f = latLngOfFeature(t);
-  if (f != null) return f;
-  // A page that only sends on to the full Maps address: read it from there.
+  // The full Maps addresses in the page: one with the place's spot first, the
+  // feature id (a few km off at times) only after.
+  LatLng? rough, view;
   for (final m in RegExp(r'''https?:(?://|\\/\\/)(?:www\.)?google\.[a-z.]+(?:/|\\/)maps[^"'\s<>]*''').allMatches(t)) {
-    final ll = parseLoc(m[0]!.replaceAll(r'\/', '/'));
-    if (ll != null) return ll;
+    final u = m[0]!.replaceAll(r'\/', '/');
+    final ll = parseLoc(u);
+    // Only the place's pin or plus code: a map view may be around the phone.
+    final exact = u.contains('!3d') || plusCodeLoc(u) != null;
+    if (ll != null && !ll.approx && exact) return ll;
+    if (ll != null && ll.approx) rough ??= ll;
+    if (ll != null && !ll.approx) view ??= ll;
   }
+  final f = latLngOfFeature(t) ?? rough;
+  if (f != null) return f;
   for (final re in [
     RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)'),
     RegExp(r'center=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)'),
@@ -181,7 +196,7 @@ LatLng? coordsInHtml(String html) {
     final lat = double.parse(m[1]!), lng = double.parse(m[2]!);
     if (lat.abs() <= 90 && lng.abs() <= 180 && (lat != 0 || lng != 0)) return LatLng(lat, lng);
   }
-  return null;
+  return view;
 }
 
 String findUrl(String? s) => RegExp(r'https?://\S+').firstMatch(s ?? '')?.group(0) ?? '';

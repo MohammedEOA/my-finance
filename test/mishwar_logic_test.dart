@@ -267,6 +267,13 @@ void main() {
     // A page with a map view on the phone's district (الفيصلية) and the place's id (الحرازات).
     final page = '<a href="https://www.google.com/maps/@21.57,39.18,15z">x</a> "$id"';
     expect(coordsInHtml(page)!.lng, closeTo(39.33476, 0.00001));
+    // A page whose own Maps address has the place's pin: that, not the id.
+    final pinned = '$page "https://www.google.com/maps/place/JAZA/data=!3m1!4b1!4m6!3m5!1s$id!8m2!3d21.5012!4d39.3011"';
+    expect(coordsInHtml(pinned)!.approx, isFalse);
+    expect(coordsInHtml(pinned)!.lat, 21.5012);
+    // A shared place's link centred on it: its view, nearer than the id.
+    final viewed = parseLoc('https://www.google.com/maps/place/JAZA/@21.4801,39.3301,17z/data=!4m6!3m5!1s$id')!;
+    expect((viewed.lat, viewed.approx), (21.4801, false));
   });
 
   test('a place with a plus code is put by it, not by its feature id (off by 2.5 km here)', () {

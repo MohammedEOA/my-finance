@@ -153,7 +153,12 @@ Future<LatLng?> resolveShort(String raw) {
         if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 2));
         final full = await expandShortLink(url);
         if (full != null) expandedLinks[url] = full;
-        final ll = parseLoc(full) ?? (full == null ? null : await _coordsInPage(full));
+        var ll = parseLoc(full);
+        // Only the feature id (a few km off at times): the page has the place's own spot.
+        if (full != null && (ll == null || ll.approx)) {
+          final page = await _coordsInPage(full);
+          if (page != null && (ll == null || !page.approx)) ll = page;
+        }
         if (ll != null) return _resolved[url] = ll;
       }
       return null;
