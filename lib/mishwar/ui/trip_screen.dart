@@ -433,6 +433,15 @@ class _TripScreenState extends State<TripScreen> {
               icon: const Icon(Icons.map_outlined),
               label: const Text('افتح المسار في خرائط قوقل'),
             ),
+          // A customer whose spot is only approximate: their link itself, as Maps opens it.
+          for (final d in s.approxDests(t))
+            OutlinedButton.icon(
+              onPressed: () => openLink(findUrl(d.locRaw)),
+              icon: const Icon(Icons.place_outlined),
+              label: Text(
+                '${url.isEmpty ? '' : 'ثم '}افتح موقع العميل${t.dests.length > 1 ? ' ${t.dests.indexOf(d) + 1}' : ''} من رابطه',
+              ),
+            ),
           if (missing.isNotEmpty) Text('بدون موقع: ${missing.join('، ')}', style: TextStyle(color: gold)),
           if (t.via == null)
             TextButton.icon(

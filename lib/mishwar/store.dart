@@ -1708,10 +1708,19 @@ class MishwarStore extends ChangeNotifier {
     if (t.via != null && t.viaAt >= t.specs.length) pts.add(t.via!);
     for (var i = 0; i < t.dests.length; i++) {
       final l = t.dests[i].loc;
+      // Only approximate: its own link is opened instead (see [approxDests]).
+      if (l != null && l.approx && findUrl(t.dests[i].locRaw).isNotEmpty) continue;
       l == null ? miss.add(t.dests.length > 1 ? 'العميل ${i + 1}' : 'العميل') : pts.add(l);
     }
     return (routeUrl(pts, origin: from), miss);
   }
+
+  /// Customers whose spot is only approximate: the route stops before them,
+  /// and their link is opened as it is, exactly as Maps shows it.
+  List<Dest> approxDests(Trip t) => [
+    for (final d in t.dests)
+      if (d.loc != null && d.loc!.approx && findUrl(d.locRaw).isNotEmpty) d,
+  ];
 
   String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d), services: services);
 

@@ -810,4 +810,20 @@ void main() {
     expect(weekAddMessage(90000, 12000), '900\n+120\n= 1020');
     expect(s.tripCostsBefore(trip(), later), -20000, reason: 'the next trip counts it');
   });
+
+  test('a customer whose spot is only approximate: the route stops before them, their link opened as it is', () {
+    final t = trip(
+      dests: [
+        Dest(
+          id: 'd',
+          locRaw: 'https://maps.app.goo.gl/xEiHs4E4Ri2R37Z6A',
+          loc: const LatLng(21.4966, 39.2505, approx: true),
+        ),
+      ],
+    );
+    final (url, missing) = m.route(t);
+    expect(url, isNot(contains('21.4966')));
+    expect(missing, isNot(contains('العميل')), reason: 'not missing: opened from its link');
+    expect(m.approxDests(t).single.id, 'd');
+  });
 }

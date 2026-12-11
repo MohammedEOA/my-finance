@@ -313,16 +313,13 @@ void main() {
     expect(parseLoc('$link!8m2!3d21.751648!4d39.1713672')!.approx, isFalse);
   });
 
-  test('an approximate place keeps its name, and a route leads to it by name', () {
+  test('an approximate place keeps its name', () {
     const id = '0x15c3cdc3755af40d:0xc7094f1781965765';
     final p = parseLoc(
       'https://maps.google.com/?q=%D9%85%D8%B7%D8%A7%D8%B9%D9%85+%D8%A7%D9%84%D8%AE%D9%84%D9%8A%D8%AC+JARC3573&ftid=$id',
     )!;
     expect((p.approx, p.place), (true, 'مطاعم الخليج JARC3573'));
     expect(LatLng.fromJson(p.toJson())!.place, p.place, reason: 'kept when saved');
-    final url = routeUrl([const LatLng(21.6, 39.2), p]);
-    expect(Uri.parse(url).queryParameters['destination'], 'مطاعم الخليج JARC3573');
-    expect(routeInPath(url), contains('/21.600000,39.200000/'));
     // The same place's full link has its pin: exact, no name needed.
     expect(
       parseLoc(

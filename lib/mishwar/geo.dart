@@ -31,10 +31,6 @@ class LatLng {
 
   String get text => '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
 
-  /// How a route names this stop: by the place's name when its spot is only
-  /// approximate (Maps finds it exactly), else by its coordinates.
-  String get stop => approx && place.isNotEmpty ? place : text;
-
   @override
   bool operator ==(Object other) => other is LatLng && other.lat == lat && other.lng == lng;
   @override
@@ -302,8 +298,8 @@ String routeUrl(List<LatLng> points, {LatLng? origin}) {
   if (points.isEmpty) return '';
   final dest = points.last;
   final way = points.sublist(0, points.length - 1);
-  final q = <String, String>{'api': '1', 'travelmode': 'driving', 'destination': dest.stop};
-  if (way.isNotEmpty) q['waypoints'] = way.map((e) => e.stop).join('|');
-  if (origin != null) q['origin'] = origin.stop;
+  final q = <String, String>{'api': '1', 'travelmode': 'driving', 'destination': dest.text};
+  if (way.isNotEmpty) q['waypoints'] = way.map((e) => e.text).join('|');
+  if (origin != null) q['origin'] = origin.text;
   return Uri.https('www.google.com', '/maps/dir/', q).toString();
 }
