@@ -2,6 +2,10 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.49 (2026-12-11)
+- TimeTile «الساعة» في askExpense ونموذج الدين والسيارة واستلام العمل الحر (saveFreelance يحفظ الساعة).
+- §resolveShort يقرأ صفحة المكان عند رقم المكان وحده؛ parseLoc يأخذ مركز الخريطة (ضمن 5 كم) قبل رقم المكان.
+
 ## 0.9.48 (2026-12-10)
 - §jobLength: مدة الخدمة × ceil(الأشخاص/المختصين) في sessionHours وpersonHours وplannedFor.
 - §routeInPath: رابط الخرائط بالمحطات في المسار (/maps/dir/…/data=!4m2!4m1!3e0).
