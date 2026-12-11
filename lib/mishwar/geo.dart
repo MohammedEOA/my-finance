@@ -9,18 +9,31 @@ class LatLng {
   /// Only guessed from a Google place id (can be off by a few km): it sets no
   /// district and raises no district warning.
   final bool approx;
-  const LatLng(this.lat, this.lng, {this.approx = false});
 
-  Map<String, dynamic> toJson() => {'lat': lat, 'lng': lng, if (approx) 'approx': true};
+  /// For an approximate spot: the place's name and address as Google wrote
+  /// them in its link, so a route can lead to the place itself.
+  final String place;
+  const LatLng(this.lat, this.lng, {this.approx = false, this.place = ''});
+
+  Map<String, dynamic> toJson() => {
+    'lat': lat,
+    'lng': lng,
+    if (approx) 'approx': true,
+    if (place.isNotEmpty) 'place': place,
+  };
 
   static LatLng? fromJson(Object? j) {
     if (j is! Map) return null;
     final a = j['lat'], b = j['lng'];
     if (a is! num || b is! num) return null;
-    return LatLng(a.toDouble(), b.toDouble(), approx: j['approx'] == true);
+    return LatLng(a.toDouble(), b.toDouble(), approx: j['approx'] == true, place: (j['place'] ?? '') as String);
   }
 
   String get text => '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
+
+  /// How a route names this stop: by the place's name when its spot is only
+  /// approximate (Maps finds it exactly), else by its coordinates.
+  String get stop => approx && place.isNotEmpty ? place : text;
 
   @override
   bool operator ==(Object other) => other is LatLng && other.lat == lat && other.lng == lng;
@@ -128,6 +141,20 @@ LatLng? plusCodeLoc(String s, {LatLng near = jeddah}) {
   return LatLng(lat, lng);
 }
 
+/// The place's name and address in a Google Maps link (`q=…` or `/place/…/`).
+String placeNameIn(String url) {
+  final u = Uri.tryParse(findUrl(url).isEmpty ? url.trim() : findUrl(url));
+  if (u == null) return '';
+  var name = u.queryParameters['q'] ?? u.queryParameters['query'] ?? '';
+  if (name.isEmpty) {
+    final i = u.pathSegments.indexOf('place');
+    if (i >= 0 && i + 1 < u.pathSegments.length) name = u.pathSegments[i + 1];
+  }
+  name = name.replaceAll('+', ' ').replaceAll(RegExp('[\u200e\u200f\u202a-\u202e]'), '').trim();
+  // Coordinates are not a name.
+  return RegExp(r'^-?\d+\.\d+\s*,').hasMatch(name) ? '' : name;
+}
+
 /// Coordinates from a Google Maps link, a WhatsApp location link or "lat, lng".
 LatLng? parseLoc(String? input) {
   if (input == null || input.trim().isEmpty) return null;
@@ -145,12 +172,13 @@ LatLng? parseLoc(String? input) {
     if (code != null) return code;
     // The map's view of a shared place is centred on it: nearer than the feature id.
     if (f != null) {
+      final name = placeNameIn(input);
       for (final re in [_patterns[1], _patterns[2]]) {
         final m = re.firstMatch(s);
         final lat = double.tryParse(m?[1] ?? ''), lng = double.tryParse(m?[2] ?? '');
         if (lat != null && lng != null && distanceKm(LatLng(lat, lng), f) < 5) return LatLng(lat, lng);
       }
-      return f;
+      return LatLng(f.lat, f.lng, approx: true, place: name);
     }
   }
   s = s.replaceAll('+', ' ');
@@ -274,8 +302,8 @@ String routeUrl(List<LatLng> points, {LatLng? origin}) {
   if (points.isEmpty) return '';
   final dest = points.last;
   final way = points.sublist(0, points.length - 1);
-  final q = <String, String>{'api': '1', 'travelmode': 'driving', 'destination': dest.text};
-  if (way.isNotEmpty) q['waypoints'] = way.map((e) => e.text).join('|');
-  if (origin != null) q['origin'] = origin.text;
+  final q = <String, String>{'api': '1', 'travelmode': 'driving', 'destination': dest.stop};
+  if (way.isNotEmpty) q['waypoints'] = way.map((e) => e.stop).join('|');
+  if (origin != null) q['origin'] = origin.stop;
   return Uri.https('www.google.com', '/maps/dir/', q).toString();
 }

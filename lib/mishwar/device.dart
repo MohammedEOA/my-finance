@@ -79,6 +79,9 @@ Future<String?> expandShortLink(String url) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   var cur = Uri.tryParse(url);
   if (cur == null) return null;
+  // The first address with the place's id, kept while the next hops are followed
+  // for its pin (later hops may also lose it: a consent page, an «open in the app» page).
+  String? withId;
   try {
     for (var i = 0; i < 8; i++) {
       final req = await client.getUrl(cur!);
@@ -89,17 +92,17 @@ Future<String?> expandShortLink(String url) async {
       await res.drain<void>();
       if (res.isRedirect && loc != null) {
         cur = cur.resolve(loc);
-        // The first address that holds the place is enough (later hops may lose it:
-        // a consent page, a «open in the app» page).
-        if (RegExp(r'!3d-?\d|0x[0-9a-fA-F]{16}:0x').hasMatch(Uri.decodeFull(cur.toString()))) break;
+        final text = Uri.decodeFull(cur.toString());
+        if (RegExp(r'!3d-?\d').hasMatch(text)) return cur.toString();
+        if (withId == null && RegExp(r'0x[0-9a-fA-F]{16}:0x').hasMatch(text)) withId = cur.toString();
       } else {
         break;
       }
     }
-    return cur.toString();
+    return withId ?? cur.toString();
   } catch (e) {
     debugPrint('expand failed: $e');
-    return cur?.toString();
+    return withId ?? cur?.toString();
   } finally {
     client.close(force: true);
   }
