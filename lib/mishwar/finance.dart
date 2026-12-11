@@ -94,9 +94,31 @@ extension TripMoney on AppState {
   int tripCostsBefore(Trip t, DateTime at) {
     final ownCharges = {for (final charge in t.charges) charge.txnId};
     return freelanceWeekCostList(
-      TripMoney.weekOfMoment(at),
-      before: at,
-    ).where((cost) => !ownCharges.contains(cost.id)).fold(0, (total, cost) => total + cost.amount);
+          TripMoney.weekOfMoment(at),
+          before: at,
+        ).where((cost) => !ownCharges.contains(cost.id)).fold(0, (total, cost) => total + cost.amount) -
+        manualWeeklyBefore(TripMoney.weekOfMoment(at), at);
+  }
+
+  /// What a receipt typed by hand (not a trip's) added to the weekly party's
+  /// account: their part, or (they got the money) less what they owe me.
+  int weeklyPartOf(FreelanceReceipt r) {
+    if (r.fromTrip || debt(r.firstDebtId)?.person != tripWeeklyName) return 0;
+    return r.receivedByFirst ? -(r.mine + r.secondPart) : r.firstPart;
+  }
+
+  /// The weekly party's parts of receipts typed by hand in [week] before [before].
+  int manualWeeklyBefore(DateTime week, DateTime before, {String? except}) => freelanceReceipts
+      .where((r) => r.id != except && weekOfMoment(r.when) == week && r.when.isBefore(before))
+      .fold(0, (a, r) => a + weeklyPartOf(r));
+
+  /// The week's total before [at] (trips, less expenses, with receipts typed
+  /// by hand), for the message of a receipt typed by hand.
+  int weekRunningBefore(MishwarStore store, DateTime at, {String? except}) {
+    final week = weekOfMoment(at);
+    return store.weekTotalBefore(at, weekOfMoment) -
+        freelanceWeekCosts(week, before: at) +
+        manualWeeklyBefore(week, at, except: except);
   }
 
   /// Rebuilds the message against the trips and expenses still in the register.

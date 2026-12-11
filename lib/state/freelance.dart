@@ -53,6 +53,13 @@ class FreelanceReceipt {
 
   Txn get anchor => (income ?? first ?? settle ?? secondIn ?? secondPay ?? secondSettle ?? legacySecond)!;
   DateTime get date => anchor.date;
+
+  /// The day with the hour it was given (records keep the hour apart).
+  DateTime get when {
+    final c = anchor.createdAt?.toLocal();
+    return c != null && c.year == date.year && c.month == date.month && c.day == date.day ? c : date;
+  }
+
   String get accountId => anchor.accountId;
   String get note => income?.note ?? '';
   int get firstPart => first?.amount ?? 0;
@@ -591,7 +598,8 @@ extension Freelance on AppState {
 
   /// Records (or replaces) a receipt. [first] is held for [firstName] and paid
   /// weekly; [second] is paid now to [secondName] from [secondAccountId].
-  Future<void> saveFreelance({
+  /// Returns the receipt's key.
+  Future<String> saveFreelance({
     String? id,
     required int total,
     required String accountId,
@@ -612,7 +620,7 @@ extension Freelance on AppState {
     final day = date;
     final mine = total - first - second;
     if (receivedByFirst) {
-      return _savedWithFirst(
+      await _savedWithFirst(
         key,
         day,
         accountId,
@@ -625,6 +633,7 @@ extension Freelance on AppState {
         secondName.trim(),
         secondAccountId ?? accountId,
       );
+      return key;
     }
     if (mine > 0) {
       await saveTxn(
@@ -646,6 +655,7 @@ extension Freelance on AppState {
     if (second > 0 && secondName.trim().isNotEmpty) {
       await passThrough(secondName.trim(), second, accountId, secondAccountId ?? accountId, day, 'fl2-$key', from);
     }
+    return key;
   }
 
   /// The first party has the whole amount: my share and their part are

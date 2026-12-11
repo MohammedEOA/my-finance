@@ -788,4 +788,26 @@ void main() {
     expect(s.balanceOf(bank.id), b0);
     expect(t.splitTxnId, isEmpty);
   });
+
+  test('a receipt typed by hand: its hour kept, its weekly part in the running total and the next trip', () async {
+    final now = DateTime.now();
+    final at = DateTime(now.year, now.month, now.day, 14, 30);
+    final key = await s.saveFreelance(
+      total: 50000,
+      accountId: cash,
+      incomeCategoryId: s.freelanceIncomeCategory!,
+      date: at,
+      first: 20000,
+      firstName: s.tripWeeklyName,
+    );
+    final r = s.freelanceReceipts.firstWhere((x) => x.id == key);
+    expect(r.when, at);
+    expect(s.weeklyPartOf(r), 20000);
+    final later = at.add(const Duration(minutes: 1));
+    expect(s.weekRunningBefore(m, later), 20000);
+    expect(s.weekRunningBefore(m, later, except: key), 0);
+    expect(weekAddMessage(0, 20000), 'الأسبوع الجديد = 200');
+    expect(weekAddMessage(90000, 12000), '900\n+120\n= 1020');
+    expect(s.tripCostsBefore(trip(), later), -20000, reason: 'the next trip counts it');
+  });
 }

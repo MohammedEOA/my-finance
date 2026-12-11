@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../mishwar/finance.dart';
+import '../mishwar/device.dart' show copyText;
+import '../mishwar/messages.dart' show weekAddMessage;
 import '../mishwar/store.dart';
 import '../mishwar/ui/history_screen.dart';
 import '../mishwar/ui/lessons_screen.dart';
@@ -569,7 +571,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
     super.initState();
     final s = context.read<AppState>();
     final r = widget.existing;
-    _date = r?.date ?? freelanceWorkDay(DateTime.now());
+    _date = r?.when ?? freelanceWorkDay(DateTime.now());
     _incomeCat = r?.income?.categoryId ?? s.freelanceIncomeCategory;
     _firstName.text = s.debt(r?.firstDebtId)?.person ?? s.freelanceWeekly;
     _withFirst = r?.receivedByFirst ?? false;
@@ -604,7 +606,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
     _secondAccount,
     _incomeCat,
     _withFirst,
-    dayString(_date),
+    _date.toIso8601String(),
   ].join('|');
   late final String _initial = _snapshot;
 
@@ -662,7 +664,7 @@ class _FreelanceFormState extends State<FreelanceForm> {
               s.activeAccounts.where((a) => a.type == AccountType.cash).firstOrNull?.id ??
               s.activeAccounts.first.id)
         : _account!;
-    await s.saveFreelance(
+    final key = await s.saveFreelance(
       id: widget.existing?.id,
       total: total!,
       accountId: through,
@@ -677,6 +679,36 @@ class _FreelanceFormState extends State<FreelanceForm> {
       secondAccountId: _secondAccount,
     );
     if (widget.bankMessageId != null) await BankInbox.remove(widget.bankMessageId!);
+    // The weekly party's running total with this amount, to copy to the group.
+    MishwarStore? trips;
+    try {
+      trips = mounted ? context.read<MishwarStore>() : null;
+    } on ProviderNotFoundException {
+      trips = null;
+    }
+    final saved = s.freelanceReceipts.where((r) => r.id == key).firstOrNull;
+    final part = saved == null ? 0 : s.weeklyPartOf(saved);
+    if (trips != null && part != 0 && mounted) {
+      final text = weekAddMessage(s.weekRunningBefore(trips, saved!.when, except: saved.id), part);
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('رسالة المجموع'),
+          content: SelectableText(text),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('إغلاق')),
+            FilledButton.icon(
+              onPressed: () async {
+                await copyText(text);
+                if (c.mounted) Navigator.pop(c);
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('انسخ'),
+            ),
+          ],
+        ),
+      );
+    }
     if (mounted) Navigator.of(context).pop();
   }
 

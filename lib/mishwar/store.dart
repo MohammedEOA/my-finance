@@ -1529,6 +1529,17 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// Sessions of the finished trips in the freelance week of [t], before it.
+  /// What the week's trips that arrived before [moment] left for the weekly party.
+  int weekTotalBefore(DateTime moment, DateTime Function(DateTime) weekOf) {
+    final w = weekOf(moment);
+    var total = 0;
+    for (final x in trips) {
+      final arrived = x.doneAt ?? x.createdAt;
+      if (x.done && weekOf(arrived) == w && arrived.isBefore(moment)) total += x.remaining;
+    }
+    return total;
+  }
+
   int weekBefore(Trip t, DateTime Function(DateTime) weekOf, {DateTime? at}) {
     final moment = at ?? t.doneAt ?? DateTime.now();
     final w = weekOf(moment);

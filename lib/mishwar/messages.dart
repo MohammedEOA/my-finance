@@ -71,6 +71,12 @@ String weekMessage(Trip t, {required int previous}) {
   return '${_n(previous)}\n${session < 0 ? '-' : '+'}${_n(session.abs())}\n= ${_n(previous + session)}';
 }
 
+/// The same running total for an amount added by hand: «900\n+120\n= 1020».
+String weekAddMessage(int previous, int added) {
+  if (previous == 0) return 'الأسبوع الجديد = ${_n(added)}';
+  return '${_n(previous)}\n${added < 0 ? '-' : '+'}${_n(added.abs())}\n= ${_n(previous + added)}';
+}
+
 String _n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
 
 /// A wa.me link; with no phone WhatsApp asks which chat (groups included).
