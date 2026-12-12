@@ -270,7 +270,12 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                               );
                               Clipboard.setData(
                                 ClipboardData(
-                                  text: weekTamam(trips!.weekTrips(_week), s.freelanceOtherDebt + before, costs: weekCosts),
+                                  // Receipts typed by hand count like the trips (as in each trip's message).
+                                  text: weekTamam(
+                                    trips!.weekTrips(_week),
+                                    s.freelanceOtherDebt + before,
+                                    costs: weekCosts - s.manualWeeklyBefore(_week, DateTime(9999)),
+                                  ),
                                 ),
                               );
                               showMessage('نُسخ «تمام الأسبوع»');
