@@ -2,6 +2,9 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.51 (2026-12-12)
+- §weekTamam: تكاليف الأسبوع ناقص manualWeeklyBefore، مثل رسالة كل مشوار.
+
 ## 0.9.50 (2026-12-11)
 - §FreelanceReceipt.when (الساعة)؛ رسالة المجموع (weekAddMessage) بعد الاستلام اليدوي؛ manualWeeklyBefore في tripCostsBefore.
 - §expandShortLink لا يتوقف عند أول عنوان فيه رقم المكان، بل يتابع حتى الدبوس (!3d).
