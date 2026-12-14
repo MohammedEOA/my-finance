@@ -110,6 +110,17 @@ void main() {
     expect(weekMessage(t, previous: 90000), '900\n-150\n= 750');
   });
 
+  test('part prepaid, part cash: both shown, only the cash is collected', () {
+    final t = Trip(id: 't', no: 4, createdAt: DateTime(2026, 11, 20, 18))
+      ..specs = [TripSpec(sid: 'a', name: 'فلان', amount: 5000)]
+      ..dests = [Dest(id: 'x', amount: 50000, prepaid: true, cash: 20000, fee: 10000)];
+    expect(t.collected, 20000);
+    expect(t.transferred, 30000);
+    expect(groupMessage(t), 'كاش 200\nتحويل 300\nفلان 50\nمندوب 100');
+    expect(weekMessage(t, previous: 90000), '900\n+50\n= 950');
+    expect(Dest.fromJson(t.dests.single.toJson()).cash, 20000);
+  });
+
   test('مندوب: district price, each hour after the first, each specialist after the first', () {
     final t =
         Trip(

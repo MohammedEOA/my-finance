@@ -26,7 +26,14 @@ const oldApproachTemplates = {
 /// The appointment message for one customer, from the template.
 String customerMessage(String template, Dest d, String districtName, {List<Service> services = const []}) {
   var lines = template.split('\n');
-  if (d.prepaid) {
+  if (d.prepaid && d.collected > 0) {
+    lines = [
+      for (final l in lines)
+        l.contains('{المبلغ}')
+            ? '💵 المبلغ: ${tripMoney(d.collected, withCurrency: false)} عند الوصول (والباقي مدفوع مسبقاً ✅)'
+            : l,
+    ];
+  } else if (d.prepaid) {
     lines = [
       for (final l in lines)
         if (!l.contains('الدفع عند الوصول')) l.contains('{المبلغ}') ? '💵 المبلغ: مدفوع مسبقاً ✅' : l,

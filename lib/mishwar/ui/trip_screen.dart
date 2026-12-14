@@ -1659,6 +1659,17 @@ class _DestCardState extends State<DestCard> {
             ),
           ],
         ),
+        // Rare: part transferred, part cash. Shown only once «مدفوع مسبقاً» is ticked.
+        if (d.prepaid && d.amount > 0)
+          MoneyField(
+            key: ValueKey('$k-cash'),
+            halalas: d.cash,
+            label: 'منه كاش عند الوصول (إن وُجد)',
+            onChanged: (v) {
+              d.cash = v;
+              save();
+            },
+          ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,

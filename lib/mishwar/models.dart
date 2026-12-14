@@ -544,6 +544,10 @@ class Dest {
   /// The session needs decorating and setting up: [decorMinutes] more.
   bool decor;
 
+  /// Rarely, a prepaid customer pays part in cash on arrival: that part
+  /// (the rest of [amount] was transferred beforehand).
+  int cash;
+
   Dest({
     required this.id,
     this.phone = '',
@@ -551,6 +555,7 @@ class Dest {
     this.time = '',
     this.amount = 0,
     this.prepaid = false,
+    this.cash = 0,
     this.old = false,
     this.districtId = '',
     this.districtGuess = '',
@@ -580,7 +585,10 @@ class Dest {
   /// Hours counted for prices: up to one hour is one; more is rounded up (1.5 and 2 are two).
   int get blocks => hourBlocks(hours);
 
-  int get collected => prepaid ? 0 : amount;
+  int get collected => prepaid ? cash.clamp(0, amount) : amount;
+
+  /// Paid beforehand («تحويل»).
+  int get transferred => prepaid ? amount - collected : 0;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -589,6 +597,7 @@ class Dest {
     'time': time,
     'amount': amount,
     'prepaid': prepaid,
+    if (cash > 0) 'cash': cash,
     'old': old,
     'districtId': districtId,
     'districtGuess': districtGuess,
@@ -613,6 +622,7 @@ class Dest {
     time: (j['time'] ?? '') as String,
     amount: (j['amount'] as num?)?.toInt() ?? 0,
     prepaid: j['prepaid'] == true,
+    cash: (j['cash'] as num?)?.toInt() ?? 0,
     old: j['old'] == true,
     districtId: (j['districtId'] ?? '') as String,
     districtGuess: (j['districtGuess'] ?? '') as String,
@@ -872,10 +882,10 @@ class Trip {
   bool get anyPrepaid => dests.any((d) => d.prepaid);
 
   /// Some session is paid in cash on arrival (or nothing is known yet).
-  bool get anyCash => dests.isEmpty || dests.any((d) => !d.prepaid);
+  bool get anyCash => dests.isEmpty || dests.any((d) => !d.prepaid || d.collected > 0);
 
   /// Paid by the customer beforehand (to the freelance party): «تحويل».
-  int get transferred => dests.fold(0, (a, d) => a + (d.prepaid ? d.amount : 0));
+  int get transferred => dests.fold(0, (a, d) => a + d.transferred);
 
   /// «مندوب»: each customer's district price with the hours after the first,
   /// and the extra for each specialist after the first.
