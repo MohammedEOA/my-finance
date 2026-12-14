@@ -568,20 +568,36 @@ extension Freelance on AppState {
     String outAccount,
     DateTime day,
     String tag,
-    String note,
-  ) async {
+    String note, {
+    List<int> transfers = const [],
+  }) async {
     final d = await holdFor(name, amount, inAccount, day, tag, note);
-    await saveTxn(
-      Txn(
-        id: 'pay-${d.id}-$tag',
-        kind: d.paymentKind,
-        amount: amount,
-        accountId: outAccount,
-        date: day,
-        note: note,
-        debtId: d.id,
-      ),
+    final pay = Txn(
+      id: 'pay-${d.id}-$tag',
+      kind: d.paymentKind,
+      amount: amount,
+      accountId: outAccount,
+      date: day,
+      note: note,
+      debtId: d.id,
     );
+    // Paid from a bank: a transfer fee for each of [transfers] (one per person paid).
+    final fees = [for (final a in transfers) sendFeeFor(outAccount, a) ?? 0].fold(0, (a, b) => a + b);
+    await saveTxn(pay, fee: fees > 0 ? true : null);
+    final feeTxn = txns.where((x) => x.id == 'fee-${pay.id}').firstOrNull;
+    if (feeTxn != null && fees > 0 && feeTxn.amount != fees) {
+      await saveTxn(
+        Txn(
+          id: feeTxn.id,
+          kind: TxnKind.expense,
+          amount: fees,
+          accountId: feeTxn.accountId,
+          categoryId: feeTxn.categoryId,
+          date: feeTxn.date,
+          note: transfers.length > 1 ? 'رسوم تحويل (${transfers.length})' : feeTxn.note,
+        ),
+      );
+    }
   }
 
   /// Undoes one addition made by [holdFor] (and its payment, if any).
@@ -756,6 +772,7 @@ extension Freelance on AppState {
     required String note,
     String? payAccountId,
     String? key,
+    List<int> transfers = const [],
   }) async {
     key ??= newId();
     final day = DateTime(date.year, date.month, date.day);
@@ -803,7 +820,16 @@ extension Freelance on AppState {
     }
     for (final e in byName.entries) {
       // Paid out from where I paid them (often cash), not always the account the money came to.
-      await passThrough(e.key, e.value, accountId, payAccountId ?? accountId, day, 'fl2-$key', from);
+      await passThrough(
+        e.key,
+        e.value,
+        accountId,
+        payAccountId ?? accountId,
+        day,
+        'fl2-$key',
+        from,
+        transfers: byName.length == 1 ? transfers : const [],
+      );
     }
     return key;
   }

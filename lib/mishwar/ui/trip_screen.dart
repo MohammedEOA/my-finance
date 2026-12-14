@@ -2216,6 +2216,14 @@ class _ArriveSheetState extends State<_ArriveSheet> {
     }
   }
 
+  /// Transfer fees of the specialists paid now, when they are paid from a bank.
+  int get _fees {
+    final from = _two ? _pay : _account;
+    if (from == null || widget.paidNow.isEmpty) return 0;
+    final app = context.read<AppState>();
+    return widget.paidNow.fold(0, (a, x) => a + (app.sendFeeFor(from, x.amount) ?? 0));
+  }
+
   bool get _splitOk =>
       !_splitOn || (_split > 0 && _split < widget.trip.collected && _splitTo != null && _splitTo != _account);
 
@@ -2319,6 +2327,11 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                 Text('ومن أي حساب دفعت للمختصين (${formatMoney(t.paidNow)})؟', style: theme.textTheme.titleSmall),
                 _radios(_pay, _payAccounts, (v) => setState(() => _pay = v)),
               ],
+              if (_fees > 0)
+                Text(
+                  'تُسجَّل رسوم تحويل ${formatMoney(_fees)} للمختصين (حساب بنكي)',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                ),
               const SizedBox(height: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),

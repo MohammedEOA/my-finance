@@ -52,6 +52,11 @@ extension TripMoney on AppState {
       weeklyName: tripWeeklyName,
       accountId: accountId,
       payAccountId: payAccountId,
+      // Each specialist paid now is a transfer of their own (a fee each from a bank).
+      transfers: [
+        for (final x in t.specs)
+          if (x.paidNow && x.amount > 0) x.amount,
+      ],
       incomeCategoryId: cat ?? '',
       date: freelanceWorkDay(at ?? DateTime.now()),
       note: '$tripNotePrefix${t.no}',

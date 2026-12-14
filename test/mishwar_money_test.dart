@@ -826,4 +826,19 @@ void main() {
     expect(missing, isNot(contains('العميل')), reason: 'not missing: opened from its link');
     expect(m.approxDests(t).single.id, 'd');
   });
+
+  test('specialists paid now from a bank account: a transfer fee for each, gone with the trip', () async {
+    await s.saveAccount(Account(id: 'bank3', name: 'الأهلي', type: AccountType.bank, openingBalance: 0, color: 0));
+    final t = trip();
+    final b0 = s.balanceOf('bank3');
+    t.fin = await s.recordTrip(t, cash, payAccountId: 'bank3');
+    final fees = s.txns.where((x) => x.id.startsWith('fee-pay-') && x.accountId == 'bank3').toList();
+    expect(fees.single.amount, 116, reason: 'two specialists of 150: 0.58 each');
+    expect(b0 - s.balanceOf('bank3'), 30000 + 116);
+    await s.unrecordTrip(t);
+    expect(s.txns.where((x) => x.id.startsWith('fee-pay-')), isEmpty);
+    // From cash: no fee.
+    await s.recordTrip(trip(), cash);
+    expect(s.txns.where((x) => x.id.startsWith('fee-pay-')), isEmpty);
+  });
 }
