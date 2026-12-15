@@ -2,6 +2,11 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.52 (2026-12-15)
+- §passThrough(transfers:): رسوم تحويل لكل مختص يُدفع من حساب غير نقدي (sendFeeFor) في fee-<payId>.
+- §صفحة المشوار المنتهي: زر editSessionTimes.
+- §Dest.cash: جزء كاش من جلسة مدفوعة مسبقاً؛ collected/transferred لكل عميل.
+
 ## 0.9.51 (2026-12-12)
 - §weekTamam: تكاليف الأسبوع ناقص manualWeeklyBefore، مثل رسالة كل مشوار.
 
