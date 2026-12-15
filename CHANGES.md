@@ -2,7 +2,7 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
-## 0.9.52 (2026-12-15)
+## 0.9.52 (2026-12-15, بنافذة منبثقة)
 - §passThrough(transfers:): رسوم تحويل لكل مختص يُدفع من حساب غير نقدي (sendFeeFor) في fee-<payId>.
 - §صفحة المشوار المنتهي: زر editSessionTimes.
 - §Dest.cash: جزء كاش من جلسة مدفوعة مسبقاً؛ collected/transferred لكل عميل.
