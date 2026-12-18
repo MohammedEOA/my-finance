@@ -39,6 +39,7 @@ import 'package:my_finance/ui/all_lists_screen.dart';
 import 'package:my_finance/ui/requests_ui.dart';
 import 'package:my_finance/state/requests.dart';
 import 'package:my_finance/data/purchases.dart';
+import 'package:my_finance/ui/shop_paste_screen.dart';
 import 'package:my_finance/ui/reports_screen.dart';
 import 'package:my_finance/ui/shop_tab.dart';
 import 'package:my_finance/ui/tools_screens.dart';
@@ -727,6 +728,33 @@ void main() {
       name: 'shop_brand',
     );
     expect(find.text('حليب - المراعي 2 لتر', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('pasted shopping list: same names taken, a slip asks first, unknown can be added', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      await s.saveShopItem(const ShopItem(id: 'm', name: 'حليب طازج'));
+      await s.saveShopItem(const ShopItem(id: 'b', name: 'خبز'));
+    });
+    await show(tester, s, const ShopPasteScreen());
+    await tester.enterText(find.byType(TextField), '2 الخبز\nحلييب طازج\nشامبو');
+    await tester.tap(find.text('طابق مع أصنافي'));
+    await tester.pump();
+    expect(find.text('هل تقصد «حليب طازج»؟'), findsOneWidget);
+    expect(find.textContaining('أكّد المقترحات'), findsOneWidget);
+    await tester.tap(find.text('نعم'));
+    await tester.pump();
+    await tester.tap(find.text('أضفه صنفاً'));
+    await tester.pump();
+    await tester.tap(find.text('أضف إلى قائمة التسوق (3)'));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+    expect(s.shopItem('b')!.needed, isTrue);
+    expect(s.shopItem('b')!.wantQty, 2);
+    expect(s.shopItem('m')!.needed, isTrue);
+    expect(s.shopItems.where((i) => i.name == 'شامبو' && i.needed), hasLength(1));
   });
 
   testWidgets('reconcile: ticks are kept after leaving, each row shows hour and balance, all cleared at once', (

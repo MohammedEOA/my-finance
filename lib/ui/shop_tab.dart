@@ -10,6 +10,7 @@ import '../util/format.dart';
 import 'list_background.dart';
 import 'purchases_common.dart';
 import 'requests_ui.dart' show OtherListsRequests;
+import 'shop_paste_screen.dart';
 import 'shop_scan.dart';
 import 'search_box.dart';
 import 'widgets.dart';
@@ -108,8 +109,12 @@ class _ShopTabState extends State<ShopTab> {
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
                     }
                     if (v == 2) pickListBackground(context);
+                    if (v == 3) {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopPasteScreen()));
+                    }
                   },
                   itemBuilder: (_) => [
+                    const PopupMenuItem(value: 3, child: Text('لصق قائمة مشتريات')),
                     if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
                     const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
                     const PopupMenuItem(value: 2, child: Text('خلفية القائمة')),
