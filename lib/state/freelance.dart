@@ -414,6 +414,7 @@ extension Freelance on AppState {
     DateTime? week,
     DateTime? arrearsBefore,
     String? cost,
+    bool? fee,
   }) async {
     final who = freelanceWeekly;
     if (who.isEmpty || amount <= 0) return null;
@@ -424,6 +425,7 @@ extension Freelance on AppState {
         : 'wk${_ymd(freelanceWeekOf(week ?? date))}';
     final txnId = 'pay-${d.id}-$tag-${cost != null ? 'cost' : ''}${newId().substring(0, 8)}';
     await saveTxn(
+      fee: fee,
       Txn(
         id: txnId,
         kind: d.paymentKind,
@@ -519,6 +521,9 @@ extension Freelance on AppState {
   }
 
   /// The latest debt of the weekly party that holds freelance money.
+  /// The debt the weekly party's payments go to.
+  Debt? get freelanceWeeklyDebt => freelanceWeekly.isEmpty ? null : _freelanceDebt() ?? personDebt(freelanceWeekly);
+
   Debt? _freelanceDebt() {
     for (final r in freelanceReceipts) {
       final d = debt(r.firstDebtId);

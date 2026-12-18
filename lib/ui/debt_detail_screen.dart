@@ -326,7 +326,7 @@ class _PaymentFormState extends State<_PaymentForm> {
     super.initState();
     final s = context.read<AppState>();
     final p = widget.payment;
-    _fee = p != null && s.hasFee(p.id);
+    _fee = p != null ? s.hasFee(p.id) : s.feeByDefault(widget.debt.id);
     if (p != null) {
       _amount.text = formatMoney(p.amount, withCurrency: false);
       _accountId = p.accountId;

@@ -436,6 +436,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     var choice = 'week';
     String? account;
     String? error;
+    final debtId = s.freelanceWeeklyDebt?.id;
+    var fee = debtId != null && s.feeByDefault(debtId);
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
@@ -476,6 +478,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                       autofocus: true,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'المبلغ', suffixText: 'ر.س'),
+                      onChanged: (_) => set(() {}),
                     ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -484,6 +487,18 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
                     onChanged: (v) => set(() => account = v),
                   ),
+                  if (s.sendFeeFor(account, 1) != null) ...[
+                    const SizedBox(height: 8),
+                    FeeChip(
+                      fee: s.sendFeeFor(account, switch (choice) {
+                        'arrears' => arrears,
+                        'amount' => parseMoney(amount.text) ?? 0,
+                        _ => latest.left,
+                      }),
+                      selected: fee,
+                      onChanged: (v) => set(() => fee = v),
+                    ),
+                  ],
                   if (error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -511,13 +526,14 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     );
     if (ok != true) return;
     final now = freelanceWorkDay(DateTime.now());
+    final withFee = fee && s.sendFeeFor(account, 1) != null;
     switch (choice) {
       case 'arrears':
-        await s.payFreelanceWeek(arrears, account!, now, arrearsBefore: latest.start);
+        await s.payFreelanceWeek(arrears, account!, now, arrearsBefore: latest.start, fee: withFee);
       case 'amount':
-        await s.payFreelanceWeek(parseMoney(amount.text)!, account!, now, week: latest.start);
+        await s.payFreelanceWeek(parseMoney(amount.text)!, account!, now, week: latest.start, fee: withFee);
       default:
-        await s.payFreelanceWeek(latest.left, account!, now, week: latest.start);
+        await s.payFreelanceWeek(latest.left, account!, now, week: latest.start, fee: withFee);
     }
     hapticOk();
   }

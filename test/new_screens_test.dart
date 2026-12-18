@@ -352,6 +352,7 @@ void main() {
     await tester.tap(find.text(s.activeAccounts.first.name).last);
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/once_form.png'));
+    await tester.dragUntilVisible(find.text('حفظ'), find.byType(Scrollable).first, const Offset(0, -200));
     await tester.ensureVisible(find.text('حفظ'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ'));

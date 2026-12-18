@@ -1148,9 +1148,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return a.dueDate.compareTo(b.dueDate);
   }
 
-  Future<void> _billTxn(Recurring r, String id, int amount, DateTime? paidOn, String? accountId) {
+  Future<void> _billTxn(Recurring r, String id, int amount, DateTime? paidOn, String? accountId, {bool? fee}) {
     final when = paidOn ?? DateTime.now();
     return saveTxn(
+      fee: r.kind == TxnKind.expense ? fee : null,
       Txn(
         id: id,
         kind: r.kind,
@@ -1166,28 +1167,30 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Pays what is left of the current occurrence and moves to the next one.
   /// The next date follows the original schedule, not the day it was paid.
-  Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId}) async {
+  Future<void> markBillPaid(Recurring r, {int? amount, DateTime? paidOn, String? accountId, bool? fee}) async {
     final base = 'r-${r.id}-${dayString(r.nextDate)}';
     final pay = amount ?? billLeft(r);
-    if (pay > 0) await _billTxn(r, billPaidPart(r) == 0 ? base : '$base-final', pay, paidOn, accountId);
+    if (pay > 0) await _billTxn(r, billPaidPart(r) == 0 ? base : '$base-final', pay, paidOn, accountId, fee: fee);
     await _db.saveRecurring(r.copyWith(nextDate: r.after(r.nextDate), clearSnooze: true, partial: 0), r.spaceId);
     await _afterLocalChange();
   }
 
   /// Pays part of the current occurrence. What stays unpaid when the next
   /// occurrence arrives becomes arrears.
-  Future<void> payBillPartly(Recurring r, int amount, {DateTime? paidOn, String? accountId}) async {
-    if (amount >= billLeft(r)) return markBillPaid(r, amount: amount, paidOn: paidOn, accountId: accountId);
+  Future<void> payBillPartly(Recurring r, int amount, {DateTime? paidOn, String? accountId, bool? fee}) async {
+    if (amount >= billLeft(r)) {
+      return markBillPaid(r, amount: amount, paidOn: paidOn, accountId: accountId, fee: fee);
+    }
     final id = 'r-${r.id}-${dayString(r.nextDate)}-p${DateTime.now().millisecondsSinceEpoch}';
-    await _billTxn(r, id, amount, paidOn, accountId);
+    await _billTxn(r, id, amount, paidOn, accountId, fee: fee);
     await _db.saveRecurring(r.copyWith(partial: r.partial + amount), r.spaceId);
     await _afterLocalChange();
   }
 
   /// Pays off (part of) the arrears.
-  Future<void> payBillArrears(Recurring r, int amount, {DateTime? paidOn, String? accountId}) async {
+  Future<void> payBillArrears(Recurring r, int amount, {DateTime? paidOn, String? accountId, bool? fee}) async {
     final id = 'r-${r.id}-arrears-${DateTime.now().millisecondsSinceEpoch}';
-    await _billTxn(r, id, amount, paidOn, accountId);
+    await _billTxn(r, id, amount, paidOn, accountId, fee: fee);
     final left = r.arrears - amount;
     await _db.saveRecurring(r.copyWith(arrears: left < 0 ? 0 : left), r.spaceId);
     await _afterLocalChange();
@@ -2440,6 +2443,18 @@ class AppState extends ChangeNotifier with FinanceQueries {
 
   /// Whether the transaction [id] has a bank transfer fee (`fee-<id>`).
   bool hasFee(String id) => feeOf(id) != null;
+
+  /// Bills and debts paid by bank transfer: their payment starts with the
+  /// transfer fee ticked (it can still be unticked when paying). By id.
+  Set<String> get _feeDefaults => {...?prefs['fee_default']?.split(',').where((x) => x.isNotEmpty)};
+
+  bool feeByDefault(String id) => _feeDefaults.contains(id);
+
+  Future<void> setFeeByDefault(String id, bool on) {
+    final ids = _feeDefaults;
+    on ? ids.add(id) : ids.remove(id);
+    return setPref('fee_default', ids.isEmpty ? null : ids.join(','));
+  }
 
   /// The bank transfer fee recorded with the transaction [id], if any.
   int? feeOf(String id) {

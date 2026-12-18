@@ -50,6 +50,9 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
 
   /// Money kept for someone (أمانة): out of the budget and the reports.
   bool _trust = false;
+
+  /// Paid by bank transfer: its payments start with the transfer fee ticked.
+  bool _feeDefault = false;
   String? _error;
 
   /// The sum of later additions (kept as they are).
@@ -61,6 +64,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     final s = context.read<AppState>();
     final e = widget.existing;
     _direction = e?.direction ?? widget.direction;
+    _feeDefault = e != null && context.read<AppState>().feeByDefault(e.id);
     _mode = e?.mode ?? DebtMode.lump;
     _start = e?.startDate ?? widget.date ?? DateTime.now();
     if (e == null && widget.amount != null) _amount.text = formatMoney(widget.amount!, withCurrency: false);
@@ -144,6 +148,7 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
     if (clearPlan && !await confirmReplaceDebtPlan(context, old, debt.dueDate!)) return;
     if (!mounted) return;
     await s.saveDebt(debt, schedule, accountId: _linkAccount ? _accountId : null, clearPlan: clearPlan);
+    await s.setFeeByDefault(debt.id, _direction == DebtDirection.iOwe && !_trust && _feeDefault);
     if (mounted) Navigator.of(context).pop(true);
   }
 
@@ -216,6 +221,15 @@ class _DebtFormScreenState extends State<DebtFormScreen> {
               subtitle: const Text('مال لغيري أستلمه وأسلّمه: لا يدخل الميزانية ولا التقارير ولا الزكاة'),
               value: _trust,
               onChanged: (v) => setState(() => _trust = v),
+            ),
+          if (_direction == DebtDirection.iOwe && !_trust)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.account_balance_outlined),
+              title: const Text('أسدده بتحويل بنكي (برسوم)'),
+              subtitle: const Text('عند السداد من حساب بنكي تكون رسوم التحويل مختارة، ويمكنك إلغاؤها وقتها'),
+              value: _feeDefault,
+              onChanged: (v) => setState(() => _feeDefault = v),
             ),
           ListTile(
             contentPadding: EdgeInsets.zero,

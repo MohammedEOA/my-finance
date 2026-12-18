@@ -204,12 +204,16 @@ class _RecurringFormState extends State<RecurringForm> {
   late bool _confirm;
   late bool _fromCategory;
   late bool _afterSalary;
+
+  /// Paid by bank transfer: its payment starts with the transfer fee ticked.
+  bool _feeDefault = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     final e = widget.existing;
+    _feeDefault = e != null && context.read<AppState>().feeByDefault(e.id);
     _kind = e?.kind ?? TxnKind.expense;
     _frequency = e?.frequency ?? Frequency.monthly;
     _days.text = e?.frequency == Frequency.days ? '${e!.everyDays}' : '';
@@ -274,6 +278,8 @@ class _RecurringFormState extends State<RecurringForm> {
       partial: e != null && dayString(e.nextDate) == dayString(_start) ? e.partial : 0,
       arrears: e?.arrears ?? 0,
     );
+    await context.read<AppState>().setFeeByDefault(r.id, _kind == TxnKind.expense && _confirm && _feeDefault);
+    if (!mounted) return;
     if (_once) {
       r = r.copyWith(endDate: _start);
       await context.read<AppState>().saveRecurring(r);
@@ -509,6 +515,14 @@ class _RecurringFormState extends State<RecurringForm> {
                 value: _fromCategory,
                 onChanged: (v) => setState(() => _fromCategory = v),
               ),
+            if (_confirm && _kind == TxnKind.expense)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('أسددها بتحويل بنكي (برسوم)'),
+                subtitle: const Text('عند «تم السداد» من حساب بنكي تكون رسوم التحويل مختارة، ويمكنك إلغاؤها وقتها'),
+                value: _feeDefault,
+                onChanged: (v) => setState(() => _feeDefault = v),
+              ),
             if (_confirm && _kind != TxnKind.income)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -738,6 +752,7 @@ class BillTile extends StatelessWidget {
     final amount = TextEditingController(text: suggested > 0 ? formatMoney(suggested, withCurrency: false) : '');
     var accountId = s.account(r.accountId) != null ? r.accountId : s.activeAccounts.firstOrNull?.id;
     var date = DateTime.now();
+    var fee = s.feeByDefault(r.id);
     final ok = await showFormDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -758,6 +773,7 @@ class BillTile extends StatelessWidget {
                   onTap: () => cursorToEnd(amount),
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'المبلغ المدفوع', suffixText: 'ر.س'),
+                  onChanged: (_) => set(() {}),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -766,6 +782,14 @@ class BillTile extends StatelessWidget {
                   items: [for (final a in s.activeAccounts) DropdownMenuItem(value: a.id, child: Text(a.name))],
                   onChanged: (v) => set(() => accountId = v),
                 ),
+                if (r.kind == TxnKind.expense && s.sendFeeFor(accountId, 1) != null) ...[
+                  const SizedBox(height: 8),
+                  FeeChip(
+                    fee: s.sendFeeFor(accountId, parseMoney(amount.text) ?? 0),
+                    selected: fee,
+                    onChanged: (v) => set(() => fee = v),
+                  ),
+                ],
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.event),
@@ -799,20 +823,21 @@ class BillTile extends StatelessWidget {
       return;
     }
     final messenger = ScaffoldMessenger.of(context);
+    final withFee = r.kind == TxnKind.expense && fee && s.sendFeeFor(accountId, 1) != null;
     switch (mode) {
       case _PayMode.full:
-        await s.markBillPaid(r, amount: value, paidOn: date, accountId: accountId);
+        await s.markBillPaid(r, amount: value, paidOn: date, accountId: accountId, fee: withFee);
         messenger.showSnackBar(
           SnackBar(content: Text('تم التسجيل. الموعد القادم ${formatShortDate(r.after(r.nextDate))}')),
         );
       case _PayMode.partial:
-        await s.payBillPartly(r, value, paidOn: date, accountId: accountId);
+        await s.payBillPartly(r, value, paidOn: date, accountId: accountId, fee: withFee);
         final left = s.billLeft(r) - value;
         messenger.showSnackBar(
           SnackBar(content: Text(left > 0 ? 'تم. الباقي ${formatMoney(left)}' : 'تم سداد المبلغ كاملاً')),
         );
       case _PayMode.arrears:
-        await s.payBillArrears(r, value, paidOn: date, accountId: accountId);
+        await s.payBillArrears(r, value, paidOn: date, accountId: accountId, fee: withFee);
         final left = r.arrears - value;
         messenger.showSnackBar(
           SnackBar(content: Text(left > 0 ? 'تم. المتأخرات الباقية ${formatMoney(left)}' : 'سُدّدت المتأخرات')),
