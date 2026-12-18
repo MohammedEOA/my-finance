@@ -1959,6 +1959,10 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
     } else if (!known(t.accountId) || (two && !known(t.payAccountId))) {
       toast(context, 'اختر الحساب أعلى الصفحة');
       return false;
+    } else if (t.split > 0 &&
+        (t.split >= t.collected || !known(t.splitAccountId) || t.splitAccountId == t.accountId)) {
+      toast(context, 'صحّح «جزء منه في حساب آخر» أعلى الصفحة: المبلغ أقل من الكل، وحساب غير الأول');
+      return false;
     } else {
       fromPage = (t.accountId, two ? t.payAccountId : null);
     }
@@ -2041,6 +2045,9 @@ class _ReopenedCard extends StatefulWidget {
 
 class _ReopenedCardState extends State<_ReopenedCard> {
   bool _picking = false;
+
+  /// Part of the cash went to another account (kept on the trip as it is typed).
+  late bool _splitOn = widget.trip.split > 0;
 
   Future<TimeOfDay?> _pick(DateTime at, String help) async {
     if (_picking) return null;
@@ -2149,8 +2156,41 @@ class _ReopenedCardState extends State<_ReopenedCard> {
               ),
               _radios(known(t.accountId), accounts, (v) {
                 t.accountId = v;
+                if (t.splitAccountId == v) t.splitAccountId = null;
                 _changed();
               }),
+              if (t.collected > 0) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('جزء منه في حساب آخر'),
+                  value: _splitOn,
+                  onChanged: (v) {
+                    _splitOn = v;
+                    if (!v) {
+                      t.split = 0;
+                      t.splitAccountId = null;
+                    }
+                    _changed();
+                  },
+                ),
+                if (_splitOn) ...[
+                  MoneyField(
+                    halalas: t.split,
+                    label: 'المبلغ في الحساب الآخر (من ${formatMoney(t.collected)})',
+                    onChanged: (v) {
+                      t.split = v;
+                      _changed();
+                    },
+                  ),
+                  if (t.split >= t.collected)
+                    Text('أقل من المبلغ كله', style: TextStyle(color: theme.colorScheme.error)),
+                  Text('في أي حساب؟', style: theme.textTheme.titleSmall),
+                  _radios(known(t.splitAccountId), accounts.where((a) => a.id != t.accountId).toList(), (v) {
+                    t.splitAccountId = v;
+                    _changed();
+                  }),
+                ],
+              ],
               if (two) ...[
                 const Divider(),
                 Text('الحساب الذي دفعت منه للمختصين', style: theme.textTheme.titleSmall),
