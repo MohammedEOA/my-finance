@@ -188,6 +188,11 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
   /// Which to list: null all, true those available, false those not.
   bool? _avail = true;
 
+  /// Filters: who gives this service, men or women, of this nationality (null = any).
+  String? _service;
+  bool? _male;
+  String? _nat;
+
   static String _key(Specialist x, int col) => switch (col) {
     0 => x.name,
     1 => x.nationality.trim(),
@@ -338,9 +343,18 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
     final rows = [
       for (final x in s.specialistsInOrder)
         if ((_avail == null || x.available == _avail) &&
+            (_service == null || x.prices.containsKey(_service)) &&
+            (_male == null || x.male == _male) &&
+            (_nat == null || sameNationality(x.nationality, _nat!)) &&
             (q.isEmpty || [...x.names, x.nationality, x.note].any((n) => norm(n).contains(q))))
           x,
     ];
+    final nats = <String>[];
+    for (final x in s.specialists) {
+      final n = x.nationality.trim();
+      if (n.isNotEmpty && !nats.any((y) => sameNationality(y, n))) nats.add(n);
+    }
+    final filtered = _service != null || _male != null || _nat != null;
     if (_col != null) {
       rows.sort((a, b) => (_asc ? 1 : -1) * _key(a, _col!).compareTo(_key(b, _col!)));
     }
@@ -390,6 +404,42 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
                     ],
                     selected: {_avail == null ? 2 : (_avail! ? 1 : 0)},
                     onSelectionChanged: (v) => setState(() => _avail = v.first == 2 ? null : v.first == 1),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _FilterChipMenu<String>(
+                        label: 'الخدمة',
+                        value: _service,
+                        text: (v) => s.services.where((x) => x.id == v).firstOrNull?.name ?? '',
+                        options: [for (final v in s.services) v.id],
+                        onChanged: (v) => setState(() => _service = v),
+                      ),
+                      _FilterChipMenu<bool>(
+                        label: 'الجنس',
+                        value: _male,
+                        text: (v) => v ? 'مختص' : 'مختصة',
+                        options: const [true, false],
+                        onChanged: (v) => setState(() => _male = v),
+                      ),
+                      _FilterChipMenu<String>(
+                        label: 'الجنسية',
+                        value: _nat,
+                        text: (v) => v,
+                        options: nats,
+                        onChanged: (v) => setState(() => _nat = v),
+                      ),
+                      if (filtered)
+                        TextButton(
+                          onPressed: () => setState(() => _service = _male = _nat = null),
+                          child: Text('مسح التصفية (${rows.length})'),
+                        ),
+                    ],
                   ),
                 ),
                 Padding(
@@ -1985,4 +2035,37 @@ class _PlacesCard extends StatelessWidget {
       ],
     );
   }
+}
+
+const _anyChoice = Object();
+
+/// A chip that opens a menu of [options]; «الكل» clears it.
+class _FilterChipMenu<T extends Object> extends StatelessWidget {
+  final String label;
+  final T? value;
+  final String Function(T) text;
+  final List<T> options;
+  final ValueChanged<T?> onChanged;
+  const _FilterChipMenu({
+    required this.label,
+    required this.value,
+    required this.text,
+    required this.options,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<Object>(
+    tooltip: label,
+    onSelected: (v) => onChanged(identical(v, _anyChoice) ? null : v as T),
+    itemBuilder: (_) => [
+      const PopupMenuItem<Object>(value: _anyChoice, child: Text('الكل')),
+      for (final o in options) CheckedPopupMenuItem<Object>(value: o, checked: o == value, child: Text(text(o))),
+    ],
+    child: Chip(
+      avatar: Icon(Icons.filter_list, size: 16, color: value == null ? null : Theme.of(context).colorScheme.primary),
+      label: Text(value == null ? label : '$label: ${text(value as T)}'),
+      backgroundColor: value == null ? null : Theme.of(context).colorScheme.primaryContainer,
+    ),
+  );
 }
