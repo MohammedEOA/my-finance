@@ -2,6 +2,12 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.55 (2026-12-19)
+- دليل المواصفات: SpecProduct (data/specs.dart) في meta spec:<id> ومتزامن عبر device_kv؛ SpecsGuideScreen/SpecProductScreen/CandidateScreen؛ SpecsExcel يقرأ «المواصفات» و«أسئلة قبل الشراء» بأسماء الأعمدة؛ المتوسط المرجح والتغطية وفجوة الشرط الأساسي (<6).
+- spacing: 10 في نوافذ الرغبة والتسوق والماركة والسيارة والتقسيط، و«كل كم يوم».
+- §سداد الطرف الأسبوعي كالمنصرف في المجموع الجاري، رسالة لكل سداد، movePaymentToWeek؛ weekTamam بلا سطر ثالث.
+- §freelanceReceipts يتجاهل fee-<id> (كان يُحسب في secondPart).
+
 ## 0.9.54 (2026-12-19)
 - §weekTamam(paid:): سطر ثالث بخصم سداد الأسبوع (wk<week>)؛ بطاقة الأسبوع: متأخرات قبله والإجمالي.
 
