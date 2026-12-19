@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/ui/freelance_screen.dart' show weekTamam;
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
@@ -851,5 +852,25 @@ void main() {
     final c = s.txns.where(Freelance.isFreelanceCost).single;
     expect(Freelance.costWeek(c), TripMoney.weekOfMoment(lastWeek));
     expect(s.costTime(c), lastWeek);
+  });
+
+  test('the week card agrees with «تمام الأسبوع»', () async {
+    final t = trip();
+    final at = t.createdAt;
+    m.trips.add(t);
+    final key = await s.recordTrip(t, cash, at: at);
+    await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: cash, costs: 0, at: at);
+    await s.addFreelanceCost('أكياس', 3500, cash, at);
+    final week = freelanceWeekOf(freelanceWorkDay(at));
+    final a = s.weekAccount(m, week);
+    final w = m.weekTrips(week);
+    final text = weekTamam(w, 0, costs: s.freelanceWeekCosts(week) - s.manualWeeklyBefore(week, DateTime(9999)));
+    expect(text.split('\n').first, endsWith('= ${(a.due / 100).toStringAsFixed(a.due % 100 == 0 ? 0 : 2)}'));
+    expect(a.sessions, 1);
+    expect(a.fromTrips, t.collected + t.transferred);
+    expect(a.byMe, t.collected);
+    expect(a.mine + a.his + a.specialists, a.received, reason: 'every riyal goes to someone');
+    expect(a.costs, 3500);
+    expect(a.left, a.due - a.paid);
   });
 }

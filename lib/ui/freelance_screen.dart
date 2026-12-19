@@ -252,38 +252,24 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                   ],
                   if (s.freelanceHeldOutsideRecords(_week) case final extra when extra > 0 && weekly.isNotEmpty)
                     _line('حصة $weekly من دخل سُجّل من شاشة العملية', extra),
-                  if (shown != null && weekly.isNotEmpty) ...[
+                  if (trips != null && weekly.isNotEmpty)
+                    _WeekAccountView(
+                      account: s.weekAccount(trips, _week),
+                      weekly: weekly,
+                      // «l»: the «عمل حر» debt, with the weeks before this one not paid yet.
+                      text: weekTamam(
+                        trips.weekTrips(_week),
+                        s.freelanceOtherDebt +
+                            weeks
+                                .where((w) => w.start.isBefore(_week))
+                                .fold(0, (sum, w) => sum + w.left + (w.costCoverage[_week] ?? 0)),
+                        // Receipts typed by hand count like the trips (as in each trip's message).
+                        costs: weekCosts - s.manualWeeklyBefore(_week, DateTime(9999)),
+                      ),
+                    )
+                  else if (shown != null && weekly.isNotEmpty) ...[
                     const Divider(height: 24),
-                    Row(
-                      children: [
-                        Expanded(child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall)),
-                        if (trips != null)
-                          IconButton(
-                            tooltip: 'انسخ «تمام الأسبوع»',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.copy, size: 20),
-                            onPressed: () {
-                              // «l»: the «عمل حر» debt, with the weeks before this one not paid yet.
-                              final before = weeks.where((w) => w.start.isBefore(_week)).fold(
-                                0,
-                                (sum, w) => sum + w.left + (w.costCoverage[_week] ?? 0),
-                              );
-                              Clipboard.setData(
-                                ClipboardData(
-                                  // Receipts typed by hand count like the trips (as in each trip's message).
-                                  text: weekTamam(
-                                    trips!.weekTrips(_week),
-                                    s.freelanceOtherDebt + before,
-                                    costs: weekCosts - s.manualWeeklyBefore(_week, DateTime(9999)),
-                                  ),
-                                ),
-                              );
-                              showMessage('نُسخ «تمام الأسبوع»');
-                            },
-                          ),
-                      ],
-                    ),
-                    if (trips != null) _line('عدد الجلسات هذا الأسبوع', 0, count: trips.weekTrips(_week).sessions),
+                    Text('الحساب مع $weekly', style: theme.textTheme.titleSmall),
                     const SizedBox(height: 4),
                     // Money he received himself: he keeps his share and owes me the rest of it.
                     if (heldMine != 0) _line('حصته من المبالغ التي استلمتُها', heldMine),
@@ -1237,4 +1223,92 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
   await s.addFreelanceCost(name.text.trim(), v, account!, at);
   await Clipboard.setData(ClipboardData(text: text));
   showMessage('سُجّل ونُسخت الرسالة');
+}
+
+/// The week's account with the weekly party in the order he reads it, from
+/// the same numbers as «تمام الأسبوع», with that text under a fold.
+class _WeekAccountView extends StatelessWidget {
+  final WeekAccount account;
+  final String weekly;
+  final String text;
+  const _WeekAccountView({required this.account, required this.weekly, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final a = account;
+    Widget line(String label, int v, {bool bold = false, bool count = false, Color? color}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontWeight: bold ? FontWeight.bold : null, color: color),
+            ),
+          ),
+          Text(
+            count ? '$v' : formatMoney(v),
+            style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.w600, color: color),
+          ),
+        ],
+      ),
+    );
+    Widget head(String t) => Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 2),
+      child: Text(t, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 24),
+        Text('الحساب مع $weekly', style: theme.textTheme.titleSmall),
+        head('الاستلامات (${formatMoney(a.received)})'),
+        line('من المشاوير', a.fromTrips),
+        line('من غير المشاوير', a.fromOthers),
+        line('استلمتُها أنا', a.byMe),
+        line('استلمها $weekly', a.byHim),
+        head('توزيعها'),
+        line('حقي', a.mine),
+        line('حق $weekly', a.his),
+        line('حق المختصين (كاش أو بتحويل)', a.specialists),
+        line('منصرفات للعمل الحر', a.costs),
+        head('الجلسات'),
+        line('عدد الجلسات', a.sessions, count: true),
+        line('جلسات فيها مبلغ إضافي (${formatMoney(a.bonus)})', a.withBonus, count: true),
+        head('الحساب'),
+        line('حق $weekly هذا الأسبوع', a.due, bold: true),
+        line('سددتُ له هذا الأسبوع', a.paid),
+        if (a.paidArrears != 0) line('وسددتُ من متأخرات قبله', a.paidArrears),
+        line(
+          a.left >= 0 ? 'المتبقي له هذا الأسبوع' : 'زيادة لي عنده هذا الأسبوع',
+          a.left.abs(),
+          bold: true,
+          color: a.left < 0 ? incomeColor : null,
+        ),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          shape: const Border(),
+          title: const Text('النص الذي يُنسخ («تمام الأسبوع»)'),
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SelectableText(text),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: text));
+                  showMessage('نُسخ «تمام الأسبوع»');
+                },
+                icon: const Icon(Icons.copy, size: 18),
+                label: const Text('نسخ'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }

@@ -112,6 +112,39 @@ extension TripMoney on AppState {
     return r.receivedByFirst ? -(r.mine + r.secondPart) : r.firstPart;
   }
 
+  /// The week's account with the weekly party, line by line, from the same
+  /// numbers as «تمام الأسبوع» (so the card and the copied text agree).
+  WeekAccount weekAccount(MishwarStore store, DateTime week) {
+    final trips = [
+      for (final t in store.finished)
+        if (t.doneAt != null && freelanceWeekOf(freelanceWorkDay(t.doneAt!)) == week) t,
+    ];
+    final manual = [
+      for (final r in freelanceReceipts)
+        if (!r.fromTrip && weekOfMoment(r.when) == week) r,
+    ];
+    final w = store.weekTrips(week);
+    int tSum(int Function(Trip) f) => trips.fold(0, (a, t) => a + f(t));
+    int mSum(int Function(FreelanceReceipt) f) => manual.fold(0, (a, r) => a + f(r));
+    final payments = freelanceWeekPayments(week);
+    return WeekAccount(
+      fromTrips: tSum((t) => t.collected + t.transferred),
+      fromOthers: mSum((r) => r.total),
+      byMe: tSum((t) => t.collected) + mSum((r) => r.receivedByFirst ? 0 : r.total),
+      byHim: tSum((t) => t.transferred) + mSum((r) => r.receivedByFirst ? r.total : 0),
+      mine: tSum((t) => t.fees) + mSum((r) => r.mine),
+      his: tSum((t) => t.collected + t.transferred - t.paidNow - t.fees) + mSum((r) => r.firstPart),
+      specialists: tSum((t) => t.paidNow) + mSum((r) => r.secondPart),
+      costs: freelanceWeekCosts(week),
+      sessions: w.sessions,
+      withBonus: w.withBonus,
+      bonus: w.bonus,
+      due: w.total + mSum(weeklyPartOf) - freelanceWeekCosts(week) - w.bonus * w.withBonus,
+      paid: payments.where((p) => !Freelance.isArrearsPayment(p)).fold(0, (a, p) => a + p.amount),
+      paidArrears: payments.where(Freelance.isArrearsPayment).fold(0, (a, p) => a + p.amount),
+    );
+  }
+
   /// The weekly party's parts of receipts typed by hand in [week] before [before].
   int manualWeeklyBefore(DateTime week, DateTime before, {String? except}) => freelanceReceipts
       .where((r) => r.id != except && weekOfMoment(r.when) == week && r.when.isBefore(before))
@@ -212,4 +245,35 @@ extension TripCheck on AppState {
     }
     return out;
   }
+}
+
+/// One week's account with the weekly party (see [TripMoney.weekAccount]).
+class WeekAccount {
+  final int fromTrips, fromOthers, byMe, byHim, mine, his, specialists, costs;
+  final int sessions, withBonus, bonus;
+
+  /// What the week owes him after expenses and the fixed extras (as in «تمام الأسبوع»).
+  final int due;
+
+  /// Paid for this week, and paid this week for the weeks before.
+  final int paid, paidArrears;
+  const WeekAccount({
+    required this.fromTrips,
+    required this.fromOthers,
+    required this.byMe,
+    required this.byHim,
+    required this.mine,
+    required this.his,
+    required this.specialists,
+    required this.costs,
+    required this.sessions,
+    required this.withBonus,
+    required this.bonus,
+    required this.due,
+    required this.paid,
+    required this.paidArrears,
+  });
+
+  int get received => fromTrips + fromOthers;
+  int get left => due - paid;
 }
