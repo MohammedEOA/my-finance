@@ -97,14 +97,14 @@ class ErrorLogScreen extends StatelessWidget {
       title: const Text('سجل الأخطاء'),
       actions: [
         IconButton(
-          tooltip: 'نسخ الكل',
+          tooltip: tr('نسخ الكل'),
           icon: const Icon(Icons.copy_all_outlined),
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: ErrorLog.asText()));
             showMessage('نُسخ السجل. الصقه في المحادثة.');
           },
         ),
-        IconButton(tooltip: 'مسح', icon: const Icon(Icons.delete_sweep_outlined), onPressed: ErrorLog.clear),
+        IconButton(tooltip: tr('مسح'), icon: const Icon(Icons.delete_sweep_outlined), onPressed: ErrorLog.clear),
       ],
     ),
     body: ValueListenableBuilder<List<ErrorEntry>>(
@@ -341,7 +341,7 @@ class _ZakatScreenState extends State<ZakatScreen> {
             trailing: date == null
                 ? null
                 : IconButton(
-                    tooltip: 'إلغاء التذكير',
+                    tooltip: tr('إلغاء التذكير'),
                     icon: const Icon(Icons.close),
                     onPressed: () => s.setPref('zakat_date', null),
                   ),
@@ -677,7 +677,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               children: [
                 Expanded(child: Text('كشف البنك المرفق', style: theme.textTheme.titleSmall)),
                 IconButton(
-                  tooltip: 'احذف الكشوفات المرفقة',
+                  tooltip: tr('احذف الكشوفات المرفقة'),
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {
                     try {
@@ -1032,7 +1032,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
         title: const Text('مطابقة كشف البنك'),
         actions: [
           if (_checked.isNotEmpty || _rejected.isNotEmpty || _actual.text.isNotEmpty)
-            IconButton(tooltip: 'مسح كل التصحيحات', icon: const Icon(Icons.restart_alt), onPressed: _clearAll),
+            IconButton(tooltip: tr('مسح كل التصحيحات'), icon: const Icon(Icons.restart_alt), onPressed: _clearAll),
         ],
       ),
       body: ListView(

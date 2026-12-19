@@ -275,7 +275,7 @@ class HomeScreen extends StatelessWidget {
         actions: [
           const _SyncBadge(),
           IconButton(
-            tooltip: 'سجل الإشعارات',
+            tooltip: tr('سجل الإشعارات'),
             icon: const Icon(Icons.notifications_none),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifLogScreen())),
           ),
@@ -346,7 +346,7 @@ class _BankMessages extends StatelessWidget {
                   '${m.sender.isEmpty ? '' : ' · ${m.sender}'}',
                 ),
                 trailing: IconButton(
-                  tooltip: 'إخفاء',
+                  tooltip: tr('إخفاء'),
                   icon: const Icon(Icons.close),
                   onPressed: () => BankInbox.remove(m.id),
                 ),

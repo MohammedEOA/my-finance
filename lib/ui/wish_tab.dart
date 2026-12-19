@@ -299,7 +299,7 @@ class _WishFormState extends State<_WishForm> {
                 if (widget.w != null)
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
-                    tooltip: 'حذف',
+                    tooltip: tr('حذف'),
                     onPressed: () async {
                       final w = widget.w!;
                       final id = w.id;

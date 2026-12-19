@@ -47,7 +47,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         title: const Text('التقارير'),
         actions: [
           IconButton(
-            tooltip: 'تصدير PDF أو Excel',
+            tooltip: tr('تصدير PDF أو Excel'),
             icon: const Icon(Icons.ios_share),
             onPressed: () => showReportExport(context),
           ),

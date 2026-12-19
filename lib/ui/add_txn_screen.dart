@@ -631,12 +631,12 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
           actions: [
             if (widget.existing == null)
               IconButton(
-                tooltip: 'لصق رسالة البنك',
+                tooltip: tr('لصق رسالة البنك'),
                 icon: const Icon(Icons.sms_outlined),
                 onPressed: _saving ? null : _pasteSms,
               ),
             if (widget.existing != null)
-              IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _saving ? null : _delete),
+              IconButton(tooltip: tr('حذف'), icon: const Icon(Icons.delete_outline), onPressed: _saving ? null : _delete),
           ],
         ),
         body: AbsorbPointer(

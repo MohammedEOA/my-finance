@@ -407,13 +407,13 @@ class _TripScreenState extends State<TripScreen> {
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'أعلى',
+                  tooltip: tr('أعلى'),
                   onPressed: i == 0 ? null : () => _swap(s, t, i, i - 1),
                   icon: const Icon(Icons.arrow_upward, size: 18),
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'أسفل',
+                  tooltip: tr('أسفل'),
                   onPressed: i == t.specs.length - 1 ? null : () => _swap(s, t, i, i + 1),
                   icon: const Icon(Icons.arrow_downward, size: 18),
                 ),
@@ -601,7 +601,7 @@ class _TripScreenState extends State<TripScreen> {
     actions: [
       IconButton(
         visualDensity: VisualDensity.compact,
-        tooltip: 'نقطة المرور أبكر',
+        tooltip: tr('نقطة المرور أبكر'),
         onPressed: t.viaAt == 0
             ? null
             : () {
@@ -612,7 +612,7 @@ class _TripScreenState extends State<TripScreen> {
       ),
       IconButton(
         visualDensity: VisualDensity.compact,
-        tooltip: 'نقطة المرور أبعد',
+        tooltip: tr('نقطة المرور أبعد'),
         onPressed: t.viaAt >= t.specs.length
             ? null
             : () {
@@ -623,7 +623,7 @@ class _TripScreenState extends State<TripScreen> {
       ),
       IconButton(
         visualDensity: VisualDensity.compact,
-        tooltip: 'احذف نقطة المرور',
+        tooltip: tr('احذف نقطة المرور'),
         onPressed: () {
           t
             ..via = null
@@ -650,7 +650,7 @@ class _TripScreenState extends State<TripScreen> {
           decoration: InputDecoration(
             labelText: label,
             suffixIcon: IconButton(
-              tooltip: 'لصق',
+              tooltip: tr('لصق'),
               icon: const Icon(Icons.content_paste),
               onPressed: () async => c.text = await pasteText(),
             ),
@@ -940,20 +940,20 @@ class _TripScreenState extends State<TripScreen> {
               ),
               if (_legUrl(s, t, sp).isNotEmpty)
                 IconButton(
-                  tooltip: 'طريقه للعميل في قوقل ماب',
+                  tooltip: tr('طريقه للعميل في قوقل ماب'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => openLink(_legUrl(s, t, sp)),
                   icon: const Icon(Icons.map_outlined, size: 20),
                 ),
               if (sp.pickup != null) ...[
                 IconButton(
-                  tooltip: 'أبكر 5 دقائق',
+                  tooltip: tr('أبكر 5 دقائق'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => s.shiftPickup(sp, -5),
                   icon: const Icon(Icons.remove_circle_outline, size: 20),
                 ),
                 IconButton(
-                  tooltip: 'أبعد 5 دقائق',
+                  tooltip: tr('أبعد 5 دقائق'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => s.shiftPickup(sp, 5),
                   icon: const Icon(Icons.add_circle_outline, size: 20),
@@ -979,7 +979,7 @@ class _TripScreenState extends State<TripScreen> {
                 },
               ),
               IconButton.filledTonal(
-                tooltip: 'اتصل بالمختص',
+                tooltip: tr('اتصل بالمختص'),
                 icon: const Icon(Icons.call_outlined),
                 onPressed: dial.isEmpty ? null : () => openLink('tel:${telNumber(dial)}'),
               ),
@@ -1134,7 +1134,7 @@ class NewOrderCard extends StatelessWidget {
             labelText: 'موقع العميل (رابط قوقل ماب أو لوكيشن واتساب)',
             isDense: true,
             suffixIcon: IconButton(
-              tooltip: 'الصق الموقع',
+              tooltip: tr('الصق الموقع'),
               icon: const Icon(Icons.content_paste, size: 18),
               onPressed: () async {
                 final x = await pasteText();
@@ -1167,7 +1167,7 @@ class NewOrderCard extends StatelessWidget {
               builder: (_, _) => OrderDraft.message.text.isEmpty && OrderDraft.location.text.isEmpty
                   ? const SizedBox.shrink()
                   : IconButton(
-                      tooltip: 'امسح الرسالة والموقع',
+                      tooltip: tr('امسح الرسالة والموقع'),
                       onPressed: () {
                         OrderDraft.message.clear();
                         OrderDraft.location.clear();
@@ -1389,7 +1389,7 @@ class DraftsCard extends StatelessWidget {
                   child: const Text('أكمل'),
                 ),
                 IconButton(
-                  tooltip: 'حذف المسودة',
+                  tooltip: tr('حذف المسودة'),
                   onPressed: () async {
                     if (await confirm(context, 'حذف المسودة؟', 'سيُحذف هذا الطلب المحفوظ.', yes: 'حذف', danger: true)) {
                       await s.removeDraft(x.id);
@@ -1472,13 +1472,13 @@ class _ArrivalControlsState extends State<_ArrivalControls> {
               ),
             ),
             IconButton(
-              tooltip: 'أبكر 5 دقائق',
+              tooltip: tr('أبكر 5 دقائق'),
               visualDensity: VisualDensity.compact,
               onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.subtract(const Duration(minutes: 5))),
               icon: const Icon(Icons.remove_circle_outline),
             ),
             IconButton(
-              tooltip: 'أبعد 5 دقائق',
+              tooltip: tr('أبعد 5 دقائق'),
               visualDensity: VisualDensity.compact,
               onPressed: _base(d) == null ? null : () => s.setEta(d, _base(d)!.add(const Duration(minutes: 5))),
               icon: const Icon(Icons.add_circle_outline),
@@ -1746,7 +1746,7 @@ class _DestCardState extends State<DestCard> {
           ltr: true,
           suffix: d.locRaw.startsWith('http')
               ? IconButton(
-                  tooltip: 'فتح',
+                  tooltip: tr('فتح'),
                   icon: const Icon(Icons.open_in_new),
                   onPressed: () => openLink(findUrl(d.locRaw)),
                 )
@@ -1800,13 +1800,13 @@ class _DestCardState extends State<DestCard> {
             ),
             const SizedBox(width: 4),
             IconButton.outlined(
-              tooltip: 'رسالة الموعد بالإنجليزي',
+              tooltip: tr('رسالة الموعد بالإنجليزي'),
               onPressed: () => openLink(whatsappUrl(d.phone, s.customerMsgEn(d))),
               icon: const Text('EN', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             const SizedBox(width: 4),
             IconButton.outlined(
-              tooltip: 'اتصل بالعميل',
+              tooltip: tr('اتصل بالعميل'),
               onPressed: d.phone.trim().isEmpty ? null : () => openLink('tel:${telNumber(d.phone)}'),
               icon: const Icon(Icons.call_outlined),
             ),
@@ -1887,7 +1887,7 @@ class GroupMessageBox extends StatelessWidget {
           Column(
             children: [
               IconButton.filledTonal(
-                tooltip: 'نسخ $label',
+                tooltip: tr('نسخ $label'),
                 onPressed: () async {
                   await copyText(text);
                   if (context.mounted) toast(context, 'نُسخت $label');
@@ -1895,7 +1895,7 @@ class GroupMessageBox extends StatelessWidget {
                 icon: const Icon(Icons.copy),
               ),
               IconButton(
-                tooltip: 'إرسال $label',
+                tooltip: tr('إرسال $label'),
                 onPressed: () => openLink(whatsappUrl('', text)),
                 icon: const Icon(Icons.send_outlined),
               ),
@@ -2662,7 +2662,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                 label: const Text('متاح؟'),
               ),
               IconButton(
-                tooltip: 'اتصال بـ${x.name}',
+                tooltip: tr('اتصال بـ${x.name}'),
                 visualDensity: VisualDensity.compact,
                 onPressed: x.dialNumber.isEmpty ? null : () => openLink('tel:${telNumber(x.dialNumber)}'),
                 icon: const Icon(Icons.call_outlined, size: 20),
@@ -2795,7 +2795,7 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                       label: 'وقت الوصول',
                       hint: 'مثال: 10:30 مساءً أو بعد ساعة',
                       suffix: IconButton(
-                        tooltip: 'اختر من الساعة',
+                        tooltip: tr('اختر من الساعة'),
                         icon: const Icon(Icons.schedule, size: 20),
                         onPressed: () async {
                           final at = await pickClock(context, parseClock(p.time, DateTime.now()));
@@ -3055,7 +3055,7 @@ class _SessionCardState extends State<SessionCard> {
       trailing: at == null
           ? null
           : IconButton(
-              tooltip: 'الطريق إلى موقع الجلسة',
+              tooltip: tr('الطريق إلى موقع الجلسة'),
               icon: const Icon(Icons.directions),
               onPressed: () => openLink(routeUrl([at])),
             ),

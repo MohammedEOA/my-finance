@@ -186,7 +186,7 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                         title: Text('موعد ${d.person} · ${formatShortDate(d.dueDate!)}'),
                         subtitle: const Text('يوجد توزيع شهري لهذا الدين'),
                         trailing: IconButton(
-                          tooltip: 'تعديل الموعد',
+                          tooltip: tr('تعديل الموعد'),
                           onPressed: () => editFullDebtDueDate(context, d),
                           icon: const Icon(Icons.edit_calendar_outlined),
                         ),
@@ -214,7 +214,7 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                                 children: [
                                   AmountText(x.$2),
                                   IconButton(
-                                    tooltip: 'تعديل الموعد',
+                                    tooltip: tr('تعديل الموعد'),
                                     onPressed: () => editFullDebtDueDate(context, x.$1),
                                     icon: const Icon(Icons.edit_calendar_outlined),
                                   ),
@@ -262,7 +262,7 @@ class DebtPlanPersonScreen extends StatelessWidget {
         title: Text('خطة ${d.person}'),
         actions: [
           IconButton(
-            tooltip: 'تفاصيل الدين',
+            tooltip: tr('تفاصيل الدين'),
             icon: const Icon(Icons.receipt_long_outlined),
             onPressed: () =>
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => DebtDetailScreen(debtId: d.id))),
@@ -412,7 +412,7 @@ class _PlanRowState extends State<_PlanRow> {
               ),
             ),
             IconButton(
-              tooltip: 'كرر على الأشهر التالية',
+              tooltip: tr('كرر على الأشهر التالية'),
               icon: const Icon(Icons.repeat),
               onPressed: () async {
                 await _save();

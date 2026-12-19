@@ -361,7 +361,7 @@ class _RecurringFormState extends State<RecurringForm> {
           actions: [
             if (widget.existing != null)
               IconButton(
-                tooltip: 'حذف',
+                tooltip: tr('حذف'),
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () async {
                   final s = context.read<AppState>();

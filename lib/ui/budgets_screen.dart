@@ -118,7 +118,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         title: const Text('الميزانية'),
         actions: [
           IconButton(
-            tooltip: 'عدّل المتوقع لكل التصنيفات',
+            tooltip: tr('عدّل المتوقع لكل التصنيفات'),
             icon: const Icon(Icons.edit_note),
             onPressed: () => openPlanEdit(context, p.month),
           ),

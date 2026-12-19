@@ -26,15 +26,15 @@ class CategoriesScreen extends StatelessWidget {
             builder: (context, _) => Scaffold(
               appBar: AppBar(
                 title: const Text('التصنيفات والترتيب'),
-                bottom: const TabBar(
+                bottom: TabBar(
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   tabs: [
-                    Tab(text: 'المصروف'),
-                    Tab(text: 'الدخل'),
-                    Tab(text: 'التسوق'),
-                    Tab(text: 'المقتنيات'),
-                    Tab(text: 'السيارة'),
+                    Tab(text: tr('المصروف')),
+                    Tab(text: tr('الدخل')),
+                    Tab(text: tr('التسوق')),
+                    Tab(text: tr('المقتنيات')),
+                    Tab(text: tr('السيارة')),
                   ],
                 ),
               ),

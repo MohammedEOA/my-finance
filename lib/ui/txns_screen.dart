@@ -89,7 +89,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
               builder: (context, _) => tabs.index == 0
                   ? FloatingActionButton(
                       heroTag: 'add-txn',
-                      tooltip: 'إضافة عملية',
+                      tooltip: tr('إضافة عملية'),
                       onPressed: () =>
                           Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddTxnScreen())),
                       child: const Icon(Icons.add),
@@ -108,7 +108,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
           actions: const [SpaceSwitcher()],
           bottom: TabBar(
             tabs: [
-              const Tab(text: 'العمليات'),
+              Tab(text: tr('العمليات')),
               Tab(
                 child: Badge(isLabelVisible: due > 0, label: Text('$due'), child: const Text('المجدولة والفواتير')),
               ),
@@ -141,7 +141,7 @@ class _TxnsScreenState extends State<TxnsScreen> {
                         Badge.count(
                           count: filters,
                           child: IconButton.filledTonal(
-                            tooltip: 'مسح البحث والفلاتر',
+                            tooltip: tr('مسح البحث والفلاتر'),
                             icon: const Icon(Icons.filter_alt_off),
                             onPressed: _clearFilters,
                           ),

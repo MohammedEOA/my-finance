@@ -66,7 +66,7 @@ class FamilyScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         Expanded(child: Text(f.name, style: theme.textTheme.titleMedium)),
                         IconButton(
-                          tooltip: 'تغيير الاسم',
+                          tooltip: tr('تغيير الاسم'),
                           icon: const Icon(Icons.edit_outlined),
                           onPressed: () async {
                             final name = await _ask(context, 'اسم المساحة', 'الاسم', initial: f.name);
@@ -102,7 +102,7 @@ class FamilyScreen extends StatelessWidget {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'نسخ',
+                            tooltip: tr('نسخ'),
                             icon: const Icon(Icons.copy),
                             onPressed: () {
                               Clipboard.setData(ClipboardData(text: f.inviteCode!));

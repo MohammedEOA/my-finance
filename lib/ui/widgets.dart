@@ -230,7 +230,7 @@ class MonthBar extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         IconButton(
-          tooltip: 'الشهر السابق',
+          tooltip: tr('الشهر السابق'),
           icon: const Icon(Icons.chevron_right),
           onPressed: () => onChanged(DateTime(month.year, month.month - 1)),
         ),
@@ -246,7 +246,7 @@ class MonthBar extends StatelessWidget {
             label: Text(formatMonth(month), style: Theme.of(context).textTheme.titleMedium),
           ),
         IconButton(
-          tooltip: 'الشهر التالي',
+          tooltip: tr('الشهر التالي'),
           icon: const Icon(Icons.chevron_left),
           onPressed: isCurrent ? null : () => onChanged(DateTime(month.year, month.month + 1)),
         ),
@@ -286,7 +286,7 @@ class InfoButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconButton(
     visualDensity: VisualDensity.compact,
-    tooltip: 'كيف حُسب؟',
+    tooltip: tr('كيف حُسب؟'),
     icon: Icon(Icons.info_outline, size: 18, color: Theme.of(context).colorScheme.outline),
     onPressed: () => showDialog<void>(
       context: context,

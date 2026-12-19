@@ -18,7 +18,7 @@ class SpaceSwitcher extends StatelessWidget {
     if (spaces.length < 2) return const SizedBox.shrink();
     final current = s.currentSpace;
     return PopupMenuButton<String>(
-      tooltip: 'تبديل المساحة',
+      tooltip: tr('تبديل المساحة'),
       initialValue: current.id,
       onSelected: (id) => context.read<AppState>().switchSpace(id),
       itemBuilder: (_) => [

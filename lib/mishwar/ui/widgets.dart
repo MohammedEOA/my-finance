@@ -84,7 +84,7 @@ class _FieldTextState extends State<FieldText> {
             widget.suffix ??
             (widget.clearable && _c.text.isNotEmpty
                 ? IconButton(
-                    tooltip: 'امسح',
+                    tooltip: tr('امسح'),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, size: 20),
                     onPressed: () {
@@ -336,7 +336,7 @@ class JobsEditor extends StatelessWidget {
                     const Spacer(),
                     if (jobs.length > 1)
                       IconButton(
-                        tooltip: 'احذف الخدمة ${i + 1}',
+                        tooltip: tr('احذف الخدمة ${i + 1}'),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () {
@@ -673,7 +673,7 @@ class PickField extends StatelessWidget {
         isDense: true,
         suffixIcon: onClear == null
             ? const Icon(Icons.arrow_drop_down)
-            : IconButton(tooltip: 'امسح', icon: const Icon(Icons.close, size: 18), onPressed: onClear),
+            : IconButton(tooltip: tr('امسح'), icon: const Icon(Icons.close, size: 18), onPressed: onClear),
       ),
       child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),

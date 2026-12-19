@@ -48,7 +48,7 @@ class SpecsGuideScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.menu_book_outlined),
-            tooltip: 'طريقة التقييم والمصطلحات',
+            tooltip: tr('طريقة التقييم والمصطلحات'),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SpecsRefScreen())),
           ),
           PopupMenuButton<int>(
@@ -242,15 +242,15 @@ class SpecProductScreen extends StatelessWidget {
               actions: [
                 IconButton(
                   icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'تعديل',
+                  tooltip: tr('تعديل'),
                   onPressed: () => editSpecProduct(context, p),
                 ),
               ],
               bottom: TabBar(
                 tabs: [
-                  Tab(text: 'المرشحون (${p.candidates.length})'),
-                  Tab(text: 'البنود (${p.criteria.length})'),
-                  Tab(text: 'قبل الشراء (${p.questions.length})'),
+                  Tab(text: tr('المرشحون (${p.candidates.length})')),
+                  Tab(text: tr('البنود (${p.criteria.length})')),
+                  Tab(text: tr('قبل الشراء (${p.questions.length})')),
                 ],
               ),
             ),
@@ -530,7 +530,7 @@ class CandidateScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),
-            tooltip: 'تعديل',
+            tooltip: tr('تعديل'),
             onPressed: () => editCandidate(context, p, k),
           ),
         ],
@@ -703,7 +703,7 @@ Future<void> editSpecProduct(BuildContext context, SpecProduct? p) async {
               if (p != null)
                 IconButton(
                   icon: const Icon(Icons.delete_outline),
-                  tooltip: 'حذف',
+                  tooltip: tr('حذف'),
                   onPressed: () => Navigator.pop(ctx, 'delete'),
                 ),
             ],
@@ -780,7 +780,7 @@ Future<void> editCriterion(BuildContext context, SpecProduct p, SpecCriterion? c
                   if (c != null)
                     IconButton(
                       icon: const Icon(Icons.delete_outline),
-                      tooltip: 'حذف',
+                      tooltip: tr('حذف'),
                       onPressed: () => Navigator.pop(ctx, 'delete'),
                     ),
                 ],
@@ -889,7 +889,7 @@ Future<void> editCandidate(BuildContext context, SpecProduct p, SpecCandidate? k
                   if (k != null)
                     IconButton(
                       icon: const Icon(Icons.delete_outline),
-                      tooltip: 'حذف',
+                      tooltip: tr('حذف'),
                       onPressed: () => Navigator.pop(ctx, 'delete'),
                     ),
                 ],
@@ -993,7 +993,7 @@ Future<void> editQuestion(BuildContext context, SpecProduct p, int? i) async {
               if (i != null)
                 IconButton(
                   icon: const Icon(Icons.delete_outline),
-                  tooltip: 'حذف',
+                  tooltip: tr('حذف'),
                   onPressed: () => Navigator.pop(ctx, 'delete'),
                 ),
             ],

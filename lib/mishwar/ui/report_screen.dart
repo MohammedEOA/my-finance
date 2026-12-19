@@ -545,7 +545,7 @@ class TimingView extends StatelessWidget {
                 ),
                 if (excusable)
                   IconButton(
-                    tooltip: 'عذر مقبول: لا يُحسب',
+                    tooltip: tr('عذر مقبول: لا يُحسب'),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.do_not_disturb_on_outlined, size: 18),
                     onPressed: () => chooseExcuse(context, trip, arrive: arrivals, spec: who),

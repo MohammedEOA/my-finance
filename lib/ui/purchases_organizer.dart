@@ -184,7 +184,7 @@ class _SectionScreen extends StatelessWidget {
       appBar: AppBar(title: Text(sectionLabel(section))),
       floatingActionButton: FloatingActionButton(
         heroTag: 'add-in-section',
-        tooltip: 'صنف جديد',
+        tooltip: tr('صنف جديد'),
         onPressed: () => editShopItem(context, null, section: section),
         child: const Icon(Icons.add),
       ),
@@ -228,7 +228,7 @@ class _ItemsScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       floatingActionButton: FloatingActionButton(
         heroTag: 'add-in-sub',
-        tooltip: 'صنف جديد',
+        tooltip: tr('صنف جديد'),
         onPressed: () => editShopItem(context, null, section: section, subsection: sub),
         child: const Icon(Icons.add),
       ),
@@ -306,7 +306,7 @@ class _WishItemsScreen extends StatelessWidget {
       appBar: AppBar(title: Text(category.isEmpty ? 'أخرى' : category)),
       floatingActionButton: FloatingActionButton(
         heroTag: 'add-wish-in-cat',
-        tooltip: 'غرض جديد',
+        tooltip: tr('غرض جديد'),
         onPressed: () => editWish(context, null, category: category),
         child: const Icon(Icons.add),
       ),

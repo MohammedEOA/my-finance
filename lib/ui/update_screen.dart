@@ -167,7 +167,7 @@ class _UpdateScreenState extends State<UpdateScreen> with WidgetsBindingObserver
         title: Text(required ? 'تحديث جديد' : 'تحديث التطبيق'),
         actions: [
           IconButton(
-            tooltip: 'سجل الإصدارات',
+            tooltip: tr('سجل الإصدارات'),
             icon: const Icon(Icons.history),
             onPressed: () =>
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ReleaseHistoryScreen())),

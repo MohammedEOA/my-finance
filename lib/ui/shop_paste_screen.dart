@@ -113,7 +113,7 @@ class _ShopPasteScreenState extends State<ShopPasteScreen> {
     final qty = l.qty > 0 ? ' × ${l.qty}' : '';
     final choices = [?l.match, ...l.others];
     Widget others() => PopupMenuButton<ShopItem?>(
-      tooltip: 'اختر صنفاً آخر',
+      tooltip: tr('اختر صنفاً آخر'),
       onSelected: (v) => set(v == null ? const _New() : _Use(v)),
       itemBuilder: (_) => [
         for (final c in choices) PopupMenuItem(value: c, child: Text(c.name)),
@@ -129,7 +129,7 @@ class _ShopPasteScreenState extends State<ShopPasteScreen> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(tooltip: 'إلغاء', icon: const Icon(Icons.close, size: 20), onPressed: () => set(const _Skip())),
+            IconButton(tooltip: tr('إلغاء'), icon: const Icon(Icons.close, size: 20), onPressed: () => set(const _Skip())),
             others(),
           ],
         ),
@@ -141,7 +141,7 @@ class _ShopPasteScreenState extends State<ShopPasteScreen> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(tooltip: 'إلغاء', icon: const Icon(Icons.close, size: 20), onPressed: () => set(const _Skip())),
+            IconButton(tooltip: tr('إلغاء'), icon: const Icon(Icons.close, size: 20), onPressed: () => set(const _Skip())),
             others(),
           ],
         ),

@@ -51,7 +51,7 @@ class _SearchBoxState extends State<SearchBox> {
           suffixIcon: _c.text.isEmpty
               ? null
               : IconButton(
-                  tooltip: 'مسح',
+                  tooltip: tr('مسح'),
                   icon: const Icon(Icons.close),
                   onPressed: () {
                     _c.clear();

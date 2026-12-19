@@ -40,7 +40,7 @@ class DebtDetailScreen extends StatelessWidget {
         title: Text(d.person),
         actions: [
           IconButton(
-            tooltip: 'تعديل',
+            tooltip: tr('تعديل'),
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
@@ -49,7 +49,7 @@ class DebtDetailScreen extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'حذف',
+            tooltip: tr('حذف'),
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
               final ok = await showDialog<bool>(
@@ -128,7 +128,7 @@ class DebtDetailScreen extends StatelessWidget {
               title: Text('موعد السداد ${formatShortDate(d.dueDate!)}'),
               trailing: d.hasFullDueDate && remaining > 0
                   ? IconButton(
-                      tooltip: 'تعديل الموعد',
+                      tooltip: tr('تعديل الموعد'),
                       onPressed: () => editFullDebtDueDate(context, d),
                       icon: const Icon(Icons.edit_calendar_outlined),
                     )
@@ -202,7 +202,7 @@ class DebtDetailScreen extends StatelessWidget {
                           Text('+${formatMoney(opening.amount)}'),
                           if (!opening.id.contains('-fl'))
                             IconButton(
-                              tooltip: 'تعديل بداية الدين',
+                              tooltip: tr('تعديل بداية الدين'),
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () => showPaymentSheet(context, d, entry: opening),
                             ),
@@ -221,13 +221,13 @@ class DebtDetailScreen extends StatelessWidget {
                           // Freelance parts are changed from the freelance screen.
                           if (!t.id.contains('-fl'))
                             IconButton(
-                              tooltip: 'تعديل هذه الإضافة',
+                              tooltip: tr('تعديل هذه الإضافة'),
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () => showPaymentSheet(context, d, entry: t),
                             ),
                           if (!t.id.contains('-fl'))
                             IconButton(
-                              tooltip: 'حذف هذه الإضافة',
+                              tooltip: tr('حذف هذه الإضافة'),
                               icon: const Icon(Icons.close, size: 18),
                               onPressed: () => context.read<AppState>().removeDebtIncrease(d, t),
                             ),
@@ -266,12 +266,12 @@ class DebtDetailScreen extends StatelessWidget {
                         children: [
                           AmountText(t.amount),
                           IconButton(
-                            tooltip: 'تعديل الدفعة',
+                            tooltip: tr('تعديل الدفعة'),
                             icon: const Icon(Icons.edit_outlined, size: 18),
                             onPressed: () => showPaymentSheet(context, d, payment: t),
                           ),
                           IconButton(
-                            tooltip: 'حذف الدفعة',
+                            tooltip: tr('حذف الدفعة'),
                             icon: const Icon(Icons.close, size: 18),
                             onPressed: () async {
                               if (await mayTouch(context, t) && context.mounted) {

@@ -185,7 +185,7 @@ class WishPlanItemScreen extends StatelessWidget {
         actions: [
           if (s.wishPlan(w).isNotEmpty)
             IconButton(
-              tooltip: 'امسح جدولته',
+              tooltip: tr('امسح جدولته'),
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: () => s.setWishMonth(w.id, null),
             ),
@@ -330,7 +330,7 @@ class _WishRowState extends State<_WishRow> {
           ),
         ),
         IconButton(
-          tooltip: 'كرر على الأشهر التالية',
+          tooltip: tr('كرر على الأشهر التالية'),
           icon: const Icon(Icons.repeat),
           onPressed: () async {
             await _save();

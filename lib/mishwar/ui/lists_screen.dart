@@ -295,7 +295,7 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
                         leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
                         title: Text('${i + 1}. ${list[i]}'),
                         trailing: IconButton(
-                          tooltip: 'احذف ${list[i]}',
+                          tooltip: tr('احذف ${list[i]}'),
                           icon: const Icon(Icons.close, size: 18),
                           onPressed: () => set(() => list.removeAt(i)),
                         ),
@@ -500,7 +500,7 @@ class _SpecialistsScreenState extends State<SpecialistsScreen> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'تعديل ${x.name}',
+                            tooltip: tr('تعديل ${x.name}'),
                             onPressed: () => _push(context, SpecialistEditScreen(sp: x)),
                             icon: const Icon(Icons.edit_outlined, size: 20),
                           ),
@@ -777,7 +777,7 @@ class _SpecialistCardState extends State<_SpecialistCard> {
             const Spacer(),
             if (s.specialists.length > 1)
               IconButton(
-                tooltip: 'انسخ أسعاره أو خدماته وأسعاره لمختصين آخرين',
+                tooltip: tr('انسخ أسعاره أو خدماته وأسعاره لمختصين آخرين'),
                 onPressed: () => _copyTo(context, s, x),
                 icon: const Icon(Icons.copy_all_outlined),
               ),
@@ -1086,7 +1086,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     title: Text(names[i]),
                     subtitle: Text('${s.services.where((x) => x.category.trim() == names[i]).length} خدمة'),
                     trailing: IconButton(
-                      tooltip: 'تغيير الاسم',
+                      tooltip: tr('تغيير الاسم'),
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () async {
                         final v = await askText(c, 'اسم القسم', names[i]);
@@ -1176,7 +1176,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
         actions: [
           if (_categories(s).isNotEmpty)
             IconButton(
-              tooltip: 'الأقسام: تعديل وترتيب',
+              tooltip: tr('الأقسام: تعديل وترتيب'),
               icon: const Icon(Icons.folder_copy_outlined),
               onPressed: () => _sections(s),
             ),
@@ -1398,7 +1398,7 @@ class _ServicePricesState extends State<_ServicePrices> {
                   ),
                   if (byCat[v.id] != null)
                     IconButton(
-                      tooltip: 'ارجع لسعر الفئة',
+                      tooltip: tr('ارجع لسعر الفئة'),
                       icon: const Icon(Icons.undo, size: 20),
                       onPressed: () => changed(() => x.own.remove(v.id)),
                     ),
@@ -1663,7 +1663,7 @@ class _FeesCard extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'حذف',
+                tooltip: tr('حذف'),
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => s.deleteSessionFee(f),
               ),
@@ -1697,7 +1697,7 @@ class _ExcusesCard extends StatelessWidget {
             Expanded(
               child: FieldText(value: e.text, label: 'العذر', onChanged: (v) => s.editExcuse(e, v)),
             ),
-            IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: () => s.deleteExcuse(e)),
+            IconButton(tooltip: tr('حذف'), icon: const Icon(Icons.delete_outline), onPressed: () => s.deleteExcuse(e)),
           ],
         ),
       Align(
@@ -2073,7 +2073,7 @@ class _PlacesCard extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'احذف الموقع',
+                tooltip: tr('احذف الموقع'),
                 onPressed: () {
                   s.places.remove(x);
                   s.save(now: true);

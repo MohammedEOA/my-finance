@@ -86,7 +86,7 @@ class Lang {
     });
   }
 
-  static final _arabic = RegExp('[\u0600-\u06FF]');
+  static final _arabic = RegExp('[\u0620-\u065F\u066E-\u06D3]');
   static bool hasArabic(String s) => _arabic.hasMatch(s);
 
   static String of(String s) {
@@ -123,14 +123,14 @@ class Lang {
         if (s.contains(sep)) {
           final parts = s.split(sep);
           if (parts.length > 1) {
-            return parts.map((p) => p.isEmpty ? p : _find(p, depth + 1)).join(sep == '، ' ? ', ' : sep);
+            return parts.map((p) => hasArabic(p) ? _find(p, depth + 1) : p).join(sep == '، ' ? ', ' : sep);
           }
         }
       }
     }
     final known = cache[s];
     if (known != null) return known;
-    onMissing?.call(s);
+    if (hasArabic(s)) onMissing?.call(s);
     return s;
   }
 

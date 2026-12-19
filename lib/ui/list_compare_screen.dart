@@ -109,7 +109,7 @@ class _ListCompareScreenState extends State<ListCompareScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: 'تجاهل دائماً',
+                        tooltip: tr('تجاهل دائماً'),
                         icon: const Icon(Icons.visibility_off_outlined),
                         onPressed: () async {
                           await s.ignoreDiff(d);
@@ -117,7 +117,7 @@ class _ListCompareScreenState extends State<ListCompareScreen> {
                         },
                       ),
                       IconButton.filledTonal(
-                        tooltip: 'أضف إلى «${name(to)}»',
+                        tooltip: tr('أضف إلى «${name(to)}»'),
                         icon: const Icon(Icons.add),
                         onPressed: () async {
                           await s.mergeDiff(d);

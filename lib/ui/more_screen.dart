@@ -276,7 +276,7 @@ class _MoreScreenState extends State<MoreScreen> {
             elevation: const WidgetStatePropertyAll(0),
             trailing: [
               if (q.isNotEmpty)
-                IconButton(tooltip: 'مسح', icon: const Icon(Icons.close), onPressed: () => setState(_q.clear)),
+                IconButton(tooltip: tr('مسح'), icon: const Icon(Icons.close), onPressed: () => setState(_q.clear)),
             ],
             onChanged: (_) => setState(() {}),
           ),

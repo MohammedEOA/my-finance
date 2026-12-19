@@ -34,7 +34,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
               actions: [
                 const SpaceSwitcher(),
                 IconButton(
-                  tooltip: 'خطة السداد الشهرية',
+                  tooltip: tr('خطة السداد الشهرية'),
                   icon: const Icon(Icons.calendar_month_outlined),
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -52,10 +52,10 @@ class _DebtsScreenState extends State<DebtsScreen> {
                   onPressed: () => setState(() => _showClosed = !_showClosed),
                 ),
               ],
-              bottom: const TabBar(
+              bottom: TabBar(
                 tabs: [
-                  Tab(text: 'عليّ (للناس)'),
-                  Tab(text: 'لي (عند الناس)'),
+                  Tab(text: tr('عليّ (للناس)')),
+                  Tab(text: tr('لي (عند الناس)')),
                 ],
               ),
             ),

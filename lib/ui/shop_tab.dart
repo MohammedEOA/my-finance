@@ -93,18 +93,18 @@ class _ShopTabState extends State<ShopTab> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'صنف جديد',
+                  tooltip: tr('صنف جديد'),
                   icon: const Icon(Icons.add_circle_outline),
                   onPressed: () => editShopItem(context, null),
                 ),
                 if (!isLite)
                   IconButton(
-                    tooltip: 'مسح باركود',
+                    tooltip: tr('مسح باركود'),
                     icon: const Icon(Icons.qr_code_scanner),
                     onPressed: () => _scan(context),
                   ),
                 PopupMenuButton<int>(
-                  tooltip: 'المزيد',
+                  tooltip: tr('المزيد'),
                   onSelected: (v) {
                     if (v == 0) SharePlus.instance.share(ShareParams(text: s.shoppingListText()));
                     if (v == 1) {
@@ -500,7 +500,7 @@ class _SearchScreenState extends State<_SearchScreen> {
             border: InputBorder.none,
             suffixIcon: q.isEmpty
                 ? null
-                : IconButton(tooltip: 'مسح', icon: const Icon(Icons.close), onPressed: () => setState(_q.clear)),
+                : IconButton(tooltip: tr('مسح'), icon: const Icon(Icons.close), onPressed: () => setState(_q.clear)),
           ),
         ),
       ),
@@ -677,7 +677,7 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
           else
             PopupMenuButton<String>(
               icon: const Icon(Icons.edit_outlined),
-              tooltip: 'تعديل',
+              tooltip: tr('تعديل'),
               onSelected: (v) {
                 if (v == 'item') editShopItem(context, item);
                 if (v == 'brands') setState(() => _manage = true);
@@ -1101,7 +1101,7 @@ class _BrandFormState extends State<_BrandForm> {
                 if (widget.brand != null)
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
-                    tooltip: 'حذف',
+                    tooltip: tr('حذف'),
                     onPressed: () async {
                       Navigator.pop(context);
                       await s.deleteBrand(widget.brand!.id);

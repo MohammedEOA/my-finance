@@ -73,7 +73,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> with SingleTickerProv
                 child: const Text('التسوق'),
               ),
             ),
-            const Tab(text: 'المقتنيات'),
+            Tab(text: tr('المقتنيات')),
             Tab(
               child: Badge(isLabelVisible: alerts > 0, label: Text('$alerts'), child: const Text('السيارة')),
             ),
@@ -153,7 +153,7 @@ class ListSpaceSwitcher extends StatelessWidget {
         ? 0
         : s.listDiffs(current.id, others.first.id).length + s.listDiffs(others.first.id, current.id).length;
     return PopupMenuButton<String>(
-      tooltip: 'قائمة أي مساحة',
+      tooltip: tr('قائمة أي مساحة'),
       onSelected: (v) => switch (v) {
         _compare => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListCompareScreen())),
         _all => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AllListsScreen())),

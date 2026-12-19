@@ -25,7 +25,7 @@ class AccountsScreen extends StatelessWidget {
         title: const Text('الحسابات'),
         actions: [
           IconButton(
-            tooltip: 'مطابقة كشف البنك',
+            tooltip: tr('مطابقة كشف البنك'),
             icon: const Icon(Icons.fact_check_outlined),
             onPressed: () => _reconcile(context, null),
           ),

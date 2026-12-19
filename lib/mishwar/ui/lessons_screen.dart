@@ -99,7 +99,7 @@ class LessonsScreen extends StatelessWidget {
                   subtitle: Text(x.used == 0 ? 'لم تُستخدم بعد' : 'استُخدمت ${x.used} مرة'),
                   onTap: () => _edit(context, s, x),
                   trailing: IconButton(
-                    tooltip: 'حذف الكلمة',
+                    tooltip: tr('حذف الكلمة'),
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () => s.removeRule(x),
                   ),
@@ -150,7 +150,7 @@ class LessonsScreen extends StatelessWidget {
                               },
                             ),
                             IconButton(
-                              tooltip: 'حذف الرسالة',
+                              tooltip: tr('حذف الرسالة'),
                               icon: const Icon(Icons.delete_outline),
                               onPressed: () => s.removeExample(x),
                             ),

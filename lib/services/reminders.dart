@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import '../state/month_close.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
+import '../i18n/tr.dart';
 
 /// Local reminders for debt due dates: the day before and on the day, at 9 AM.
 /// The whole set is rebuilt after every data change, so edits and payments
@@ -97,7 +98,7 @@ class Reminders {
   /// Immediate notification (budget warnings).
   Future<void> showNow(String title, String body, {String? payload}) async {
     if (!_ready) return;
-    await _plugin.show(id: _alertId++, title: title, body: body, notificationDetails: _alertDetails, payload: payload);
+    await _plugin.show(id: _alertId++, title: tr(title), body: tr(body), notificationDetails: _alertDetails, payload: payload);
   }
 
   static const _alertDetails = NotificationDetails(
@@ -220,8 +221,8 @@ class Reminders {
       await _plugin.zonedSchedule(
         payload: payloadOf(i.key),
         id: n,
-        title: i.title,
-        body: i.body,
+        title: tr(i.title),
+        body: tr(i.body),
         scheduledDate: tz.TZDateTime(tz.local, i.when.year, i.when.month, i.when.day, i.when.hour, i.when.minute),
         notificationDetails: _details,
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -271,8 +272,8 @@ class Reminders {
       try {
         await _plugin.zonedSchedule(
           id: 300 + k,
-          title: i.title,
-          body: i.body,
+          title: tr(i.title),
+          body: tr(i.body),
           payload: 'trip',
           scheduledDate: when,
           notificationDetails: _tripDetails,
@@ -282,8 +283,8 @@ class Reminders {
         // No exact alarms allowed: a few minutes late is better than nothing.
         await _plugin.zonedSchedule(
           id: 300 + k,
-          title: i.title,
-          body: i.body,
+          title: tr(i.title),
+          body: tr(i.body),
           payload: 'trip',
           scheduledDate: when,
           notificationDetails: _tripDetails,

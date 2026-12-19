@@ -116,17 +116,17 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
         actions: [
           if (trips != null) ...[
             IconButton(
-              tooltip: 'سجل المشاوير',
+              tooltip: tr('سجل المشاوير'),
               icon: const Icon(Icons.history),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripHistoryScreen())),
             ),
             IconButton(
-              tooltip: 'التقارير',
+              tooltip: tr('التقارير'),
               icon: const Icon(Icons.insights_outlined),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripReportScreen())),
             ),
             IconButton(
-              tooltip: 'إعدادات العمل الحر',
+              tooltip: tr('إعدادات العمل الحر'),
               icon: const Icon(Icons.tune),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TripListsScreen())),
             ),
@@ -134,7 +134,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
           const SpaceSwitcher(),
           // Rarely needed now that trips record what they bring in.
           PopupMenuButton<String>(
-            tooltip: 'المزيد',
+            tooltip: tr('المزيد'),
             onSelected: (v) => switch (v) {
               'pdf' => _statement(context),
               'lessons' => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LessonsScreen())),
@@ -220,7 +220,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
-                tooltip: 'الأسبوع السابق',
+                tooltip: tr('الأسبوع السابق'),
                 icon: const Icon(Icons.chevron_right),
                 onPressed: () => setState(() => _week = _week.subtract(const Duration(days: 7))),
               ),
@@ -237,7 +237,7 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                 ),
               ),
               IconButton(
-                tooltip: 'الأسبوع التالي',
+                tooltip: tr('الأسبوع التالي'),
                 icon: const Icon(Icons.chevron_left),
                 onPressed: _week.isBefore(current)
                     ? () => setState(() => _week = _week.add(const Duration(days: 7)))
@@ -1381,13 +1381,13 @@ class _WeekAccountView extends StatelessWidget {
           children: [
             Expanded(child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall)),
             IconButton(
-              tooltip: 'شارك «تمام الأسبوع» في واتساب',
+              tooltip: tr('شارك «تمام الأسبوع» في واتساب'),
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.share, size: 20),
               onPressed: () => openLink(whatsappUrl('', text)),
             ),
             IconButton(
-              tooltip: 'انسخ «تمام الأسبوع»',
+              tooltip: tr('انسخ «تمام الأسبوع»'),
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.copy, size: 20),
               onPressed: () {

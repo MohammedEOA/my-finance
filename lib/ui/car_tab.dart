@@ -238,7 +238,7 @@ class _PartScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(p.name),
         actions: [
-          IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'تعديل', onPressed: () => editPart(context, p)),
+          IconButton(icon: const Icon(Icons.edit_outlined), tooltip: tr('تعديل'), onPressed: () => editPart(context, p)),
         ],
       ),
       body: ListView(
@@ -354,7 +354,7 @@ class _PartFormState extends State<_PartForm> {
                 if (widget.p != null)
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
-                    tooltip: 'حذف',
+                    tooltip: tr('حذف'),
                     onPressed: () async {
                       final s = context.read<AppState>();
                       Navigator.of(context).pop();
