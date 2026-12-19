@@ -8,7 +8,7 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
-import 'package:my_finance/mishwar/english.dart' show lengthEn, specialistMessage;
+import 'package:my_finance/mishwar/english.dart' show customerMessageEn, defaultCustomerTemplateEn, lengthEn, specialistMessage;
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/smart.dart';
@@ -49,6 +49,32 @@ void main() {
         ],
     dests: dests ?? [Dest(id: 'd', amount: 50000, fee: 3000)],
   );
+
+  test('the appointment message in English: services with their length, the time, prepaid', () {
+    final services = [
+      Service(id: 's1', name: 'مساج', en: 'Massage'),
+      Service(id: 's2', name: 'حمام مغربي', perPerson: true),
+    ];
+    final d = Dest(
+      id: 'd',
+      time: '9:15 مساءً',
+      amount: 45000,
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1.5, sids: ['a']),
+        Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 1, sids: ['b'], people: 2),
+      ],
+    )..syncJobs();
+    final m = customerMessageEn(defaultCustomerTemplateEn, d, 'الروضة', services: services);
+    expect(m, contains('appointment for: Massage (1.5 hours) + Moroccan bath (2 persons)'));
+    expect(m, contains('⏰ Time: 9:15 pm'));
+    expect(m, contains('📍 Location: الروضة'));
+    expect(m, contains('💵 Amount: 450 SAR'));
+    expect(m, contains('Payment on arrival'));
+    d.prepaid = true;
+    final p = customerMessageEn(defaultCustomerTemplateEn, d, 'الروضة', services: services);
+    expect(p, contains('💵 Amount: prepaid ✅'));
+    expect(p, isNot(contains('Payment on arrival')));
+  });
 
   test('a specialist is changed in place: the newcomer takes their services and own price', () async {
     m.services = [Service(id: 's1', name: 'مساج'), Service(id: 's2', name: 'حمام مغربي')];

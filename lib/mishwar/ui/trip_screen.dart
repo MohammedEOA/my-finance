@@ -1798,6 +1798,12 @@ class _DestCardState extends State<DestCard> {
             ),
             const SizedBox(width: 4),
             IconButton.outlined(
+              tooltip: 'رسالة الموعد بالإنجليزي',
+              onPressed: () => openLink(whatsappUrl(d.phone, s.customerMsgEn(d))),
+              icon: const Text('EN', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 4),
+            IconButton.outlined(
               tooltip: 'اتصل بالعميل',
               onPressed: d.phone.trim().isEmpty ? null : () => openLink('tel:${telNumber(d.phone)}'),
               icon: const Icon(Icons.call_outlined),

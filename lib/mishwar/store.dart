@@ -36,6 +36,7 @@ class MishwarStore extends ChangeNotifier {
   List<Trip> trips = [];
   String customerTemplate = defaultCustomerTemplate;
   String arrivedTemplate = defaultArrivedTemplate;
+  String customerTemplateEn = defaultCustomerTemplateEn;
   int _seq = 0;
 
   /// The driver's prices besides the districts' (set in the trips settings).
@@ -134,6 +135,7 @@ class MishwarStore extends ChangeNotifier {
       '{المبلغ} ⃁',
     );
     arrivedTemplate = (j['tpl_arrived'] as String?) ?? defaultArrivedTemplate;
+    customerTemplateEn = (j['tpl_customer_en'] as String?) ?? defaultCustomerTemplateEn;
     _seq = (j['seq'] as num?)?.toInt() ?? trips.fold<int>(0, (a, t) => t.no > a ? t.no : a);
     lastDoneId = j['last_done'] as String?;
     rates = TripRates.fromJson(j['rates']);
@@ -185,6 +187,7 @@ class MishwarStore extends ChangeNotifier {
     'trips': trips.map((e) => e.toJson()).toList(),
     'tpl_customer': customerTemplate,
     'tpl_arrived': arrivedTemplate,
+    'tpl_customer_en': customerTemplateEn,
     'seq': _seq,
     'last_done': lastDoneId,
     'rates': rates.toJson(),
@@ -505,8 +508,9 @@ class MishwarStore extends ChangeNotifier {
     return save(now: true);
   }
 
-  void setTemplates({String? customer, String? arrived}) {
+  void setTemplates({String? customer, String? arrived, String? customerEn}) {
     if (customer != null) customerTemplate = customer;
+    if (customerEn != null) customerTemplateEn = customerEn;
     if (arrived != null) arrivedTemplate = arrived;
     save();
   }
@@ -1784,6 +1788,7 @@ class MishwarStore extends ChangeNotifier {
   ];
 
   String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d), services: services);
+  String customerMsgEn(Dest d) => customerMessageEn(customerTemplateEn, d, districtName(d), services: services);
 
   /// The trips of a freelance [week] (arrived): how many, what they add
   /// before the fixed extra, and the fixed extra of each.

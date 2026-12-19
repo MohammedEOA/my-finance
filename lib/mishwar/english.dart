@@ -2,6 +2,7 @@
 // and when they are picked up.
 import 'models.dart';
 import 'parser.dart' show norm;
+import 'text.dart' show tripMoney, westernDigits;
 
 /// Common service words and their English (longest first wins).
 const serviceEnglish = <String, String>{
@@ -194,4 +195,58 @@ String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
   if (t.decor) lines.add('with decoration');
   if (sp.pickup != null) lines.add("I'll come at ${clockEn(sp.pickup!)}");
   return lines.join('\n');
+}
+
+/// The appointment message to a customer who reads English.
+const defaultCustomerTemplateEn = '''Hello,
+This is the driver of the spa services. You have an appointment for: {service}
+
+⏰ Time: {time}
+📍 Location: {district}
+💵 Amount: {amount} SAR
+Payment on arrival (cash or bank transfer)
+🏢 Please send the house number or a photo of the house.''';
+
+/// A customer's services in English, with how long or for how many.
+String destServicesEn(Dest d, List<Service> services) {
+  final jobs = [
+    for (final j in d.jobs)
+      if (j.name.trim().isNotEmpty || j.en.trim().isNotEmpty) j,
+  ];
+  if (jobs.isEmpty) {
+    if (d.services.trim().isEmpty && d.servicesEn.trim().isEmpty) return '';
+    return '${destEnglish(d, services)} (${lengthEn(d.hours, perPersonOf(d.serviceIds, services))})';
+  }
+  return _jobLines(jobs, services).join(' + ');
+}
+
+/// «9:15 مساءً» → «9:15 pm»; a time without a clock is left with western digits.
+String timeEn(String text, {DateTime? now}) {
+  final c = parseClock(text, now ?? DateTime.now());
+  if (c != null) return clockEn(c);
+  return westernDigits(text).replaceAll('مساءً', 'pm').replaceAll('صباحاً', 'am').trim();
+}
+
+String customerMessageEn(String template, Dest d, String districtName, {List<Service> services = const []}) {
+  var lines = template.split('\n');
+  if (d.prepaid && d.collected > 0) {
+    lines = [
+      for (final l in lines)
+        l.contains('{amount}')
+            ? '💵 Amount: ${tripMoney(d.collected, withCurrency: false)} SAR on arrival (the rest is prepaid ✅)'
+            : l,
+    ];
+  } else if (d.prepaid) {
+    lines = [
+      for (final l in lines)
+        if (!l.toLowerCase().contains('payment on arrival')) l.contains('{amount}') ? '💵 Amount: prepaid ✅' : l,
+    ];
+  }
+  String or(String s) => s.trim().isEmpty ? '***' : s.trim();
+  return lines
+      .join('\n')
+      .replaceAll('{service}', or(destServicesEn(d, services)))
+      .replaceAll('{time}', or(timeEn(d.time)))
+      .replaceAll('{district}', or(districtName))
+      .replaceAll('{amount}', tripMoney(d.amount, withCurrency: false));
 }

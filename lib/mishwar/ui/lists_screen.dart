@@ -1268,6 +1268,21 @@ class TemplatesScreen extends StatelessWidget {
             ],
           ),
           Section(
+            title: 'رسالة الموعد بالإنجليزي',
+            children: [
+              const Text('المتغيرات: {service} {time} {district} {amount}'),
+              FieldText(
+                key: ValueKey('e${s.customerTemplateEn.hashCode == defaultCustomerTemplateEn.hashCode}'),
+                value: s.customerTemplateEn,
+                label: 'النص',
+                ltr: true,
+                minLines: 8,
+                maxLines: 14,
+                onChanged: (v) => s.setTemplates(customerEn: v),
+              ),
+            ],
+          ),
+          Section(
             title: 'رسالة «وصلت» للعميل',
             children: [
               FieldText(
@@ -1285,7 +1300,11 @@ class TemplatesScreen extends StatelessWidget {
             child: OutlinedButton(
               onPressed: () async {
                 if (await confirm(context, 'استرجاع القوالب الأصلية؟', 'سيُستبدل النص الحالي بالقالب الأصلي.')) {
-                  s.setTemplates(customer: defaultCustomerTemplate, arrived: defaultArrivedTemplate);
+                  s.setTemplates(
+                    customer: defaultCustomerTemplate,
+                    arrived: defaultArrivedTemplate,
+                    customerEn: defaultCustomerTemplateEn,
+                  );
                 }
               },
               child: const Text('استرجاع القوالب الأصلية'),
