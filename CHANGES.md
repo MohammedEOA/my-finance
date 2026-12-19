@@ -2,6 +2,12 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.53 (2026-12-19)
+- ShopPasteScreen + state/shop_paste.dart (matchPasted: shopKey, Levenshtein، اقتراح ≥0.6 يحتاج تأكيداً).
+- fee_default في prefs: مفتاح في RecurringForm وDebtForm؛ FeeChip في نافذة سداد الفاتورة وسداد العمل الحر.
+- §فلاتر المختصين (الخدمة من prices، الجنس، الجنسية).
+- §split في بطاقة تعديل المشوار المنتهي.
+
 ## 0.9.52 (2026-12-15, بنافذة منبثقة)
 - §passThrough(transfers:): رسوم تحويل لكل مختص يُدفع من حساب غير نقدي (sendFeeFor) في fee-<payId>.
 - §صفحة المشوار المنتهي: زر editSessionTimes.
