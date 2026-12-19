@@ -67,6 +67,13 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     } on ProviderNotFoundException {
       trips = null;
     }
+    final account = trips == null ? null : s.weekAccount(trips, _week);
+    // «l»: the «عمل حر» debt, with the weeks before this one not paid yet.
+    final before =
+        s.freelanceOtherDebt +
+        weeks
+            .where((w) => w.start.isBefore(_week))
+            .fold<int>(0, (sum, w) => sum + w.left + (w.costCoverage[_week] ?? 0));
 
     // The week's record, newest first: trips (or receipts by hand), expenses and payments.
     final items = <(DateTime, Widget)>[
@@ -254,17 +261,16 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                     _line('حصة $weekly من دخل سُجّل من شاشة العملية', extra),
                   if (trips != null && weekly.isNotEmpty)
                     _WeekAccountView(
-                      account: s.weekAccount(trips, _week),
+                      account: account!,
                       weekly: weekly,
-                      // «l»: the «عمل حر» debt, with the weeks before this one not paid yet.
+                      before: before,
                       text: weekTamam(
                         trips.weekTrips(_week),
-                        s.freelanceOtherDebt +
-                            weeks
-                                .where((w) => w.start.isBefore(_week))
-                                .fold(0, (sum, w) => sum + w.left + (w.costCoverage[_week] ?? 0)),
+                        before,
                         // Receipts typed by hand count like the trips (as in each trip's message).
                         costs: weekCosts - s.manualWeeklyBefore(_week, DateTime(9999)),
+                        // Paid for this week (chosen as its week when paying).
+                        paid: account.paid,
                       ),
                     )
                   else if (shown != null && weekly.isNotEmpty) ...[
@@ -964,13 +970,21 @@ class ClientsScreen extends StatelessWidget {
 
 /// Two lines: the week's total after expenses, less the fixed extras,
 /// then the amount including the outstanding balance from before this week.
-String weekTamam(({int sessions, int total, int bonus, int withBonus}) w, int before, {int costs = 0}) {
+/// With [paid] for this week, a third line takes it off.
+String weekTamam(
+  ({int sessions, int total, int bonus, int withBonus}) w,
+  int before, {
+  int costs = 0,
+  int paid = 0,
+}) {
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   final total = w.total - costs;
   final afterBonus = total - w.bonus * w.withBonus;
+  final all = afterBonus + before;
   return [
     'تمام الاسبوع: ${n(total)}-(${n(w.bonus)}×${w.withBonus})= ${n(afterBonus)}',
-    '${n(afterBonus)}+${n(before)}=${n(afterBonus + before)}',
+    '${n(afterBonus)}+${n(before)}=${n(all)}',
+    if (paid != 0) '${n(all)}-${n(paid)}=${n(all - paid)}',
   ].join('\n');
 }
 
@@ -1231,7 +1245,8 @@ class _WeekAccountView extends StatelessWidget {
   final WeekAccount account;
   final String weekly;
   final String text;
-  const _WeekAccountView({required this.account, required this.weekly, required this.text});
+  final int before;
+  const _WeekAccountView({required this.account, required this.weekly, required this.text, required this.before});
 
   @override
   Widget build(BuildContext context) {
@@ -1305,6 +1320,14 @@ class _WeekAccountView extends StatelessWidget {
           bold: true,
           color: a.left < 0 ? incomeColor : null,
         ),
+        if (before != 0) ...[
+          line('متأخرات قبله', before),
+          line(
+            a.left + before >= 0 ? 'الإجمالي المتبقي له' : 'الإجمالي: زيادة لي عنده',
+            (a.left + before).abs(),
+            bold: true,
+          ),
+        ],
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           shape: const Border(),

@@ -872,6 +872,14 @@ void main() {
     expect(a.mine + a.his + a.specialists, a.received, reason: 'every riyal goes to someone');
     expect(a.costs, 3500);
     expect(a.left, a.due - a.paid);
+    // Paid for this week: taken off in the card and in a third line of the text.
+    await s.payFreelanceWeek(1000, cash, at, week: week);
+    final b = s.weekAccount(m, week);
+    expect(b.paid, 1000);
+    expect(b.left, b.due - 1000);
+    final paidText = weekTamam(w, 0, costs: 0, paid: b.paid);
+    expect(paidText.split('\n'), hasLength(3));
+    expect(paidText.split('\n').last, contains('-10='));
   });
 
   test('on salary but part of a service in cash: that part is paid now, the rest stays on the account', () async {
