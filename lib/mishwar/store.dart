@@ -1498,6 +1498,31 @@ class MishwarStore extends ChangeNotifier {
     save(now: true);
   }
 
+  /// [x] is replaced by [sid] in [t]: the newcomer takes their services, with
+  /// their own price and way of payment; the pickup is worked out again.
+  void replaceSpecInTrip(Trip t, TripSpec x, String sid) {
+    final s = specialist(sid);
+    final i = t.specs.indexOf(x);
+    if (s == null || i < 0 || t.specs.any((y) => y.sid == sid)) return;
+    for (final d in t.dests) {
+      for (final j in d.jobs) {
+        final k = j.sids.indexOf(x.sid);
+        if (k >= 0) j.sids[k] = sid;
+      }
+      d.syncJobs();
+    }
+    t.specs[i] = TripSpec(
+      sid: sid,
+      name: s.name,
+      male: s.male,
+      amount: specAmount(t, s),
+      paidNow: !s.later,
+      cash: specCash(t, s),
+    );
+    orderSpecs(t);
+    save(now: true);
+  }
+
   /// [sid] leaves [t]: off its services too.
   void removeSpecFromTrip(Trip t, TripSpec x) {
     t.specs.remove(x);

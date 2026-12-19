@@ -877,6 +877,19 @@ class _TripScreenState extends State<TripScreen> {
                   ],
                 ),
               ),
+              TextButton(
+                onPressed: () async {
+                  final free = s.specialists.where((x) => x.available && !t.specs.any((y) => y.sid == x.id)).toList();
+                  if (free.isEmpty) return toast(context, 'لا يوجد مختص متاح غير المختارين');
+                  final id = await pickFrom(
+                    context,
+                    title: 'بدل ${sp.name}',
+                    items: [for (final x in free) (x.id, x.name, x.about)],
+                  );
+                  if (id != null) s.replaceSpecInTrip(t, sp, id);
+                },
+                child: const Text('تغيير'),
+              ),
               TextButton(onPressed: () => s.removeSpecFromTrip(t, sp), child: const Text('إزالة')),
             ],
           ),

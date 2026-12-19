@@ -50,6 +50,33 @@ void main() {
     dests: dests ?? [Dest(id: 'd', amount: 50000, fee: 3000)],
   );
 
+  test('a specialist is changed in place: the newcomer takes their services and own price', () async {
+    m.services = [Service(id: 's1', name: 'مساج'), Service(id: 's2', name: 'حمام مغربي')];
+    m.specialists = [
+      Specialist(id: 'a', name: 'سارة', prices: {'s1': 10000}),
+      Specialist(id: 'b', name: 'نورة', prices: {'s2': 8000}),
+      Specialist(id: 'e', name: 'هند', prices: {'s2': 9000}, later: true),
+    ];
+    final d = Dest(
+      id: 'd',
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
+        Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 1, sids: ['b']),
+      ],
+    )..syncJobs();
+    final t = Trip(id: 't', no: 1, createdAt: DateTime.now(), dests: [d]);
+    m.trips.add(t);
+    m.addSpecToTrip(t, 'a', save: false);
+    m.addSpecToTrip(t, 'b', save: false);
+    m.replaceSpecInTrip(t, t.specs.firstWhere((x) => x.sid == 'b'), 'e');
+    expect(t.specs.map((x) => x.sid), ['a', 'e']);
+    expect(d.jobs[1].sids, ['e']);
+    final e = t.specs[1];
+    expect(e.amount, 9000);
+    expect(e.paidNow, isFalse, reason: 'her preset: paid later');
+    expect(e.name, 'هند');
+  });
+
   test('a session fee paid from an account comes off what is owed weekly, and goes with the trip', () async {
     final t = trip()..charges.add(TripCharge(feeId: 'f', name: 'رسوم المنصة', amount: 2000, accountId: cash));
     final before = balance();
