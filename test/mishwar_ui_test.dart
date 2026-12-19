@@ -273,6 +273,14 @@ void main() {
     expect(t.dests.single.loc, isNotNull);
     expect(find.text('احسب الوصول من الطريق'), findsOneWidget);
     await shot(tester, 'trip-open');
+    final appt = find.text('بالإنجليزي');
+    await tester.scrollUntilVisible(appt, 300, scrollable: vscroll);
+    await tester.drag(vscroll, const Offset(0, -250));
+    await settle(tester);
+    expect(find.text('وصلت (للعميل)'), findsOneWidget);
+    await shot(tester, 'trip-customer-buttons');
+    await tester.drag(vscroll, const Offset(0, 20000));
+    await settle(tester);
 
     // Ahmad is paid later: «على الحساب» on his own row.
     final i = t.specs.indexWhere((x) => x.name == 'أحمد');

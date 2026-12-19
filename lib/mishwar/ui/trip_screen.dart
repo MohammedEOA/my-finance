@@ -1798,25 +1798,27 @@ class _DestCardState extends State<DestCard> {
                 onPressed: () => openLink(whatsappUrl(d.phone, s.customerMsg(d))),
               ),
             ),
-            const SizedBox(width: 4),
-            IconButton.outlined(
-              tooltip: tr('رسالة الموعد بالإنجليزي'),
+            const SizedBox(width: 8),
+            OutlinedButton(
               onPressed: () => openLink(whatsappUrl(d.phone, s.customerMsgEn(d))),
-              icon: const Text('EN', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text('بالإنجليزي'),
             ),
-            const SizedBox(width: 4),
-            IconButton.outlined(
-              tooltip: tr('اتصل بالعميل'),
-              onPressed: d.phone.trim().isEmpty ? null : () => openLink('tel:${telNumber(d.phone)}'),
-              icon: const Icon(Icons.call_outlined),
-            ),
-            const SizedBox(width: 4),
+          ],
+        ),
+        Row(
+          children: [
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () => openLink(whatsappUrl(d.phone, s.arrivedTemplate)),
                 icon: const Icon(Icons.directions_car_outlined),
                 label: const Text('وصلت (للعميل)'),
               ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: d.phone.trim().isEmpty ? null : () => openLink('tel:${telNumber(d.phone)}'),
+              icon: const Icon(Icons.call_outlined),
+              label: const Text('اتصال'),
             ),
           ],
         ),
