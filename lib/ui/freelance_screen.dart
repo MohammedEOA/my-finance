@@ -1134,7 +1134,9 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
   String? error;
   // When it was: it places it among the week's trips (and so its message).
   var at = existing == null ? DateTime.now() : s.costTime(existing);
-  final week = existing == null ? TripMoney.weekOfMoment(at) : Freelance.costWeek(existing);
+  // A new one goes to the week of the time picked (an earlier week too); an
+  // edited one stays in its week.
+  var week = existing == null ? TripMoney.weekOfMoment(at) : Freelance.costWeek(existing);
   final ok = await showFormSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -1148,7 +1150,7 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
           spacing: 10,
           children: [
             Text(
-              existing == null ? 'منصرف للعمل الحر هذا الأسبوع' : 'تعديل المنصرف',
+              existing == null ? 'منصرف للعمل الحر' : 'تعديل المنصرف',
               style: Theme.of(c).textTheme.titleMedium,
             ),
             TextField(
@@ -1171,7 +1173,11 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.schedule),
               title: const Text('الوقت'),
-              subtitle: const Text('يحدد مكانه بين المشاوير في رسالته'),
+              subtitle: Text(
+                existing == null
+                    ? 'يُحسب في أسبوع ${weekLabel(week)}، ومكانه بين مشاويره في الرسالة'
+                    : 'يحدد مكانه بين المشاوير في رسالته',
+              ),
               trailing: Text(
                 '${formatShortDate(at)} ${TimeOfDay.fromDateTime(at).format(c)}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
@@ -1182,15 +1188,19 @@ Future<void> addFreelanceCostSheet(BuildContext context, MishwarStore? trips, {T
                 final day = await showDatePicker(
                   context: c,
                   initialDate: at,
-                  firstDate: week,
-                  lastDate: last.isAfter(today) ? today : last,
+                  firstDate: existing == null ? DateTime(today.year, today.month - 3, today.day) : week,
+                  lastDate: existing == null || last.isAfter(today) ? today : last,
                 );
                 if (day == null || !c.mounted) return;
                 final hm = await showTimePicker(context: c, initialTime: TimeOfDay.fromDateTime(at));
                 if (hm == null) return;
                 final v = DateTime(day.year, day.month, day.day, hm.hour, hm.minute);
                 set(() {
-                  if (TripMoney.weekOfMoment(v) != week) {
+                  if (existing == null) {
+                    at = v;
+                    week = TripMoney.weekOfMoment(v);
+                    error = null;
+                  } else if (TripMoney.weekOfMoment(v) != week) {
                     error = 'الوقت خارج أسبوع المنصرف (السبت 4 فجراً إلى السبت التالي 4 فجراً)';
                   } else {
                     at = v;

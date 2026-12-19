@@ -841,4 +841,15 @@ void main() {
     await s.recordTrip(trip(), cash);
     expect(s.txns.where((x) => x.id.startsWith('fee-pay-')), isEmpty);
   });
+
+  test('a freelance expense can go to an earlier week', () async {
+    final t = trip();
+    m.trips.add(t);
+    await s.recordTrip(t, cash, at: t.createdAt);
+    final lastWeek = DateTime.now().subtract(const Duration(days: 8));
+    await s.addFreelanceCost('أكياس', 3500, cash, lastWeek);
+    final c = s.txns.where(Freelance.isFreelanceCost).single;
+    expect(Freelance.costWeek(c), TripMoney.weekOfMoment(lastWeek));
+    expect(s.costTime(c), lastWeek);
+  });
 }
