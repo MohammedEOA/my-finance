@@ -6,8 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../mishwar/finance.dart';
-import '../mishwar/device.dart' show copyText;
-import '../mishwar/messages.dart' show weekAddMessage;
+import '../mishwar/device.dart' show copyText, openLink;
+import '../mishwar/messages.dart' show weekAddMessage, whatsappUrl;
 import '../mishwar/store.dart';
 import '../mishwar/ui/history_screen.dart';
 import '../mishwar/ui/lessons_screen.dart';
@@ -1262,7 +1262,26 @@ class _WeekAccountView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Divider(height: 24),
-        Text('الحساب مع $weekly', style: theme.textTheme.titleSmall),
+        Row(
+          children: [
+            Expanded(child: Text('الحساب مع $weekly', style: theme.textTheme.titleSmall)),
+            IconButton(
+              tooltip: 'شارك «تمام الأسبوع» في واتساب',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.share, size: 20),
+              onPressed: () => openLink(whatsappUrl('', text)),
+            ),
+            IconButton(
+              tooltip: 'انسخ «تمام الأسبوع»',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.copy, size: 20),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: text));
+                showMessage('نُسخ «تمام الأسبوع»');
+              },
+            ),
+          ],
+        ),
         head('الاستلامات (${formatMoney(a.received)})'),
         line('من المشاوير', a.fromTrips),
         line('من غير المشاوير', a.fromOthers),
@@ -1295,16 +1314,23 @@ class _WeekAccountView extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: SelectableText(text),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: text));
-                  showMessage('نُسخ «تمام الأسبوع»');
-                },
-                icon: const Icon(Icons.copy, size: 18),
-                label: const Text('نسخ'),
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () => openLink(whatsappUrl('', text)),
+                  icon: const Icon(Icons.share, size: 18),
+                  label: const Text('واتساب'),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: text));
+                    showMessage('نُسخ «تمام الأسبوع»');
+                  },
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('نسخ'),
+                ),
+              ],
             ),
           ],
         ),
