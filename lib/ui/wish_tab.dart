@@ -286,6 +286,7 @@ class _WishFormState extends State<_WishForm> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
         child: Column(
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(

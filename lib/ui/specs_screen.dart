@@ -634,6 +634,7 @@ Future<void> editScore(BuildContext context, SpecProduct p, SpecCandidate k, Spe
         padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
         child: SingleChildScrollView(
           child: Column(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(c.title, style: Theme.of(ctx).textTheme.titleLarge),
@@ -698,6 +699,7 @@ Future<void> editSpecProduct(BuildContext context, SpecProduct? p) async {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        spacing: 10,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -772,6 +774,7 @@ Future<void> editCriterion(BuildContext context, SpecProduct p, SpecCriterion? c
         padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
         child: SingleChildScrollView(
           child: Column(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -880,6 +883,7 @@ Future<void> editCandidate(BuildContext context, SpecProduct p, SpecCandidate? k
         padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
         child: SingleChildScrollView(
           child: Column(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -983,6 +987,7 @@ Future<void> editQuestion(BuildContext context, SpecProduct p, int? i) async {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        spacing: 10,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
