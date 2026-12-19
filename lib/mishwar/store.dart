@@ -1265,7 +1265,10 @@ class MishwarStore extends ChangeNotifier {
     }
     for (final x in t.specs) {
       final sp = specialist(x.sid);
-      if (sp != null) x.amount = specAmount(t, sp);
+      if (sp != null) {
+        x.amount = specAmount(t, sp);
+        x.cash = specCash(t, sp);
+      }
     }
     if (placeMoved) orderSpecs(t);
     await save(now: true);
@@ -1305,7 +1308,9 @@ class MishwarStore extends ChangeNotifier {
     final s = specialist(sid);
     if (s == null) return;
     // Their preset: paid now or later, and the price of the trip's services they give.
-    t.specs.add(TripSpec(sid: sid, name: s.name, male: s.male, amount: specAmount(t, s), paidNow: !s.later));
+    t.specs.add(
+      TripSpec(sid: sid, name: s.name, male: s.male, amount: specAmount(t, s), paidNow: !s.later, cash: specCash(t, s)),
+    );
     orderSpecs(t);
     if (save) this.save(now: true);
   }
@@ -1410,6 +1415,31 @@ class MishwarStore extends ChangeNotifier {
 
   /// A specialist's amount on [t]: their price per hour for its services,
   /// with each half hour after the first hour (1.5 hours = 1.5 times).
+  /// The part of [s]'s amount in [t] paid in cash though they are on salary
+  /// (their [Specialist.cashParts], counted like the prices).
+  int specCash(Trip t, Specialist s) {
+    if (!s.later || s.cashParts.isEmpty) return 0;
+    int part(List<String> ids) => ids.fold(0, (a, id) => a + (s.prices.containsKey(id) ? s.cashParts[id] ?? 0 : 0));
+    final mine = [
+      for (final d in t.dests)
+        for (final j in d.jobs)
+          if (j.sids.contains(s.id)) j,
+    ];
+    if (mine.isNotEmpty) {
+      return mine.fold(
+        0,
+        (a, j) =>
+            a +
+            (part(j.serviceIds) * (jobPerPerson(j, services) ? (j.people < 1 ? 1 : j.people) : specUnits(j.hours)))
+                .round(),
+      );
+    }
+    final plain = t.dests.where((d) => d.jobs.isEmpty).toList();
+    if (plain.isEmpty) return 0;
+    final units = plain.fold<double>(1, (a, d) => specUnits(d.hours) > a ? specUnits(d.hours) : a);
+    return (part([for (final d in plain) ...d.serviceIds]) * units).round();
+  }
+
   int specAmount(Trip t, Specialist s) {
     // With the services one by one: only those they give, each for its hours.
     final mine = [
@@ -1460,7 +1490,10 @@ class MishwarStore extends ChangeNotifier {
     d.syncJobs();
     for (final x in t.specs) {
       final sp = specialist(x.sid);
-      if (sp != null) x.amount = specAmount(t, sp);
+      if (sp != null) {
+        x.amount = specAmount(t, sp);
+        x.cash = specCash(t, sp);
+      }
     }
     save(now: true);
   }
@@ -1482,7 +1515,10 @@ class MishwarStore extends ChangeNotifier {
     d.hours = hours;
     for (final x in t.specs) {
       final sp = specialist(x.sid);
-      if (sp != null) x.amount = specAmount(t, sp);
+      if (sp != null) {
+        x.amount = specAmount(t, sp);
+        x.cash = specCash(t, sp);
+      }
     }
     save(now: true);
   }

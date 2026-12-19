@@ -55,7 +55,7 @@ extension TripMoney on AppState {
       // Each specialist paid now is a transfer of their own (a fee each from a bank).
       transfers: [
         for (final x in t.specs)
-          if (x.paidNow && x.amount > 0) x.amount,
+          if (x.nowPart > 0) x.nowPart,
       ],
       incomeCategoryId: cat ?? '',
       date: freelanceWorkDay(at ?? DateTime.now()),

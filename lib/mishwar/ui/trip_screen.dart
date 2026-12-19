@@ -1009,6 +1009,11 @@ class _TripScreenState extends State<TripScreen> {
               ),
             ],
           ),
+          if (!sp.paidNow && sp.nowPart > 0)
+            Text(
+              'منه ${formatMoney(sp.nowPart)} كاش الآن، والباقي ${formatMoney(sp.laterPart)} على الحساب',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ),
     );
@@ -1939,7 +1944,7 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   }
   final paidNow = [
     for (final x in t.specs)
-      if (x.paidNow && x.amount > 0) x,
+      if (x.nowPart > 0) x,
   ];
   // Prepaid with every specialist on the account: no money moves now (my fee
   // comes off what they owe), so no account is asked; the records stay at zero
@@ -2088,7 +2093,7 @@ class _ReopenedCardState extends State<_ReopenedCard> {
     final app = context.watch<AppState>();
     final start = t.doneAt!;
     final end = t.sessionEnd;
-    final paidNow = t.specs.any((x) => x.paidNow && x.amount > 0);
+    final paidNow = t.specs.any((x) => x.nowPart > 0);
     final quiet = t.collected == 0 && !paidNow;
     final two = t.collected > 0 && paidNow;
     final accounts = app.accounts;
@@ -2272,7 +2277,7 @@ class _ArriveSheetState extends State<_ArriveSheet> {
     final from = _two ? _pay : _account;
     if (from == null || widget.paidNow.isEmpty) return 0;
     final app = context.read<AppState>();
-    return widget.paidNow.fold(0, (a, x) => a + (app.sendFeeFor(from, x.amount) ?? 0));
+    return widget.paidNow.fold(0, (a, x) => a + (app.sendFeeFor(from, x.nowPart) ?? 0));
   }
 
   bool get _splitOk =>
@@ -2327,7 +2332,11 @@ class _ArriveSheetState extends State<_ArriveSheet> {
               line('كاش استلمته', t.collected),
               line('مندوب (دخل لك)', t.fees),
               if (t.rates.bonus > 0) line('مبلغك الإضافي الثابت (دخل لك)', t.rates.bonus),
-              for (final x in widget.paidNow) line('${x.name} (جهة ثانية، تُسدَّد الآن)', x.amount),
+              for (final x in widget.paidNow)
+                line(
+                  x.paidNow ? '${x.name} (جهة ثانية، تُسدَّد الآن)' : '${x.name} (كاش الآن، والباقي على الحساب)',
+                  x.nowPart,
+                ),
               for (final c in t.charges.where((c) => c.amount > 0))
                 line('${c.name} (رسوم، تُخصم من العمل الحر)', c.amount),
               line(

@@ -34,6 +34,10 @@ class Specialist {
   /// Services whose amount is theirs alone instead of their category's.
   Set<String> own;
 
+  /// On salary, yet part of some services is paid in cash on the spot: that
+  /// part for each such service (counted like its price); the rest stays on the account.
+  Map<String, int> cashParts;
+
   /// Their price category: on salary or free, man or woman.
   String get category => specCategory(later: later, male: male);
 
@@ -60,11 +64,13 @@ class Specialist {
     this.callPhone = '',
     Map<String, int>? prices,
     Set<String>? own,
+    Map<String, int>? cashParts,
     List<OtherPlace>? otherLocs,
     this.available = true,
     this.note = '',
   }) : prices = prices ?? {},
        own = own ?? {},
+       cashParts = cashParts ?? {},
        otherLocs = otherLocs ?? [];
 
   /// What they get for service [id] (null: they don't give it): their own
@@ -110,6 +116,7 @@ class Specialist {
     'callPhone': callPhone,
     'prices': prices,
     if (own.isNotEmpty) 'own': own.toList(),
+    if (cashParts.isNotEmpty) 'cashParts': cashParts,
     'otherLocs': [for (final x in otherLocs) x.toJson()],
     'available': available,
     'note': note,
@@ -132,6 +139,10 @@ class Specialist {
         if (e.value is num) '${e.key}': (e.value as num).toInt(),
     },
     own: {for (final x in (j['own'] as List?) ?? const []) '$x'},
+    cashParts: {
+      for (final e in ((j['cashParts'] as Map?) ?? const {}).entries)
+        if (e.value is num && (e.value as num) > 0) '${e.key}': (e.value as num).toInt(),
+    },
     otherLocs: [for (final x in (j['otherLocs'] as List?) ?? const []) ?OtherPlace.fromJson(x)],
     available: j['available'] != false,
     note: (j['note'] ?? '') as String,
@@ -326,6 +337,14 @@ class TripSpec {
   /// in what is owed to the freelance party («العمل الحر») and they pay it.
   bool paidNow;
 
+  /// On the account, yet this part is paid in cash on the spot (rare: some
+  /// services of some specialists); the rest stays on the account.
+  int cash;
+
+  /// What is paid on the spot, and what stays on the account.
+  int get nowPart => paidNow ? amount : cash.clamp(0, amount);
+  int get laterPart => amount - nowPart;
+
   /// When I pick them up (worked out back from the session time, or set by hand).
   DateTime? pickup;
 
@@ -353,6 +372,7 @@ class TripSpec {
     this.male = false,
     this.amount = 0,
     this.paidNow = true,
+    this.cash = 0,
     this.pickup,
     this.from,
     this.backUsual = false,
@@ -369,6 +389,7 @@ class TripSpec {
     'male': male,
     'amount': amount,
     'paidNow': paidNow,
+    if (cash > 0) 'cash': cash,
     'pickup': pickup?.toIso8601String(),
     'from': from?.toJson(),
     'backUsual': backUsual,
@@ -385,6 +406,7 @@ class TripSpec {
     male: j['male'] == true,
     amount: (j['amount'] as num?)?.toInt() ?? 0,
     paidNow: j['paidNow'] != false,
+    cash: (j['cash'] as num?)?.toInt() ?? 0,
     pickup: DateTime.tryParse('${j['pickup']}'),
     from: LatLng.fromJson(j['from']),
     backUsual: j['backUsual'] == true,
@@ -874,8 +896,8 @@ class Trip {
   int get chargesTotal => charges.fold(0, (a, c) => a + c.amount);
 
   int get collected => dests.fold(0, (a, d) => a + d.collected);
-  int get paidNow => specs.fold(0, (a, s) => a + (s.paidNow ? s.amount : 0));
-  int get deferred => specs.fold(0, (a, s) => a + (s.paidNow ? 0 : s.amount));
+  int get paidNow => specs.fold(0, (a, s) => a + s.nowPart);
+  int get deferred => specs.fold(0, (a, s) => a + s.laterPart);
   int get allSpecs => paidNow + deferred;
 
   /// Some session was paid beforehand («تحويل»), even with no price written.

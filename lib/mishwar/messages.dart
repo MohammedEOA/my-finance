@@ -59,7 +59,7 @@ String groupMessage(Trip t) {
   if (t.anyPrepaid) l.add(t.transferred > 0 ? 'تحويل ${_n(t.transferred)}' : 'تحويل');
   final prepaid = !t.anyCash;
   for (final s in t.specs) {
-    l.add(prepaid && !s.paidNow ? s.name : '${s.name} ${_n(s.amount)}');
+    l.add(prepaid && s.nowPart == 0 ? s.name : '${s.name} ${_n(prepaid ? s.nowPart : s.amount)}');
   }
   l.add('مندوب ${_n(t.fees)}');
   for (final c in t.charges) {

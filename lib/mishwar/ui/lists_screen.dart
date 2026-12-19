@@ -1383,6 +1383,33 @@ class _ServicePricesState extends State<_ServicePrices> {
                   ),
             ],
           ),
+        if (x.later && x.prices.isNotEmpty) ...[
+          const Divider(),
+          Text('جزء يُدفع كاش رغم أنه على الراتب', style: theme.textTheme.titleSmall),
+          Text(
+            'لخدمات معينة فقط: اكتب ما يستلمه كاش في الجلسة (بنفس طريقة السعر)، والباقي يبقى على الحساب. اتركه فارغاً لغيرها.',
+            style: theme.textTheme.bodySmall,
+          ),
+          for (final v in all)
+            if (x.prices.containsKey(v.id))
+              Row(
+                children: [
+                  Expanded(child: Text(v.name)),
+                  SizedBox(
+                    width: 110,
+                    child: MoneyField(
+                      key: ValueKey('cash-${x.id}-${v.id}'),
+                      halalas: x.cashParts[v.id] ?? 0,
+                      label: 'كاش',
+                      onChanged: (h) {
+                        h > 0 ? x.cashParts[v.id] = h : x.cashParts.remove(v.id);
+                        widget.onChanged();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+        ],
       ],
     );
   }

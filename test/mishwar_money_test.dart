@@ -873,4 +873,34 @@ void main() {
     expect(a.costs, 3500);
     expect(a.left, a.due - a.paid);
   });
+
+  test('on salary but part of a service in cash: that part is paid now, the rest stays on the account', () async {
+    m.services = [Service(id: 's1', name: 'مساج'), Service(id: 's2', name: 'حناء')];
+    m.specialists = [
+      Specialist(id: 'a', name: 'سارة', later: true, prices: {'s1': 10000, 's2': 8000}, cashParts: {'s2': 3000}),
+    ];
+    final d = Dest(
+      id: 'd',
+      amount: 50000,
+      fee: 3000,
+      jobs: [
+        Job(name: 'مساج', serviceIds: ['s1'], hours: 1, sids: ['a']),
+        Job(name: 'حناء', serviceIds: ['s2'], hours: 1, sids: ['a']),
+      ],
+    )..syncJobs();
+    final t = Trip(id: 't', no: 1, createdAt: DateTime.now(), dests: [d]);
+    m.trips.add(t);
+    m.addSpecToTrip(t, 'a', save: false);
+    final x = t.specs.single;
+    expect(x.amount, 18000);
+    expect(x.paidNow, isFalse);
+    expect(x.nowPart, 3000);
+    expect(t.paidNow, 3000);
+    expect(t.deferred, 15000);
+    expect(t.remaining, 50000 - 3000 - t.fees);
+    expect(TripSpec.fromJson(x.toJson()).cash, 3000);
+    expect(Specialist.fromJson(m.specialists.single.toJson()).cashParts, {'s2': 3000});
+    await s.recordTrip(t, cash, at: t.createdAt);
+    expect(s.freelanceReceipts.single.secondPart, 3000, reason: 'only the cash part is paid on the spot');
+  });
 }
