@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../state/forecast.dart';
 import '../util/format.dart';
 import 'purchases_common.dart';
+import 'specs_screen.dart';
 import 'feedback.dart';
 import 'widgets.dart';
 import 'wish_installments.dart';
@@ -25,6 +26,11 @@ class WishTab extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           const EmptyHint(icon: Icons.checklist, text: 'لا توجد مقتنيات بعد.\nسجّل ما تنوي شراءه حتى لا تنساه.'),
+          TextButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SpecsGuideScreen())),
+            icon: const Icon(Icons.fact_check_outlined, size: 18),
+            label: const Text('دليل المواصفات'),
+          ),
         ],
       );
     }
@@ -61,6 +67,11 @@ class WishTab extends StatelessWidget {
                     onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WishPlanScreen())),
                     icon: const Icon(Icons.event_note, size: 18),
                     label: const Text('جدولة الشراء'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SpecsGuideScreen())),
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: const Text('دليل المواصفات'),
                   ),
                 ],
               ),
@@ -336,6 +347,26 @@ class _WishFormState extends State<_WishForm> {
               minLines: 1,
               decoration: const InputDecoration(labelText: 'تفاصيل أو رابط (اختياري)'),
             ),
+            if (widget.w != null)
+              Consumer<AppState>(
+                builder: (context, st, _) {
+                  final p = st.specForWish(widget.w!);
+                  final best = p?.ranked.firstOrNull;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.fact_check_outlined),
+                    title: const Text('المواصفات والمرشحون'),
+                    subtitle: Text(
+                      p == null
+                          ? 'ما يجب أن يتوفر فيه، والمنتجات التي تفكر فيها'
+                          : '${p.criteria.length} بند · ${p.candidates.length} مرشح${best == null ? '' : ' · الأقرب: ${best.name}'}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => _then(openSpecOfWish),
+                  );
+                },
+              ),
             if (widget.w != null && !widget.w!.bought)
               Consumer<AppState>(
                 builder: (context, st, _) {

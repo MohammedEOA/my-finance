@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback, mapE
 import '../data/db.dart';
 import '../data/models.dart';
 import '../data/purchases.dart';
+import '../data/specs.dart';
 import '../util/error_log.dart';
 import '../util/format.dart';
 import 'forecast.dart';
@@ -364,6 +365,9 @@ class AppState extends ChangeNotifier with FinanceQueries {
   List<ShopItem> _brandLines = [];
   List<ShopBrand> shopBrands = [];
   List<WishItem> wishlist = [];
+
+  /// Specs guides (what to look for and the candidates), personal.
+  List<SpecProduct> specs = [];
   List<CarPart> carParts = [];
   List<CarLog> carLogs = [];
 
@@ -504,6 +508,7 @@ class AppState extends ChangeNotifier with FinanceQueries {
     _allShop = await _db.shopItems();
     _allBrands = await _db.shopBrands();
     _allWish = await _db.wishlist();
+    specs = [for (final raw in (await _db.specRows()).values) ?SpecProduct.decode(raw)];
     _allParts = await _db.carParts();
     _allCarLogs = await _db.carLogs();
     _allHistory = await _db.shopHistory();
@@ -1915,6 +1920,58 @@ class AppState extends ChangeNotifier with FinanceQueries {
     await _db.insertRows('car_parts', parts, carSpaceId);
     await _afterLocalChange();
     return shop.length + wish.length + parts.length;
+  }
+
+  // ---------------- purchases: specs guides ----------------
+
+  SpecProduct? spec(String id) => specs.where((p) => p.id == id).firstOrNull;
+
+  /// The guide of a wishlist item: linked to it, or else one with its name.
+  SpecProduct? specForWish(WishItem w) =>
+      specs.where((p) => p.wishId == w.id).firstOrNull ??
+      specs.where((p) => p.wishId == null && p.name.trim() == w.name.trim()).firstOrNull;
+
+  WishItem? wishOfSpec(SpecProduct p) => p.wishId == null ? null : wishlist.where((w) => w.id == p.wishId).firstOrNull;
+
+  Future<void> saveSpec(SpecProduct p) async {
+    await _db.setMeta('spec:${p.id}', p.encode());
+    await _afterLocalChange();
+  }
+
+  /// Returns its «تراجع».
+  Future<Future<void> Function()> deleteSpec(String id) async {
+    final old = spec(id);
+    await _db.setMeta('spec:$id', null);
+    await _afterLocalChange();
+    return () async {
+      if (old != null) await saveSpec(old);
+    };
+  }
+
+  /// Adds the guides of [seed] (`{"products": [...]}`) whose names are not here
+  /// yet, each linked to the wishlist item of the same name. Returns how many.
+  Future<int> importSpecs(Map<String, dynamic> seed) async {
+    final have = {for (final p in specs) p.name.trim()};
+    var n = 0;
+    for (final m in ((seed['products'] as List?) ?? const []).cast<Map>()) {
+      final p = SpecProduct.fromJson(Map<String, dynamic>.from(m));
+      if (have.contains(p.name.trim())) continue;
+      final wish = wishlist.where((w) => w.name.trim() == p.name.trim() && !specs.any((x) => x.wishId == w.id));
+      final id = newId();
+      await _db.setMeta('spec:$id', SpecProduct.fromJson({...p.toJson(), 'id': id, 'wishId': ?wish.firstOrNull?.id}).encode());
+      n++;
+    }
+    await _afterLocalChange();
+    return n;
+  }
+
+  /// Puts the guide on the wishlist: a new item with its name, category and
+  /// the best candidate's price.
+  Future<void> addSpecToWishlist(SpecProduct p) async {
+    final best = p.ranked.where((k) => k.price != null).firstOrNull;
+    final id = newId();
+    await saveWish(WishItem(id: id, category: p.category, name: p.name, price: best?.price ?? p.cheapest));
+    await saveSpec(p.copyWith(wishId: id));
   }
 
   // ---------------- purchases: wishlist ----------------
