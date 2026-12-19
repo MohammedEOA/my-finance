@@ -487,7 +487,7 @@ class AppDatabase {
   /// Settings and trips go up to the cloud too (see [syncKv]).
   Future<void> setMeta(String key, String? value) async {
     final space = kvSpace;
-    final mirrored = space != null && (key == 'prefs' || key == 'mishwar' || key.startsWith('spec:'));
+    final mirrored = space != null && (key == 'prefs' || key == 'mishwar' || _kvOwn(key));
     final old = mirrored && key == 'prefs' ? await getMeta(key) : null;
     await _setMetaHere(key, value);
     if (mirrored) await _mirror(space, key, old, value);
@@ -543,7 +543,7 @@ class AppDatabase {
   }
 
   Future<void> _mirror(String space, String key, String? old, String? value) async {
-    if (key.startsWith('spec:')) return _putKv(space, key, value);
+    if (_kvOwn(key)) return _putKv(space, key, value);
     if (key == 'mishwar') {
       final v = _tripsForCloud(value);
       if (value == null || v != null) await _putKv(space, 'mishwar', v);
@@ -602,9 +602,10 @@ class AppDatabase {
     }
 
     // Specs guides: one row a product, the cloud's copy wins.
-    final localSpecs = await specRows();
+    final fix = await getMeta('tr_fix');
+    final localSpecs = {...await specRows(), 'tr_fix': ?fix};
     for (final e in cloud.entries) {
-      if (!e.key.startsWith('spec:') || localSpecs[e.key] == e.value) continue;
+      if (!_kvOwn(e.key) || localSpecs[e.key] == e.value) continue;
       if (e.value == null && !localSpecs.containsKey(e.key)) continue;
       await _setMetaHere(e.key, e.value);
       changed = true;
@@ -621,6 +622,10 @@ class AppDatabase {
     }
     return changed;
   }
+
+  /// Meta keys that go up as they are, one row each: specs guides and
+  /// translations corrected by hand.
+  static bool _kvOwn(String key) => key.startsWith('spec:') || key == 'tr_fix';
 
   /// The specs guides kept here: meta key (`spec:<id>`) → JSON.
   Future<Map<String, String>> specRows() async {

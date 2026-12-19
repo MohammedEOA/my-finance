@@ -1,6 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
@@ -324,7 +326,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             ? null
             : FloatingActionButton(
                 heroTag: 'add-txn',
-                tooltip: 'إضافة عملية',
+                tooltip: tr('إضافة عملية'),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddTxnScreen())),
                 child: const Icon(Icons.add),
               ),
@@ -335,14 +337,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             setState(() => _index = i);
           },
           destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'الرئيسية',
+            NavigationDestination(
+              icon: const Icon(Icons.home_outlined),
+              selectedIcon: const Icon(Icons.home),
+              label: tr('الرئيسية'),
             ),
             for (final t in nav)
-              NavigationDestination(icon: Icon(_icons[t]!.$1), selectedIcon: Icon(_icons[t]!.$2), label: t.label),
-            const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'المزيد'),
+              NavigationDestination(icon: Icon(_icons[t]!.$1), selectedIcon: Icon(_icons[t]!.$2), label: tr(t.label)),
+            NavigationDestination(icon: const Icon(Icons.more_horiz), label: tr('المزيد')),
           ],
         ),
       ),

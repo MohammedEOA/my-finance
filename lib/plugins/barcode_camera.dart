@@ -1,6 +1,8 @@
 // The camera that reads product barcodes. The light edition
 // (tool/make_lite.sh) swaps this file for lite/lib/plugins/barcode_camera.dart.
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 /// The camera, set up for product barcodes only (fewer wrong reads);

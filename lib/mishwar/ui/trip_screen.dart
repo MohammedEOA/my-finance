@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../../i18n/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/models.dart' show Account, AccountType;

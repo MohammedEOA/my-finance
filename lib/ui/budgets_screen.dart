@@ -1,5 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -150,7 +152,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            DateFormat(past[i].year == DateTime.now().year ? 'MMMM' : 'MMMM y', 'ar').format(past[i]),
+                            DateFormat(past[i].year == DateTime.now().year ? 'MMMM' : 'MMMM y', uiLocale).format(past[i]),
                           ),
                           Text('منتهٍ', style: theme.textTheme.bodySmall),
                         ],
@@ -174,8 +176,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                             i == 0
                                 ? 'هذا الشهر'
                                 : DateFormat(
-                                    months[i].month.year == DateTime.now().year ? 'MMMM' : 'MMMM y',
-                                    'ar',
+                                    months[i].month.year == DateTime.now().year ? 'MMMM' : 'MMMM y', uiLocale,
                                   ).format(months[i].month),
                           ),
                           Text(
@@ -1036,7 +1037,7 @@ class _EndBalanceChart extends StatelessWidget {
                 getTitlesWidget: (v, meta) => SideTitleWidget(
                   meta: meta,
                   child: Text(
-                    DateFormat('MMM', 'ar').format(order[v.toInt()].month),
+                    DateFormat('MMM', uiLocale).format(order[v.toInt()].month),
                     style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
                   ),
                 ),

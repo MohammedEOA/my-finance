@@ -4,7 +4,9 @@ import 'services/bank_inbox.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import 'i18n/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -14,6 +16,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 
 import 'data/db.dart';
+import 'i18n/data_translator.dart';
 import 'mishwar/device.dart';
 import 'mishwar/store.dart';
 import 'services/auto_backup.dart';
@@ -37,8 +40,17 @@ final _lockKey = GlobalKey();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ar');
+  await initializeDateFormatting('en');
   await loadAppVersion();
   final db = await AppDatabase.open();
+  // The language: the interface's English list, and what was translated before.
+  try {
+    Lang.loadUi(await rootBundle.loadString('assets/i18n/en.json'));
+  } catch (e, st) {
+    logError('lang', e, st);
+  }
+  await DataTranslator(db).attach();
+  Lang.set(await db.getMeta('lang') ?? 'ar');
   ErrorLog.attach(await db.getMeta('error_log'), (json) => db.setMeta('error_log', json));
   // Errors nothing else caught are kept for More → سجل الأخطاء.
   final shown = FlutterError.onError;
@@ -178,12 +190,21 @@ class _MyFinanceAppState extends State<MyFinanceApp> {
       _secure = secure;
       applySecureScreen(secure);
     }
+    return ValueListenableBuilder<String>(
+      valueListenable: Lang.code,
+      builder: (context, lang, _) => _app(context, lang, mode),
+    );
+  }
+
+  Widget _app(BuildContext context, String lang, ThemeMode mode) {
     return MaterialApp(
-      title: 'مالي',
+      // A new language builds every screen again.
+      key: ValueKey(lang),
+      title: lang == 'en' ? 'My Finance' : 'مالي',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: messengerKey,
-      locale: const Locale('ar'),
-      supportedLocales: const [Locale('ar')],
+      locale: Locale(lang),
+      supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       themeMode: mode,
       theme: appTheme(Brightness.light),

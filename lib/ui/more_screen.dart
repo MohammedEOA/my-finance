@@ -1,5 +1,8 @@
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
+import 'language_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../edition.dart';
@@ -121,6 +124,14 @@ List<_Entry> _inGroups() => [
     'فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ',
     (c) => _push(c, const AppearanceScreen()),
     words: 'داكن ليلي ثيم شريط تبويبات ترتيب اخفاء مبالغ',
+    group: _customize,
+  ),
+  _Entry(
+    Icons.translate,
+    'اللغة · Language',
+    'العربية أو الإنجليزية، وتصحيح الترجمات',
+    (c) => _push(c, const LanguageScreen()),
+    words: 'لغة انجليزي ترجمة english language',
     group: _customize,
   ),
   if (!isLite)
@@ -342,7 +353,7 @@ class _MoreScreenState extends State<MoreScreen> {
                     context,
                     Icons.tune,
                     _customize,
-                    isLite ? 'المظهر · وضع التسوق' : 'المظهر · رسائل البنك · وضع التسوق',
+                    isLite ? 'المظهر · اللغة · وضع التسوق' : 'المظهر · اللغة · رسائل البنك · وضع التسوق',
                   ),
                   const Divider(height: 1),
                   _groupTile(context, Icons.shield_outlined, _security, 'قفل البصمة · النسخة الاحتياطية · Excel'),
@@ -441,6 +452,7 @@ class _Group extends StatelessWidget {
           subtitle: const Text('فاتح أو داكن، التبويبات، ترتيب الرئيسية، إخفاء المبالغ'),
           onTap: () => open(const AppearanceScreen()),
         ),
+        const LanguageTile(),
         if (!isLite) const BankSmsTile(),
         ListTile(
           leading: const Icon(Icons.shopping_basket_outlined),

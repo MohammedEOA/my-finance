@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
@@ -96,8 +98,7 @@ class _WishPlanScreenState extends State<WishPlanScreen> {
                         children: [
                           Text(
                             DateFormat(
-                              months[k].year == DateTime.now().year ? 'MMMM' : 'MMMM y',
-                              'ar',
+                              months[k].year == DateTime.now().year ? 'MMMM' : 'MMMM y', uiLocale,
                             ).format(months[k]),
                           ),
                           Text(formatMoney(total(months[k]), withCurrency: false), style: theme.textTheme.bodySmall),

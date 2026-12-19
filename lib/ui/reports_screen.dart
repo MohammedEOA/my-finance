@@ -1,5 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -275,7 +277,7 @@ class _SixMonths extends StatelessWidget {
     if (maxY == 0) {
       return const EmptyHint(icon: Icons.bar_chart, text: 'لا توجد بيانات كافية بعد');
     }
-    final short = DateFormat('MMM', 'ar');
+    final short = DateFormat('MMM', uiLocale);
     final step = niceStep(maxY, 4);
     return Column(
       children: [
@@ -460,9 +462,9 @@ class _Trend extends StatelessWidget {
       maxY += yStep;
     }
     final label = switch (period) {
-      TrendPeriod.month => DateFormat('d', 'ar'),
-      TrendPeriod.year => DateFormat('MMM', 'ar'),
-      TrendPeriod.all => DateFormat('M/yy', 'ar'),
+      TrendPeriod.month => DateFormat('d', uiLocale),
+      TrendPeriod.year => DateFormat('MMM', uiLocale),
+      TrendPeriod.all => DateFormat('M/yy', uiLocale),
     };
     // At most 4 labels, counted back from the latest so the last one always shows.
     final step = ((dates.length - 1) / 3).ceil().clamp(1, 1000);

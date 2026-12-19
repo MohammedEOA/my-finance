@@ -1,5 +1,6 @@
 // Helpers for the trips (مشاوير) part, ported from the standalone app.
 import 'package:intl/intl.dart';
+import '../util/format.dart' show uiLocale;
 
 final _money = NumberFormat('#,##0.##', 'en');
 
@@ -28,7 +29,7 @@ String westernDigits(String s) {
   return b.toString();
 }
 
-String formatWhen(DateTime d) => '${DateFormat('EEEE d/M', 'ar').format(d)} ${DateFormat('h:mm a', 'ar').format(d)}'
+String formatWhen(DateTime d) => '${DateFormat('EEEE d/M', uiLocale).format(d)} ${DateFormat('h:mm a', uiLocale).format(d)}'
     .replaceAllMapped(RegExp('[٠-٩]'), (m) => westernDigits(m[0]!));
 
 /// «6:35 مساءً»: a time of day as the customer message says it.

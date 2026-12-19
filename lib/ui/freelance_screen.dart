@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:flutter/services.dart';
 
 import 'package:intl/intl.dart';
@@ -616,8 +618,8 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
 String weekLabel(DateTime start) {
   final end = DateTime(start.year, start.month, start.day + 6);
   final sameMonth = start.month == end.month;
-  return 'السبت ${start.day}${sameMonth ? '' : ' ${DateFormat('MMMM', 'ar').format(start)}'}'
-      ' – الجمعة ${end.day} ${DateFormat('MMMM', 'ar').format(end)}';
+  return 'السبت ${start.day}${sameMonth ? '' : ' ${DateFormat('MMMM', uiLocale).format(start)}'}'
+      ' – الجمعة ${end.day} ${DateFormat('MMMM', uiLocale).format(end)}';
 }
 
 Future<void> openFreelanceForm(BuildContext context, FreelanceReceipt? r) =>

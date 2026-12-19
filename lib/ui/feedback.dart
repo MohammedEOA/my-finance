@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../i18n/widgets.dart';
 import 'package:flutter/services.dart';
 
 /// Lets a message outlive the screen that caused it (a deleted record's

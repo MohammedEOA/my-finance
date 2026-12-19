@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../i18n/tr.dart';
+
 /// The eye button on the home screen: hides every amount on screen.
 bool amountsHidden = false;
 
@@ -15,7 +17,7 @@ final _money = NumberFormat('#,##0.##', 'en');
 String formatMoney(int halalas, {bool withCurrency = true, bool mask = true}) {
   if (amountsHidden && mask && withCurrency) return '••••';
   final text = _money.format(halalas / 100);
-  return withCurrency ? '$text ر.س' : text;
+  return withCurrency ? (Lang.en && mask ? '$text SAR' : '$text ر.س') : text;
 }
 
 String normalizeMoneyInput(String input) {
@@ -71,6 +73,9 @@ double? _calc(String input) {
   return total;
 }
 
+/// The locale of dates and month names: the app's language.
+String get uiLocale => Lang.code.value;
+
 final _day = DateFormat('yyyy-MM-dd');
 String dateKey(DateTime d) => _day.format(d);
 DateTime parseDateKey(String s) => _day.parse(s);
@@ -81,12 +86,12 @@ String formatDayHeader(DateTime d) {
   final diff = t.difference(DateTime(d.year, d.month, d.day)).inDays;
   if (diff == 0) return 'اليوم';
   if (diff == 1) return 'أمس';
-  return DateFormat('EEEE d MMMM y', 'ar').format(d);
+  return DateFormat('EEEE d MMMM y', uiLocale).format(d);
 }
 
-String formatMonth(DateTime d) => DateFormat('MMMM y', 'ar').format(d);
-String formatShortDate(DateTime d) => DateFormat('d MMMM y', 'ar').format(d);
-String formatTime(DateTime d) => DateFormat('h:mm a', 'ar').format(d);
+String formatMonth(DateTime d) => DateFormat('MMMM y', uiLocale).format(d);
+String formatShortDate(DateTime d) => DateFormat('d MMMM y', uiLocale).format(d);
+String formatTime(DateTime d) => DateFormat('h:mm a', uiLocale).format(d);
 
 final _rnd = Random.secure();
 

@@ -1,5 +1,7 @@
 // Small pieces shared by the trips pages (ported from the standalone app).
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../../i18n/widgets.dart';
 
 import '../../util/format.dart';
 import '../geo.dart' show LatLng;

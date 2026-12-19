@@ -61,6 +61,7 @@ dependencies:
   geolocator: ^14.0.1
   flutter_gemma: ^0.13.6
   syncfusion_flutter_pdf: ^33.2.13
+  google_mlkit_translation: ^1.0.3
 
 dev_dependencies:
   flutter_test:
@@ -85,6 +86,7 @@ flutter:
     - assets/history.json
     - assets/jeddah_districts.json
     - assets/specs_ref.json
+    - assets/i18n/en.json
 
   fonts:
     - family: Plex

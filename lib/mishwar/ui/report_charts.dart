@@ -1,5 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+
+import '../../i18n/widgets.dart';
 import 'package:intl/intl.dart';
 
 import '../../state/freelance.dart' show freelanceWorkDay;
@@ -38,7 +40,7 @@ List<Bucket> tripBuckets(List<Trip> list, DateTime from, DateTime to, {bool byWe
     for (var i = 0; i < days; i++) {
       final d = DateTime(start.year, start.month, start.day + i);
       out.add((
-        label: days <= 7 ? DateFormat('E', 'ar').format(d) : '${d.day}',
+        label: days <= 7 ? DateFormat('E', uiLocale).format(d) : '${d.day}',
         trips: [
           for (final t in list)
             if (freelanceWorkDay(at(t)) == d) t,
@@ -49,7 +51,7 @@ List<Bucket> tripBuckets(List<Trip> list, DateTime from, DateTime to, {bool byWe
     start = DateTime(start.year, start.month);
     for (var m = start; !m.isAfter(end); m = DateTime(m.year, m.month + 1)) {
       out.add((
-        label: DateFormat('MMM', 'ar').format(m),
+        label: DateFormat('MMM', uiLocale).format(m),
         trips: [
           for (final t in list)
             if (freelanceWorkDay(at(t)).year == m.year && freelanceWorkDay(at(t)).month == m.month) t,

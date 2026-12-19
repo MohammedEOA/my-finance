@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+import '../util/format.dart' show uiLocale;
+
+import '../i18n/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
@@ -37,7 +40,7 @@ class _SignedIn extends StatelessWidget {
     } else if (sync.error != null) {
       status = sync.error!;
     } else if (sync.lastSync != null) {
-      status = 'آخر مزامنة ${DateFormat('d MMMM، h:mm a', 'ar').format(sync.lastSync!)}';
+      status = 'آخر مزامنة ${DateFormat('d MMMM، h:mm a', uiLocale).format(sync.lastSync!)}';
     } else {
       status = 'لم تتم المزامنة بعد';
     }

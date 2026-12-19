@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, InputDecoration;
+import 'package:flutter/material.dart' as m show Text;
+
+import '../i18n/widgets.dart';
 
 /// Asks before a form closes with a change still unsaved: by the back button
 /// or a tap outside. It notices on its own: when closing, anything under it
@@ -62,7 +65,7 @@ class _UnsavedGuardState extends State<UnsavedGuard> {
       switch (w) {
         case EditableText(:final readOnly, :final controller) when !readOnly:
           out.add('t:${controller.text.trim()}');
-        case Text(:final data, :final textSpan, :final style) when style?.color != error:
+        case m.Text(:final data, :final textSpan, :final style) when style?.color != error:
           out.add('x:${data ?? textSpan?.toPlainText() ?? ''}');
         case Switch(:final value):
           out.add('s:$value');
