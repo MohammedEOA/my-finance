@@ -136,6 +136,7 @@ class _InstallmentsSheetState extends State<_InstallmentsSheet> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
         child: Column(
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('شراء «${widget.w.name}» بالتقسيط', style: theme.textTheme.titleLarge),

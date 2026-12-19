@@ -8,22 +8,12 @@ import '../data/models.dart' show dayString;
 import '../data/purchases.dart';
 import '../data/specs.dart';
 import '../state/app_state.dart';
+import '../services/specs_excel.dart';
 import '../util/format.dart';
 import 'feedback.dart';
 import 'purchases_common.dart';
 import 'unsaved_guard.dart';
 import 'widgets.dart';
-
-/// The owner's own guides, bundled with the full edition only.
-const specsSeedAsset = 'assets/specs_seed.json';
-
-Future<Map<String, dynamic>?> loadSpecsSeed() async {
-  try {
-    return Map<String, dynamic>.from(jsonDecode(await rootBundle.loadString(specsSeedAsset)) as Map);
-  } catch (_) {
-    return null;
-  }
-}
 
 /// «دليل المواصفات»: every product with a guide, by category.
 class SpecsGuideScreen extends StatelessWidget {
@@ -31,10 +21,16 @@ class SpecsGuideScreen extends StatelessWidget {
 
   Future<void> _import(BuildContext context) async {
     final s = context.read<AppState>();
-    final seed = await loadSpecsSeed();
+    final (seed, error) = await SpecsExcel.pick();
+    if (error != null) showMessage(error);
     if (seed == null) return;
+    final all = (seed['products'] as List).length;
     final n = await s.importSpecs(seed);
-    showMessage(n == 0 ? 'كل المنتجات موجودة من قبل' : 'أُضيف $n منتج إلى الدليل');
+    showMessage(
+      n == 0
+          ? 'كل منتجات الملف ($all) موجودة في الدليل من قبل'
+          : 'أُضيف $n منتج إلى الدليل${n < all ? '، وتُرك ${all - n} موجود من قبل' : ''}',
+    );
   }
 
   @override
@@ -53,14 +49,9 @@ class SpecsGuideScreen extends StatelessWidget {
             tooltip: 'طريقة التقييم والمصطلحات',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SpecsRefScreen())),
           ),
-          FutureBuilder(
-            future: loadSpecsSeed(),
-            builder: (context, snap) => snap.data == null
-                ? const SizedBox.shrink()
-                : PopupMenuButton<int>(
-                    onSelected: (_) => _import(context),
-                    itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('استيراد مواصفاتي من الملف'))],
-                  ),
+          PopupMenuButton<int>(
+            onSelected: (_) => _import(context),
+            itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('استيراد من ملف Excel'))],
           ),
         ],
       ),
@@ -77,15 +68,17 @@ class SpecsGuideScreen extends StatelessWidget {
                   icon: Icons.fact_check_outlined,
                   text: 'سجّل لكل ما تنوي شراءه مواصفاته المطلوبة،\nثم قيّم المنتجات المرشحة عليها لتعرف الأنسب.',
                 ),
-                FutureBuilder(
-                  future: loadSpecsSeed(),
-                  builder: (context, snap) => snap.data == null
-                      ? const SizedBox.shrink()
-                      : FilledButton.tonalIcon(
-                          onPressed: () => _import(context),
-                          icon: const Icon(Icons.download_outlined),
-                          label: Text('استيراد مواصفاتي (${(snap.data!['products'] as List).length} منتج)'),
-                        ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _import(context),
+                  icon: const Icon(Icons.upload_file),
+                  label: const Text('استيراد من ملف Excel'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'الملف فيه ورقة «المواصفات»: صف لكل بند، بأعمدة المنتج والبند والمرشح ودرجته. '
+                  'وورقة «أسئلة قبل الشراء» إن وجدت. الاستيراد يضيف المنتجات الجديدة فقط.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  textAlign: TextAlign.center,
                 ),
               ],
             )

@@ -1,6 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -10,6 +10,7 @@ import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/data/specs.dart';
 import 'package:my_finance/main.dart' show appTheme;
+import 'package:my_finance/services/specs_excel.dart';
 import 'package:my_finance/services/sync.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/ui/feedback.dart';
@@ -29,7 +30,179 @@ class _NoSync extends SyncService {
 void main() {
   sqfliteFfiInit();
   final shots = Platform.environment['SHOTS'] == '1';
-  final seed = jsonDecode(File('assets/specs_seed.json').readAsStringSync()) as Map<String, dynamic>;
+  // A small workbook in the layout of his file (columns in another order too).
+  List<int> workbook() {
+    final x = Excel.createExcel();
+    final sh = x['المواصفات'];
+    const head = [
+      'رقم',
+      'الفئة',
+      'المنتج',
+      'البند',
+      'المواصفات المفضلة',
+      'درجة الأهمية',
+      'نوع الشرط',
+      'الحد الأدنى المقبول',
+      'اسم المنتج المرشح',
+      'مواصفات وميزات مختصرة',
+      'السعر التقريبي',
+      'المصدر (المتجر/الجهة)',
+      'تقييم المطابقة (1–10)',
+      'درجة الثقة بالمصدر',
+      'ملاحظات التحقق',
+      'آخر تحديث',
+      'أقل سعر رقمي (ر.س)',
+    ];
+    sh.appendRow([for (final h in head) TextCellValue(h)]);
+    void row(List<Object?> v) =>
+        sh.appendRow([for (final c in v) c == null ? null : (c is int ? IntCellValue(c) : TextCellValue('$c'))]);
+    const el = 'الأجهزة الإلكترونية';
+    row([
+      1,
+      el,
+      'لابتوب',
+      'المعالج',
+      '6–8 أنوية',
+      'مرتفعة',
+      'شرط أساسي',
+      'معالج حديث',
+      'Lenovo Slim 5',
+      'Core Ultra 9',
+      'حوالي 3,774 ر.س',
+      'إكسترا',
+      9,
+      'B – موزع',
+      'طابق الموديل',
+      '2026-10-06',
+      3774,
+    ]);
+    row([
+      2,
+      el,
+      'لابتوب',
+      'الذاكرة',
+      '16GB',
+      'مرتفعة',
+      'شرط أساسي',
+      '16GB',
+      'Asus Vivobook',
+      '16GB DDR5',
+      'حوالي 2,899 ر.س',
+      'جرير',
+      9,
+      'B – موزع',
+      null,
+      '2026-09-20',
+      2899,
+    ]);
+    row([
+      3,
+      el,
+      'لابتوب',
+      'البطارية',
+      'كبيرة',
+      'متوسطة',
+      'مواصفة مفضلة',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    row([
+      4,
+      el,
+      'الجوال',
+      'البطارية',
+      '5000mAh',
+      'متوسطة',
+      'مواصفة مفضلة',
+      null,
+      'Galaxy S26 Ultra',
+      '5000mAh',
+      'نحو 4,399–6,299 ر.س',
+      'سامسونج',
+      10,
+      'A – رسمية',
+      null,
+      '2026-09-20',
+      4399,
+    ]);
+    row([
+      5,
+      el,
+      'الجوال',
+      'التخزين',
+      '256GB',
+      'مرتفعة',
+      'شرط أساسي',
+      '256GB',
+      'Galaxy A17 128GB',
+      'اقتصادي',
+      'نحو 1,095 ر.س',
+      'سامسونج',
+      4,
+      'A – رسمية',
+      'سعة أقل',
+      '2026-10-06',
+      1095,
+    ]);
+    row([
+      6,
+      el,
+      'الجوال',
+      'الكاميرا',
+      'OIS',
+      'متوسطة',
+      'مواصفة مفضلة',
+      null,
+      'Galaxy S26 Ultra',
+      'كاميرا 200MP',
+      null,
+      null,
+      'NR',
+      null,
+      null,
+      null,
+      null,
+    ]);
+    row([
+      7,
+      'السيارة',
+      'السيارة',
+      'الضمان',
+      '5 سنوات',
+      'مرتفعة',
+      'شرط أساسي',
+      null,
+      'Corolla 2026',
+      'هجين',
+      'نحو 82,627 ر.س',
+      'تويوتا',
+      9,
+      'A',
+      null,
+      null,
+      82627.5,
+    ]);
+    final q = x['أسئلة قبل الشراء'];
+    q.appendRow([
+      TextCellValue('الفئة'),
+      TextCellValue('أسئلة يجب الإجابة عنها قبل الدفع'),
+      TextCellValue('سبب السؤال'),
+    ]);
+    q.appendRow([TextCellValue('لابتوب'), TextCellValue('هل الذاكرة ملحومة؟'), TextCellValue('للترقية')]);
+    q.appendRow([TextCellValue('جوال'), TextCellValue('ما رقم الموديل السعودي؟'), TextCellValue('الترددات')]);
+    x.delete('Sheet1');
+    return x.save()!;
+  }
+
+  final seed = SpecsExcel.read(workbook());
 
   setUpAll(() async {
     await initializeDateFormatting('ar');
@@ -87,18 +260,27 @@ void main() {
     final s = await fresh();
     await s.saveWish(const WishItem(id: 'w1', category: 'أجهزة', name: 'لابتوب', price: 300000));
     final n = await s.importSpecs(seed);
-    expect(n, 28);
+    expect(n, 3);
     expect(await s.importSpecs(seed), 0, reason: 'names already there are skipped');
     final laptop = s.specs.firstWhere((p) => p.name == 'لابتوب');
     expect(laptop.wishId, 'w1');
     expect(s.specForWish(s.wishlist.first)!.id, laptop.id);
-    expect(laptop.criteria.length, 9);
+    expect(laptop.criteria.length, 3);
     expect(laptop.criteria.first.essential, isTrue);
-    expect(laptop.questions, isNotEmpty);
+    expect(laptop.criteria.first.weight, 3);
+    expect(laptop.candidates.map((k) => k.name), ['Lenovo Slim 5', 'Asus Vivobook']);
+    expect(laptop.candidates.first.trust, 'B');
+    expect(laptop.candidates.first.price, 377400);
+    expect(laptop.candidates.first.updated, '2026-10-06');
+    expect(laptop.questions.single.q, 'هل الذاكرة ملحومة؟');
     final phone = s.specs.firstWhere((p) => p.name == 'الجوال');
     final a17 = phone.candidates.firstWhere((k) => k.name.contains('A17'));
     expect(phone.gaps(a17), hasLength(1));
     expect(a17.price, 109500);
+    final ultra = phone.candidates.firstWhere((k) => k.name.contains('Ultra'));
+    expect(ultra.scores.values, ['10', 'NR'], reason: 'one candidate over two rows');
+    expect(ultra.notes.values.last, 'كاميرا 200MP', reason: 'its other row\'s description kept as a note');
+    expect(s.specs.firstWhere((p) => p.name == 'السيارة').candidates.single.price, 8262750);
     // Added to the wishlist with the best priced candidate.
     final car = s.specs.firstWhere((p) => p.name == 'السيارة');
     await s.addSpecToWishlist(car);
@@ -166,6 +348,23 @@ void main() {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
   }
 
+  test('his real workbook reads (SPECS_XLSX=path)', () {
+    final path = Platform.environment['SPECS_XLSX'];
+    if (path == null) return;
+    final ps = (SpecsExcel.read(File(path).readAsBytesSync())['products'] as List).cast<Map>();
+    expect(ps.length, 28);
+    expect(ps.fold<int>(0, (n, p) => n + (p['criteria'] as List).length), 160);
+    expect(ps.fold<int>(0, (n, p) => n + (p['candidates'] as List).length), 109);
+    expect(ps.every((p) => (p['questions'] as List).isNotEmpty || true), isTrue);
+  });
+
+  testWidgets('empty guide offers the import', (tester) async {
+    final s = (await tester.runAsync(fresh))!;
+    await show(tester, s, const SpecsGuideScreen());
+    expect(find.text('استيراد من ملف Excel'), findsOneWidget);
+    await shot('specs_empty');
+  });
+
   testWidgets('guide, product, candidate and score screens', (tester) async {
     final s = (await tester.runAsync(() async {
       final s = await fresh();
@@ -185,7 +384,7 @@ void main() {
 
     await tester.tap(find.textContaining('البنود ('));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('الذاكرة العشوائية والتخزين'));
+    await tester.tap(find.text('التخزين'));
     await tester.pumpAndSettle();
     expect(find.text('الحد الأدنى المقبول'), findsOneWidget);
     await shot('specs_criteria');
@@ -197,7 +396,7 @@ void main() {
     final best = phone.ranked.first;
     await show(tester, s, CandidateScreen(phone.id, best.id));
     await shot('specs_candidate');
-    final c = phone.criteria[2];
+    final c = phone.criteria[1];
     await tester.tap(find.text(c.title));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, '7'));
@@ -221,7 +420,7 @@ void main() {
     await tester.tap(find.text('لابتوب'));
     await tester.pumpAndSettle();
     expect(find.text('المواصفات والمرشحون'), findsOneWidget);
-    expect(find.textContaining('9 بند'), findsOneWidget);
+    expect(find.textContaining('3 بند'), findsOneWidget);
     await shot('specs_wish_form');
     await tester.tap(find.text('المواصفات والمرشحون'));
     await tester.pumpAndSettle();

@@ -338,6 +338,7 @@ class _PartFormState extends State<_PartForm> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
         child: Column(
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
@@ -513,6 +514,7 @@ class _ServiceFormState extends State<_ServiceForm> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
         child: Column(
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(_repair ? 'إصلاح طارئ' : 'صيانة دورية', style: Theme.of(context).textTheme.titleLarge),

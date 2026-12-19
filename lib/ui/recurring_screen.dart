@@ -444,7 +444,8 @@ class _RecurringFormState extends State<RecurringForm> {
                 if (_once) _confirm = true;
               }),
             ),
-            if (!_once && _frequency == Frequency.days)
+            if (!_once && _frequency == Frequency.days) ...[
+              const SizedBox(height: 12),
               TextField(
                 controller: _days,
                 keyboardType: TextInputType.number,
@@ -457,6 +458,7 @@ class _RecurringFormState extends State<RecurringForm> {
                 ),
                 onChanged: (_) => setState(() {}),
               ),
+            ],
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.event),

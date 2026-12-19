@@ -953,6 +953,7 @@ class _ItemFormState extends State<_ItemForm> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
         child: Column(
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(widget.item == null ? 'صنف جديد' : 'تعديل الصنف', style: Theme.of(context).textTheme.titleLarge),
@@ -1084,6 +1085,7 @@ class _BrandFormState extends State<_BrandForm> {
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
         child: Column(
+          spacing: 10,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(

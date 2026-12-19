@@ -14,10 +14,6 @@ for dep in flutter_gemma mobile_scanner syncfusion_flutter_pdf geolocator; do
   sed -i "/^  $dep:/d" pubspec.yaml
 done
 
-# The owner's own specs guides stay out (the guide itself works, empty).
-sed -i '/assets\/specs_seed.json/d' pubspec.yaml
-rm -f assets/specs_seed.json
-
 # Tests use the full edition's libraries.
 rm -rf test
 
