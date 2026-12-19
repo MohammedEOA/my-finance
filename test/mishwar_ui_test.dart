@@ -1366,6 +1366,74 @@ void main() {
     expect(s.planFixed('r:sal', DateTime(n.year, n.month - 1)), isNull, reason: 'not the months before');
     expect(find.text('الميزانية'), findsOneWidget);
   });
+
+  testWidgets('week card example: receipts, shares, then due / paid / left, and the copied text', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    final cash = s.accounts.first.id;
+    final now = DateTime.now();
+    final week = freelanceWeekOf(freelanceWorkDay(now));
+    await tester.runAsync(() async {
+      Future<void> arrive(Trip t, DateTime at) async {
+        m.trips.add(t);
+        final key = await s.recordTrip(t, cash, at: at);
+        await m.finish(t, weekOf: TripMoney.weekOfMoment, fin: key, accountId: cash, costs: 0, at: at);
+      }
+
+      // The week before: 200 still owed.
+      await arrive(
+        Trip(id: 't0', no: 9, createdAt: week.subtract(const Duration(days: 2)))
+          ..specs = [TripSpec(sid: 'a', name: 'سارة', amount: 5000)]
+          ..dests = [Dest(id: 'd0', amount: 30000, fee: 5000)],
+        week.subtract(const Duration(days: 2)),
+      );
+      final at = week.add(const Duration(hours: 5));
+      await arrive(
+        Trip(id: 't1', no: 1, createdAt: at)
+          ..specs = [TripSpec(sid: 'a', name: 'سارة', amount: 15000)]
+          ..dests = [Dest(id: 'd1', amount: 50000, fee: 5000)],
+        at,
+      );
+      await arrive(
+        Trip(id: 't2', no: 2, createdAt: at.add(const Duration(hours: 2)), rates: const TripRates(bonus: 1000))
+          ..specs = [TripSpec(sid: 'b', name: 'نورة', amount: 12000, paidNow: false)]
+          ..dests = [Dest(id: 'd2', amount: 40000, fee: 4000)],
+        at.add(const Duration(hours: 2)),
+      );
+      await arrive(
+        Trip(id: 't3', no: 3, createdAt: at.add(const Duration(hours: 4)))
+          ..specs = [TripSpec(sid: 'c', name: 'أحمد', amount: 10000)]
+          ..dests = [Dest(id: 'd3', amount: 30000, prepaid: true, fee: 3000)],
+        at.add(const Duration(hours: 4)),
+      );
+      await s.saveFreelance(
+        total: 20000,
+        accountId: cash,
+        incomeCategoryId: s.categories.firstWhere((c) => c.kind == TxnKind.income).id,
+        date: at.add(const Duration(hours: 5)),
+        first: 15000,
+        firstName: s.tripWeeklyName,
+      );
+      await s.addFreelanceCost('أكياس', 2000, cash, at.add(const Duration(hours: 6)));
+      await s.payFreelanceWeek(50000, cash, at.add(const Duration(hours: 7)), week: week);
+    });
+    final a = s.weekAccount(m, week);
+    expect((a.received, a.byMe, a.byHim), (140000, 110000, 30000));
+    expect((a.mine, a.his, a.specialists, a.costs), (17000, 98000, 25000, 2000));
+    expect((a.due, a.paid, a.left), (65000, 50000, 15000));
+    await show(tester, s, m, const FreelanceScreen());
+    await tester.scrollUntilVisible(find.text('الحساب مع ${s.freelanceWeekly}'), 300, scrollable: vscroll);
+    await tester.drag(vscroll, const Offset(0, -150));
+    await settle(tester);
+    await shot(tester, 'week-card-1');
+    await tester.scrollUntilVisible(find.textContaining('النص الذي يُنسخ'), 300, scrollable: vscroll);
+    await tester.tap(find.textContaining('النص الذي يُنسخ'));
+    await settle(tester);
+    await tester.drag(vscroll, const Offset(0, -250));
+    await settle(tester);
+    expect(find.textContaining('650+200=850'), findsOneWidget);
+    expect(find.textContaining('850-500=350'), findsOneWidget);
+    await shot(tester, 'week-card-2');
+  });
 }
 
 class _FakeEngine implements SmartEngine {

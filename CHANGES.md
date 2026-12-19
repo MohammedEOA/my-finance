@@ -2,6 +2,9 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.54 (2026-12-19)
+- §weekTamam(paid:): سطر ثالث بخصم سداد الأسبوع (wk<week>)؛ بطاقة الأسبوع: متأخرات قبله والإجمالي.
+
 ## 0.9.53 (2026-12-19)
 - ShopPasteScreen + state/shop_paste.dart (matchPasted: shopKey, Levenshtein، اقتراح ≥0.6 يحتاج تأكيداً).
 - fee_default في prefs: مفتاح في RecurringForm وDebtForm؛ FeeChip في نافذة سداد الفاتورة وسداد العمل الحر.
