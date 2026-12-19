@@ -198,7 +198,7 @@ String specialistMessage(Trip t, TripSpec sp, List<Service> services) {
 }
 
 /// The appointment message to a customer who reads English.
-const defaultCustomerTemplateEn = '''Hello,
+const defaultCustomerTemplateEn = '''Assalam alaikum,
 This is the driver of the spa services. You have an appointment for: {service}
 
 ⏰ Time: {time}
