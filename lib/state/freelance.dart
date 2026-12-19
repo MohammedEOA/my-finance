@@ -461,6 +461,43 @@ extension Freelance on AppState {
   int freelanceWeekCosts(DateTime week, {DateTime? before}) =>
       freelanceWeekCostList(week, before: before).fold(0, (a, t) => a + t.amount);
 
+  /// Paid to the weekly party for [week] (chosen as its week when paying), up
+  /// to [before]: it comes off the week's running total at its time, like an expense.
+  List<Txn> freelanceWeekPaidList(DateTime week, {DateTime? before}) {
+    final ymd = _ymd(freelanceWeekOf(week));
+    return txns
+        .where(
+          (t) =>
+              t.id.startsWith('pay-') &&
+              t.id.contains('-wk$ymd-') &&
+              !isFreelanceCost(t) &&
+              (before == null || costTime(t).isBefore(before)),
+        )
+        .toList()
+      ..sort((a, b) => costTime(a).compareTo(costTime(b)));
+  }
+
+  /// The week a payment is for (from its id), else its date's.
+  static DateTime paymentWeek(Txn t) {
+    final m = RegExp(r'-wk(\d{4})(\d{2})(\d{2})-').firstMatch(t.id);
+    return m == null
+        ? freelanceWeekOf(t.date)
+        : freelanceWeekOf(DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)));
+  }
+
+  int freelanceWeekPaid(DateTime week, {DateTime? before}) =>
+      freelanceWeekPaidList(week, before: before).fold(0, (a, t) => a + t.amount);
+
+  /// Moves a payment to another week (this one or the one before): the same
+  /// amount, account, day and time, under the other week.
+  Future<void> movePaymentToWeek(Txn p, DateTime week) async {
+    final at = costTime(p);
+    final fee = hasFee(p.id);
+    await deleteTxn(p.id);
+    final id = await payFreelanceWeek(p.amount, p.accountId, p.date, week: week, fee: fee);
+    if (id != null) await setPref('cost_at_$id', at.toIso8601String());
+  }
+
   /// The expenses themselves, oldest first.
   List<Txn> freelanceWeekCostList(DateTime week, {DateTime? before}) {
     final w = freelanceWeekOf(week);

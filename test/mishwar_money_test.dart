@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_finance/ui/freelance_screen.dart' show weekTamam;
+import 'package:my_finance/ui/freelance_screen.dart' show freelancePayMessage, weekTamam;
 import 'package:my_finance/data/db.dart';
 import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
@@ -872,14 +872,31 @@ void main() {
     expect(a.mine + a.his + a.specialists, a.received, reason: 'every riyal goes to someone');
     expect(a.costs, 3500);
     expect(a.left, a.due - a.paid);
-    // Paid for this week: taken off in the card and in a third line of the text.
-    await s.payFreelanceWeek(1000, cash, at, week: week);
+    // Paid for this week: it comes off at its time, like an expense.
+    await s.payFreelanceWeek(1000, cash, at.add(const Duration(minutes: 5)), week: week);
     final b = s.weekAccount(m, week);
     expect(b.paid, 1000);
     expect(b.left, b.due - 1000);
-    final paidText = weekTamam(w, 0, costs: 0, paid: b.paid);
-    expect(paidText.split('\n'), hasLength(3));
-    expect(paidText.split('\n').last, contains('-10='));
+    expect(s.freelanceWeekPaid(week), 1000);
+    expect(s.freelanceWeekPaid(week, before: at.subtract(const Duration(days: 1))), 0);
+    final paidText = weekTamam(
+      w,
+      0,
+      costs: s.freelanceWeekCosts(week) + b.paid - s.manualWeeklyBefore(week, DateTime(9999)),
+    );
+    expect(paidText.split('\n'), hasLength(2));
+    expect(paidText.split('\n').first, endsWith('= ${((a.due - 1000) / 100).toStringAsFixed(0)}'));
+    // Its own message: the week's total before it, less the payment.
+    final p = s.freelanceWeekPaidList(week).single;
+    final running = s.weekRunningBefore(m, s.costTime(p));
+    expect(
+      freelancePayMessage(s, m, p).split('\n').skip(1).join('|'),
+      '${running ~/ 100}|-10|= ${(running - 1000) ~/ 100}',
+    );
+    // Moved to the week before: no longer this week's.
+    await s.movePaymentToWeek(p, week.subtract(const Duration(days: 7)));
+    expect(s.freelanceWeekPaid(week), 0);
+    expect(s.freelanceWeekPaid(week.subtract(const Duration(days: 7))), 1000);
   });
 
   test('on salary but part of a service in cash: that part is paid now, the rest stays on the account', () async {

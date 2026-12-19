@@ -1430,8 +1430,8 @@ void main() {
     await settle(tester);
     await tester.drag(vscroll, const Offset(0, -250));
     await settle(tester);
-    expect(find.textContaining('650+200=850'), findsOneWidget);
-    expect(find.textContaining('850-500=350'), findsOneWidget);
+    expect(find.textContaining('تمام الاسبوع: 160-(10×1)= 150'), findsOneWidget);
+    expect(find.textContaining('150+200=350'), findsOneWidget);
     await shot(tester, 'week-card-2');
   });
 }

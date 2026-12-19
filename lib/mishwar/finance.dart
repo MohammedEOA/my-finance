@@ -101,7 +101,9 @@ extension TripMoney on AppState {
     return freelanceWeekCostList(
           TripMoney.weekOfMoment(at),
           before: at,
-        ).where((cost) => !ownCharges.contains(cost.id)).fold(0, (total, cost) => total + cost.amount) -
+        ).where((cost) => !ownCharges.contains(cost.id)).fold(0, (total, cost) => total + cost.amount) +
+        // Paid for the week before this moment comes off like an expense.
+        freelanceWeekPaid(TripMoney.weekOfMoment(at), before: at) -
         manualWeeklyBefore(TripMoney.weekOfMoment(at), at);
   }
 
@@ -155,7 +157,8 @@ extension TripMoney on AppState {
   int weekRunningBefore(MishwarStore store, DateTime at, {String? except}) {
     final week = weekOfMoment(at);
     return store.weekTotalBefore(at, weekOfMoment) -
-        freelanceWeekCosts(week, before: at) +
+        freelanceWeekCosts(week, before: at) -
+        freelanceWeekPaid(week, before: at) +
         manualWeeklyBefore(week, at, except: except);
   }
 

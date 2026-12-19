@@ -267,10 +267,9 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
                       text: weekTamam(
                         trips.weekTrips(_week),
                         before,
-                        // Receipts typed by hand count like the trips (as in each trip's message).
-                        costs: weekCosts - s.manualWeeklyBefore(_week, DateTime(9999)),
-                        // Paid for this week (chosen as its week when paying).
-                        paid: account.paid,
+                        // Receipts typed by hand count like the trips (as in each trip's message);
+                        // what was paid for this week came off at its time, like an expense.
+                        costs: weekCosts + account.paid - s.manualWeeklyBefore(_week, DateTime(9999)),
                       ),
                     )
                   else if (shown != null && weekly.isNotEmpty) ...[
@@ -360,18 +359,87 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
   );
 
   /// A payment to the weekly party: delete it (it goes back to what is owed).
+  /// One payment: copy its message, count it for another week, or delete it.
   Future<void> _paymentSheet(BuildContext context, Txn p) async {
     final s = context.read<AppState>();
-    if (!await mayTouch(context, p) || !context.mounted) return;
-    if (await confirm(
-      context,
-      'حذف هذا السداد؟',
-      '${formatMoney(p.amount)} بتاريخ ${formatShortDate(p.date)}: يُحذف ويرجع المبلغ إلى المستحق وإلى رصيد الحساب.',
-      yes: 'حذف',
-      danger: true,
-    )) {
-      await s.deleteTxn(p.id);
-      showMessage('حُذف السداد');
+    MishwarStore? trips;
+    try {
+      trips = context.read<MishwarStore>();
+    } on ProviderNotFoundException {
+      trips = null;
+    }
+    final arrears = Freelance.isArrearsPayment(p);
+    final week = Freelance.paymentWeek(p);
+    final thisWeek = freelanceWeekOf(freelanceWorkDay(s.costTime(p)));
+    final other = week == thisWeek ? thisWeek.subtract(const Duration(days: 7)) : thisWeek;
+    final text = arrears ? '' : freelancePayMessage(s, trips, p);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (b) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Text(arrears ? 'سداد متأخرات' : 'سداد أسبوع ${weekLabel(week)}', style: Theme.of(b).textTheme.titleMedium),
+              Text('${formatMoney(p.amount)} · ${s.account(p.accountId)?.name ?? ''} · ${formatShortDate(p.date)}'),
+              if (!arrears) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(b).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SelectableText(text, style: Theme.of(b).textTheme.bodyLarge),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.pop(b, 'copy'),
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('نسخ الرسالة'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.pop(b, 'move'),
+                  icon: const Icon(Icons.swap_horiz, size: 18),
+                  label: Text(
+                    other.isBefore(week) ? 'احسبه على الأسبوع الماضي (${weekLabel(other)})' : 'احسبه على هذا الأسبوع',
+                  ),
+                ),
+              ],
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Theme.of(b).colorScheme.error),
+                onPressed: () => Navigator.pop(b, 'delete'),
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('حذف'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!context.mounted || choice == null) return;
+    switch (choice) {
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: text));
+        showMessage('نُسخت الرسالة');
+      case 'move':
+        if (!await mayTouch(context, p) || !context.mounted) return;
+        await s.movePaymentToWeek(p, other);
+        showMessage('صار السداد على أسبوع ${weekLabel(other)}');
+      case 'delete':
+        if (!await mayTouch(context, p) || !context.mounted) return;
+        if (await confirm(
+          context,
+          'حذف هذا السداد؟',
+          '${formatMoney(p.amount)} بتاريخ ${formatShortDate(p.date)}: يُحذف ويرجع المبلغ إلى المستحق وإلى رصيد الحساب.',
+          yes: 'حذف',
+          danger: true,
+        )) {
+          await s.deleteTxn(p.id);
+          showMessage('حُذف السداد');
+        }
     }
   }
 
@@ -519,13 +587,26 @@ class _FreelanceScreenState extends State<FreelanceScreen> {
     if (ok != true) return;
     final now = freelanceWorkDay(DateTime.now());
     final withFee = fee && s.sendFeeFor(account, 1) != null;
+    final String? id;
     switch (choice) {
       case 'arrears':
-        await s.payFreelanceWeek(arrears, account!, now, arrearsBefore: latest.start, fee: withFee);
+        id = await s.payFreelanceWeek(arrears, account!, now, arrearsBefore: latest.start, fee: withFee);
       case 'amount':
-        await s.payFreelanceWeek(parseMoney(amount.text)!, account!, now, week: latest.start, fee: withFee);
+        id = await s.payFreelanceWeek(parseMoney(amount.text)!, account!, now, week: latest.start, fee: withFee);
       default:
-        await s.payFreelanceWeek(latest.left, account!, now, week: latest.start, fee: withFee);
+        id = await s.payFreelanceWeek(latest.left, account!, now, week: latest.start, fee: withFee);
+    }
+    // Like an expense: its message is copied (the week's total less the payment).
+    final paid = id == null ? null : s.txns.where((t) => t.id == id).firstOrNull;
+    if (paid != null && choice != 'arrears' && context.mounted) {
+      MishwarStore? trips;
+      try {
+        trips = context.read<MishwarStore>();
+      } on ProviderNotFoundException {
+        trips = null;
+      }
+      await Clipboard.setData(ClipboardData(text: freelancePayMessage(s, trips, paid)));
+      showMessage('سُجّل السداد ونُسخت رسالته');
     }
     hapticOk();
   }
@@ -970,21 +1051,14 @@ class ClientsScreen extends StatelessWidget {
 
 /// Two lines: the week's total after expenses, less the fixed extras,
 /// then the amount including the outstanding balance from before this week.
-/// With [paid] for this week, a third line takes it off.
-String weekTamam(
-  ({int sessions, int total, int bonus, int withBonus}) w,
-  int before, {
-  int costs = 0,
-  int paid = 0,
-}) {
+/// [costs] holds the expenses and what was paid for the week (each came off at its time).
+String weekTamam(({int sessions, int total, int bonus, int withBonus}) w, int before, {int costs = 0}) {
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   final total = w.total - costs;
   final afterBonus = total - w.bonus * w.withBonus;
-  final all = afterBonus + before;
   return [
     'تمام الاسبوع: ${n(total)}-(${n(w.bonus)}×${w.withBonus})= ${n(afterBonus)}',
-    '${n(afterBonus)}+${n(before)}=${n(all)}',
-    if (paid != 0) '${n(all)}-${n(paid)}=${n(all - paid)}',
+    '${n(afterBonus)}+${n(before)}=${n(afterBonus + before)}',
   ].join('\n');
 }
 
@@ -1049,9 +1123,33 @@ String freelanceCostMessage(AppState s, MishwarStore? trips, String name, int v,
                   (t.doneAt ?? t.createdAt).isBefore(at),
             )
             .fold(0, (a, t) => a + t.remaining);
-  final before = sessions - s.freelanceWeekCosts(week, before: at);
+  final before = trips == null
+      ? sessions - s.freelanceWeekCosts(week, before: at)
+      : s.weekRunningBefore(trips, at);
   String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
   return '$name ${n(v)}\n${n(before)}\n-${n(v)}\n= ${n(before - v)}';
+}
+
+/// The message of a payment to the weekly party: the week's total before it,
+/// less the payment (like an expense's).
+/// A payment made after its week ended counts at that week's end.
+String freelancePayMessage(AppState s, MishwarStore? trips, Txn p) {
+  final week = Freelance.paymentWeek(p);
+  final at = s.costTime(p);
+  final weekEnd = week.add(const Duration(days: 7, hours: 4)).subtract(const Duration(seconds: 1));
+  final end = at.isAfter(weekEnd) ? weekEnd : at;
+  final earlierPaid = s
+      .freelanceWeekPaidList(week)
+      .where((x) => x.id != p.id && s.costTime(x).isBefore(at))
+      .fold(0, (a, x) => a + x.amount);
+  final before = trips == null
+      ? 0
+      : trips.weekTotalBefore(end, TripMoney.weekOfMoment) -
+            s.freelanceWeekCosts(week, before: end) -
+            earlierPaid +
+            s.manualWeeklyBefore(week, end);
+  String n(int h) => (h / 100).toStringAsFixed(h % 100 == 0 ? 0 : 2);
+  return 'سداد ${s.freelanceWeekly} ${n(p.amount)}\n${n(before)}\n-${n(p.amount)}\n= ${n(before - p.amount)}';
 }
 
 /// One expense of the week: copy its message, edit it, or delete it.
