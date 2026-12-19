@@ -202,7 +202,7 @@ const defaultCustomerTemplateEn = '''Assalam alaikum,
 This is the driver of the spa services. You have an appointment for: {service}
 
 ⏰ Time: {time}
-📍 Location: {district}
+📍 Location: {district} district
 💵 Amount: {amount} SAR
 Payment on arrival (cash or bank transfer)
 🏢 Please send the house number or a photo of the house.''';

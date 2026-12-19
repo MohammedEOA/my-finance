@@ -946,6 +946,16 @@ class _DistrictCardState extends State<_DistrictCard> {
                 ),
                 const SizedBox(height: 8),
                 FieldText(
+                  value: s.districtEn(x),
+                  label: 'الاسم بالإنجليزي (لرسالة العميل)',
+                  ltr: true,
+                  onChanged: (v) {
+                    x.en = v.trim();
+                    save();
+                  },
+                ),
+                const SizedBox(height: 8),
+                FieldText(
                   value: x.polyText,
                   label: 'حدود الحي ($n نقطة، سطر لكل نقطة)',
                   ltr: true,

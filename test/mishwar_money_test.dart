@@ -8,7 +8,8 @@ import 'package:my_finance/data/models.dart';
 import 'package:my_finance/mishwar/finance.dart';
 import 'package:my_finance/mishwar/geo.dart';
 import 'package:my_finance/mishwar/messages.dart';
-import 'package:my_finance/mishwar/english.dart' show customerMessageEn, defaultCustomerTemplateEn, lengthEn, specialistMessage;
+import 'package:my_finance/mishwar/english.dart'
+    show customerMessageEn, defaultCustomerTemplateEn, lengthEn, specialistMessage;
 import 'package:my_finance/mishwar/models.dart';
 import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/smart.dart';
@@ -64,10 +65,14 @@ void main() {
         Job(name: 'حمام مغربي', serviceIds: ['s2'], hours: 1, sids: ['b'], people: 2),
       ],
     )..syncJobs();
-    final m = customerMessageEn(defaultCustomerTemplateEn, d, 'الروضة', services: services);
+    final ready = readyDistrictEnglish([
+      {'name': 'الروضة', 'aliases': 'روضة', 'en': 'Ar Rawdah Dist.'},
+    ]);
+    expect(ready[norm('روضة')], 'Ar Rawdah');
+    final m = customerMessageEn(defaultCustomerTemplateEn, d, ready[norm('الروضة')]!, services: services);
     expect(m, contains('appointment for: Massage (1.5 hours) + Moroccan bath (2 persons)'));
     expect(m, contains('⏰ Time: 9:15 pm'));
-    expect(m, contains('📍 Location: الروضة'));
+    expect(m, contains('📍 Location: Ar Rawdah district'));
     expect(m, contains('💵 Amount: 450 SAR'));
     expect(m, contains('Payment on arrival'));
     d.prepaid = true;

@@ -115,7 +115,30 @@ class MishwarStore extends ChangeNotifier {
         _read(Map<String, dynamic>.from(jsonDecode(raw) as Map));
       } catch (_) {}
     }
+    try {
+      readyEnglish = readyDistrictEnglish(await jeddahDistricts());
+    } catch (_) {}
     notifyListeners();
+  }
+
+  /// English names of the ready-made districts, by their Arabic names.
+  Map<String, String> readyEnglish = {};
+
+  /// The English of a district: as he spelled it, else the ready-made list's,
+  /// else its Arabic name.
+  String districtEn(District d) {
+    if (d.en.trim().isNotEmpty) return d.en.trim();
+    for (final n in d.names) {
+      final e = readyEnglish[norm(n)];
+      if (e != null) return e;
+    }
+    return d.name;
+  }
+
+  String districtNameEn(Dest d) {
+    final x = district(d.districtId);
+    if (x != null) return districtEn(x);
+    return readyEnglish[norm(d.districtGuess)] ?? d.districtGuess;
   }
 
   void _read(Map<String, dynamic> j) {
@@ -1788,7 +1811,7 @@ class MishwarStore extends ChangeNotifier {
   ];
 
   String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d), services: services);
-  String customerMsgEn(Dest d) => customerMessageEn(customerTemplateEn, d, districtName(d), services: services);
+  String customerMsgEn(Dest d) => customerMessageEn(customerTemplateEn, d, districtNameEn(d), services: services);
 
   /// The trips of a freelance [week] (arrived): how many, what they add
   /// before the fixed extra, and the fixed extra of each.
@@ -1936,6 +1959,19 @@ class SavedDraft {
     at: DateTime.tryParse('${j['at']}') ?? DateTime.now(),
     order: ParsedOrder.fromJson(Map<String, dynamic>.from((j['order'] as Map?) ?? const {})),
   );
+}
+
+/// «Az Zomorod Dist.» → «Az Zomorod», by each Arabic name and alias.
+Map<String, String> readyDistrictEnglish(List<dynamic> list) {
+  final out = <String, String>{};
+  for (final e in list.cast<Map>()) {
+    final en = '${e['en'] ?? ''}'.replaceAll(RegExp(r'\s*Dist\.?$'), '').trim();
+    if (en.isEmpty) continue;
+    for (final n in ['${e['name'] ?? ''}', ...'${e['aliases'] ?? ''}'.split(RegExp('[,،]'))]) {
+      if (n.trim().isNotEmpty) out[norm(n)] = en;
+    }
+  }
+  return out;
 }
 
 /// The ready-made districts of Jeddah with their boundaries.

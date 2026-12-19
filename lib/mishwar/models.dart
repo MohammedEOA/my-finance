@@ -185,6 +185,9 @@ class District {
   String name;
   String aliases;
 
+  /// Its name in English as he spells it ('' = from the ready-made list).
+  String en;
+
   /// Its own price, used when it has no category.
   int price; // halalas
   String polyText;
@@ -197,7 +200,15 @@ class District {
   bool get special => tier == specialTier;
   bool get sorted => hasTier || special;
 
-  District({required this.id, this.name = '', this.aliases = '', this.price = 0, this.polyText = '', this.tier = -1});
+  District({
+    required this.id,
+    this.name = '',
+    this.aliases = '',
+    this.en = '',
+    this.price = 0,
+    this.polyText = '',
+    this.tier = -1,
+  });
 
   /// Its delivery price with the category prices [tierPrices].
   int priceWith(List<int> tierPrices) => hasTier && tier < tierPrices.length ? tierPrices[tier] : price;
@@ -210,6 +221,7 @@ class District {
     'id': id,
     'name': name,
     'aliases': aliases,
+    if (en.isNotEmpty) 'en': en,
     'price': price,
     'polyText': polyText,
     'tier': tier,
@@ -219,6 +231,7 @@ class District {
     id: j['id'] as String,
     name: (j['name'] ?? '') as String,
     aliases: (j['aliases'] ?? '') as String,
+    en: (j['en'] ?? '') as String,
     price: (j['price'] as num?)?.toInt() ?? 0,
     polyText: (j['polyText'] ?? '') as String,
     tier: (j['tier'] as num?)?.toInt() ?? -1,
