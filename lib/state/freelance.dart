@@ -146,6 +146,8 @@ extension Freelance on AppState {
     final parts = <String, Map<String, Txn>>{};
     final ins = <String, List<Txn>>{}, pays = <String, List<Txn>>{};
     for (final t in txns) {
+      // A bank transfer fee (`fee-<id>`) is an expense of its own, not a part of the receipt.
+      if (t.id.startsWith('fee-')) continue;
       final m = _keyRe.firstMatch(t.id);
       if (m == null) continue;
       final k = m.group(1)!;

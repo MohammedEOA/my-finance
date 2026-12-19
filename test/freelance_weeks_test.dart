@@ -31,6 +31,31 @@ void main() {
     firstName: 'المكتب',
   );
 
+  test('a transfer fee for paying the specialist is not counted as paid to them', () async {
+    final key = await s.saveFreelance(
+      total: 50000,
+      accountId: bank,
+      incomeCategoryId: cat,
+      date: DateTime(2026, 12, 19),
+      second: 20000,
+      secondName: 'أم علي',
+    );
+    final pay = s.txns.firstWhere((t) => t.id.startsWith('pay-') && t.id.endsWith('-fl2-$key'));
+    await s.saveTxn(
+      Txn(
+        id: 'fee-${pay.id}',
+        kind: TxnKind.expense,
+        amount: 115,
+        accountId: bank,
+        categoryId: s.categoriesOf(TxnKind.expense).first.id,
+        date: pay.date,
+      ),
+    );
+    final r = s.freelanceReceipts.firstWhere((r) => r.id == key);
+    expect(r.secondPart, 20000);
+    expect(r.secondIns, hasLength(1));
+  });
+
   test('a week runs Saturday to Thursday; Friday starts the next one', () {
     final sat = DateTime(2026, 11, 14); // Saturday
     expect(freelanceWeekOf(sat), sat);
