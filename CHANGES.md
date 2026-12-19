@@ -7,6 +7,9 @@
 - fee_default في prefs: مفتاح في RecurringForm وDebtForm؛ FeeChip في نافذة سداد الفاتورة وسداد العمل الحر.
 - §فلاتر المختصين (الخدمة من prices، الجنس، الجنسية).
 - §split في بطاقة تعديل المشوار المنتهي.
+- §منصرف جديد: التاريخ مفتوح ثلاثة أشهر، والأسبوع من التاريخ.
+- §WeekAccount (finance.dart) لبطاقة الأسبوع: نفس أرقام weekTamam؛ النص تحت ExpansionTile مع نسخ وواتساب.
+- §Specialist.cashParts → TripSpec.cash/nowPart/laterPart (paidNow/deferred، التحويلات، الرسالة).
 
 ## 0.9.52 (2026-12-15, بنافذة منبثقة)
 - §passThrough(transfers:): رسوم تحويل لكل مختص يُدفع من حساب غير نقدي (sendFeeFor) في fee-<payId>.
