@@ -131,7 +131,19 @@ SharedTo takeShared(BuildContext context, String text) {
     return SharedTo.trip;
   }
   OrderDraft.fill(text);
+  // A new trip beside the open ones, else its page moves on to them.
+  s.startNewTrip();
   return SharedTo.order;
+}
+
+/// Takes [text] and shows where it went: a new trip's page, or the open
+/// trip's. A page already open that took it («إضافة مشوار», «هذا ما فهمته»)
+/// stays.
+void openShared(BuildContext context, String text) {
+  final to = takeShared(context, text);
+  if (to == SharedTo.here) return;
+  Navigator.of(context).popUntil((r) => r.isFirst);
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => TripScreen(add: to == SharedTo.order)));
 }
 
 /// «المشاوير»: with [add], a new trip (or a draft to finish); otherwise the
@@ -192,7 +204,8 @@ class _TripScreenState extends State<TripScreen> {
       if (s.active != null && !_left) {
         _left = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
+          // (Not a page already closed, still sliding away.)
+          if (mounted && (ModalRoute.of(context)?.isActive ?? true)) {
             Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const TripScreen()));
           }
         });
@@ -208,7 +221,10 @@ class _TripScreenState extends State<TripScreen> {
       at = 0;
       if (open.isNotEmpty) {
         final id = open.first.id;
-        WidgetsBinding.instance.addPostFrameCallback((_) => s.showTrip(id));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          // Not while leaving for «إضافة مشوار»: that would take it back here.
+          if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) s.showTrip(id);
+        });
       }
     }
     _pages ??= PageController(initialPage: at);

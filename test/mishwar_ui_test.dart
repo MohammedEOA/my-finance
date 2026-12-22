@@ -470,6 +470,41 @@ void main() {
     OrderDraft.message.clear();
   });
 
+  testWidgets('a place shared while a trip is open opens a new trip with the link in it', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    const link = 'https://www.google.com/maps/@24.77,46.60,17z';
+    await tester.runAsync(() => m.addOrder('0551234567\nمساج\n300 ريال\nسارة', link));
+    expect(m.openTrips, hasLength(1));
+    await show(tester, s, m, const Scaffold(body: SizedBox(key: ValueKey('home'))));
+    final home = tester.element(find.byKey(const ValueKey('home')));
+
+    Future<void> shareAndCheck() async {
+      openShared(home, link);
+      await settle(tester);
+      await settle(tester);
+      expect(find.text('إضافة مشوار'), findsOneWidget);
+      expect(find.text('المشاوير المفتوحة'), findsNothing);
+      expect(find.widgetWithText(TextField, link), findsOneWidget);
+      expect(m.openTrips, hasLength(1), reason: 'the open trip stays as it was');
+    }
+
+    // From another page of the app.
+    await shareAndCheck();
+    await shot(tester, 'share-new-trip');
+
+    // Back, then with the open trips on screen (it must not return to them).
+    Navigator.of(home).popUntil((r) => r.isFirst);
+    await settle(tester);
+    OrderDraft.location.clear();
+    Navigator.of(home).push(MaterialPageRoute<void>(builder: (_) => const TripScreen()));
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('المشاوير المفتوحة'), findsOneWidget);
+    expect(m.active, isNotNull);
+    await shareAndCheck();
+    OrderDraft.location.clear();
+  });
+
   test('only the owner sees «العمل الحر», even empty', () async {
     var (s, _) = await seeded(user: 'sara');
     expect(s.showFreelance, isFalse);
