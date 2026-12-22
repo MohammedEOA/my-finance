@@ -2,6 +2,12 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.57 (2026-12-22)
+- الإنجليزية: lib/i18n (Lang/tr، Text وInputDecoration)، assets/i18n/en.json، ترجمة البيانات بـ google_mlkit_translation (meta tr_cache/tr_fix)، LanguageScreen.
+- §openShared/takeShared: startNewTrip قبل فتح «إضافة مشوار»؛ TripScreen لا يعيد المشوار المفتوح إلا وهو الصفحة الظاهرة.
+- §أزرار العميل على صفّين.
+- §District.en وdistrictNameEn في customerMsgEn.
+
 ## 0.9.56 (2026-12-19)
 - §store.replaceSpecInTrip: زر «تغيير» في _specTile (البديل يأخذ sids في الخدمات، specAmount/specCash/later).
 - §customerMessageEn + tpl_customer_en (english.dart: destServicesEn، timeEn)؛ زر EN بجوار «رسالة الموعد».
