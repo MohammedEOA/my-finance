@@ -913,7 +913,7 @@ class MishwarStore extends ChangeNotifier {
 
   /// «أرجع المختصين ثم المشوار التالي»: one route from this customer, past the
   /// homes of the specialists not going on to [next], then [next]'s pickups
-  /// and customer. Those going on stay in the car.
+  /// and customer (not one opened [byLink]). Those going on stay in the car.
   List<LatLng> returnThenNext(Trip t, Trip next) {
     final from = returnOrigin(t);
     final going = {for (final x in next.specs) x.sid};
@@ -921,7 +921,7 @@ class MishwarStore extends ChangeNotifier {
       for (final x in t.specs)
         if (!going.contains(x.sid)) ?backLoc(x),
     ];
-    final ahead = _routePoints(next, inCar: {for (final x in t.specs) x.sid}, drops: false);
+    final ahead = _routePoints(next, inCar: {for (final x in t.specs) x.sid}, drops: false, links: false);
     return [?from, ...bestOrder(homes, (p) => p, origin: from), ...ahead];
   }
 
@@ -1774,14 +1774,16 @@ class MishwarStore extends ChangeNotifier {
   }
 
   /// [inCar]: specialists already with me (from the trip before), not picked up.
-  List<LatLng> _routePoints(Trip t, {Set<String> inCar = const {}, bool drops = true}) => [
+  /// Without [links], customers opened [byLink] are left out.
+  List<LatLng> _routePoints(Trip t, {Set<String> inCar = const {}, bool drops = true, bool links = true}) => [
     if (drops) ...dropsFirst(t),
     for (var i = 0; i < t.specs.length; i++) ...[
       if (t.via != null && t.viaAt == i) t.via!,
       if (!carried(t).contains(t.specs[i].sid) && !inCar.contains(t.specs[i].sid)) ?pickLoc(t.specs[i]),
     ],
     if (t.via != null && t.viaAt >= t.specs.length) t.via!,
-    for (final d in t.dests) ?d.loc,
+    for (final d in t.dests)
+      if (links || !byLink(d)) ?d.loc,
   ];
 
   (String url, List<String> missing) route(Trip t, {LatLng? from}) {
@@ -1797,17 +1799,24 @@ class MishwarStore extends ChangeNotifier {
     for (var i = 0; i < t.dests.length; i++) {
       final l = t.dests[i].loc;
       // Only approximate: its own link is opened instead (see [approxDests]).
-      if (l != null && l.approx && findUrl(t.dests[i].locRaw).isNotEmpty) continue;
+      if (byLink(t.dests[i])) continue;
       l == null ? miss.add(t.dests.length > 1 ? 'العميل ${i + 1}' : 'العميل') : pts.add(l);
     }
-    return (routeUrl(pts, origin: from), miss);
+    return (routeUrl(pts, origin: from?.approx == true ? null : from), miss);
   }
+
+  /// [d]'s spot is only approximate (it can be km away) and their link is
+  /// there: the link is opened, never the spot.
+  bool byLink(Dest d) => d.loc != null && d.loc!.approx && findUrl(d.locRaw).isNotEmpty;
+
+  /// What opens the way to [d] in Google Maps ('' when their place is unknown).
+  String destUrl(Dest d) => d.loc == null || byLink(d) ? findUrl(d.locRaw) : routeUrl([d.loc!]);
 
   /// Customers whose spot is only approximate: the route stops before them,
   /// and their link is opened as it is, exactly as Maps shows it.
   List<Dest> approxDests(Trip t) => [
     for (final d in t.dests)
-      if (d.loc != null && d.loc!.approx && findUrl(d.locRaw).isNotEmpty) d,
+      if (byLink(d)) d,
   ];
 
   String customerMsg(Dest d) => customerMessage(customerTemplate, d, districtName(d), services: services);

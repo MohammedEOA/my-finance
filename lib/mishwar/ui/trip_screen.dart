@@ -604,8 +604,10 @@ class _TripScreenState extends State<TripScreen> {
   String _legUrl(MishwarStore s, Trip t, TripSpec sp) {
     final i = t.specs.indexOf(sp);
     final from = s.pickLoc(sp);
-    final to = t.dests.where((x) => x.loc != null).firstOrNull?.loc;
+    final dest = t.dests.where((x) => x.loc != null).firstOrNull;
+    final to = dest?.loc;
     if (from == null || to == null) return '';
+    if (s.byLink(dest!)) return s.destUrl(dest);
     return routeUrl([for (var k = i + 1; k < t.specs.length; k++) ?s.pickLoc(t.specs[k]), to], origin: from);
   }
 
@@ -2926,7 +2928,9 @@ class _OrderReviewSheetState extends State<OrderReviewSheet> {
                         deleteButtonTooltipMessage: 'افتحه في الخرائط',
                         onDeleted: x.loc == null
                             ? null
-                            : () => openLink('https://maps.google.com/?q=${x.loc!.lat},${x.loc!.lng}'),
+                            : () => openLink(
+                                s.byLink(x) ? s.destUrl(x) : 'https://maps.google.com/?q=${x.loc!.lat},${x.loc!.lng}',
+                              ),
                         selected: p.loc != null && x.loc != null && distanceKm(p.loc!, x.loc!) < 0.15,
                         onSelected: (_) => setState(() {
                           _locGen++;
@@ -3065,17 +3069,18 @@ class _SessionCardState extends State<SessionCard> {
     final so = _elapsedMinutes;
     _displayedMinutes = so;
     final over = so - t.plannedMinutes;
-    final at = t.dests.where((d) => d.loc != null).lastOrNull?.loc;
+    final s = context.read<MishwarStore>();
+    final way = t.dests.map(s.destUrl).where((u) => u.isNotEmpty).lastOrNull;
     return Section(
       title: 'جلسة مشوار ${t.no}',
       badge: const Pill('الجلسة الجارية', Color(0xFF2E7D32)),
       accent: const Color(0xFF0B7A5F).withValues(alpha: 0.5),
-      trailing: at == null
+      trailing: way == null
           ? null
           : IconButton(
               tooltip: tr('الطريق إلى موقع الجلسة'),
               icon: const Icon(Icons.directions),
-              onPressed: () => openLink(routeUrl([at])),
+              onPressed: () => openLink(way),
             ),
       children: [
         Text('بدأت ${clockText(t.doneAt!)} · المحددة ${minutesText(t.plannedMinutes)}'),
@@ -3448,7 +3453,7 @@ Future<void> endSession(BuildContext context, Trip t) async {
   // Both: one route, the specialists home and on to the next trip.
   final after = choice == 'both' ? s.openTrips.where((o) => o.id != t.id).firstOrNull : null;
   final way = after == null ? stops : s.returnThenNext(t, after).skip(origin == null ? 0 : 1).toList();
-  final route = back2 && way.isNotEmpty ? routeUrl(way, origin: origin) : null;
+  final route = back2 && way.isNotEmpty ? routeUrl(way, origin: origin?.approx == true ? null : origin) : null;
   void openWay() {
     if (route != null) unawaited(openRoute(route));
   }

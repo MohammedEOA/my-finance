@@ -142,6 +142,33 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('the way back to a session opens the link of an approximate customer', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    final opened = <String>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      opened.add('${(call.arguments as Map)['url']}');
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    const link = 'https://maps.app.goo.gl/xEiHs4E4Ri2R37Z6A';
+    final now = DateTime.now();
+    final t = Trip(
+      id: 'approx',
+      no: 1,
+      createdAt: now,
+      done: true,
+      doneAt: now,
+      dests: [Dest(id: 'd', locRaw: link, loc: const LatLng(21.4966, 39.2505, approx: true))],
+    );
+    m.trips.add(t);
+    await show(tester, s, m, Scaffold(body: SingleChildScrollView(child: SessionCard(trip: t))));
+    await tester.tap(find.byTooltip('الطريق إلى موقع الجلسة'));
+    await settle(tester);
+    expect(opened, [link]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('late reasons: set up once, picked for a late trip, changed from its page', (tester) async {
     final (s, m) = (await tester.runAsync(seeded))!;
     m.addExcuse(arrive: true);

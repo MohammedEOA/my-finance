@@ -884,6 +884,13 @@ void main() {
     expect(url, isNot(contains('21.4966')));
     expect(missing, isNot(contains('العميل')), reason: 'not missing: opened from its link');
     expect(m.approxDests(t).single.id, 'd');
+    // The way back to the session, and the route on to this trip as the next one.
+    expect(m.destUrl(t.dests.single), 'https://maps.app.goo.gl/xEiHs4E4Ri2R37Z6A');
+    expect(m.returnThenNext(trip(), t).map((p) => p.text), isNot(contains(t.dests.single.loc!.text)));
+    // An exact spot still opens as directions.
+    final exact = Dest(id: 'e', locRaw: 'https://maps.app.goo.gl/x', loc: const LatLng(21.5, 39.2));
+    expect(m.destUrl(exact), contains('destination=21.5'));
+    expect(m.destUrl(Dest(id: 'n')), isEmpty);
   });
 
   test('specialists paid now from a bank account: a transfer fee for each, gone with the trip', () async {
