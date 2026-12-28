@@ -683,13 +683,14 @@ class BudgetTile extends StatelessWidget {
     final s = context.watch<AppState>();
     final c = s.category(budget.categoryId);
     final spent = s.spentIn(budget.categoryId, DateTime.now());
-    final ratio = spent / budget.amount;
-    final color = ratio >= 1
+    final limit = s.limitIn(budget.categoryId, DateTime.now()) ?? budget.amount;
+    final ratio = spent / limit;
+    final color = ratio > 1
         ? expenseColor
         : ratio >= 0.8
         ? Colors.orange
         : incomeColor;
-    final left = budget.amount - spent;
+    final left = limit - spent;
     return Card(
       child: ListTile(
         onTap: onTap,
@@ -713,7 +714,7 @@ class BudgetTile extends StatelessWidget {
           ],
         ),
         trailing: Text(
-          '${formatMoney(spent, withCurrency: false)}\nمن ${formatMoney(budget.amount, withCurrency: false)}',
+          '${formatMoney(spent, withCurrency: false)}\nمن ${formatMoney(limit, withCurrency: false)}',
           textAlign: TextAlign.end,
           style: Theme.of(context).textTheme.bodySmall,
         ),

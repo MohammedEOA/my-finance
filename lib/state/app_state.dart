@@ -790,34 +790,44 @@ class AppState extends ChangeNotifier with FinanceQueries {
           .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId && !isAdjustment(t))
           .fold(0, (s, t) => s + t.amount);
 
+  /// A category's limit in [month]: the one set for every month, or the amount
+  /// written by hand for that month when it is higher (null: no limit).
+  int? limitIn(String? categoryId, DateTime month) {
+    final limit = budgetFor(categoryId)?.amount;
+    if (limit == null) return null;
+    final hand = planFixed('c:$categoryId', month) ?? 0;
+    return hand > limit ? hand : limit;
+  }
+
   /// Budgets at or above 80% this month, most used first.
   List<(Budget, int)> budgetsNearLimit() {
     final now = DateTime.now();
     final list = [
       for (final b in budgets)
-        if (spentIn(b.categoryId, now) >= b.amount * 0.8) (b, spentIn(b.categoryId, now)),
-    ]..sort((a, b) => (b.$2 / b.$1.amount).compareTo(a.$2 / a.$1.amount));
-    return list;
+        if (spentIn(b.categoryId, now) >= limitIn(b.categoryId, now)! * 0.8) (b, spentIn(b.categoryId, now)),
+    ];
+    double used((Budget, int) x) => x.$2 / limitIn(x.$1.categoryId, now)!;
+    return list..sort((a, b) => used(b).compareTo(used(a)));
   }
 
   void _checkBudget(Txn t, int before) {
     if (t.kind != TxnKind.expense || t.categoryId == null) return;
-    final b = budgetFor(t.categoryId);
-    if (b == null) return;
     final now = DateTime.now();
+    final limit = limitIn(t.categoryId, now);
+    if (limit == null) return;
     if (t.month.year != now.year || t.month.month != now.month) return;
     final after = spentIn(t.categoryId!, now);
     final name = category(t.categoryId)?.name ?? '';
-    if (before < b.amount && after >= b.amount) {
+    if (before <= limit && after > limit) {
       onAlert?.call(
         'تجاوزت ميزانية $name',
-        'صرفت ${formatMoney(after, mask: false)} من ${formatMoney(b.amount, mask: false)} هذا الشهر',
+        'صرفت ${formatMoney(after, mask: false)} من ${formatMoney(limit, mask: false)} هذا الشهر',
         'budget',
       );
-    } else if (before < b.amount * 0.8 && after >= b.amount * 0.8) {
+    } else if (before < limit * 0.8 && after >= limit * 0.8) {
       onAlert?.call(
         'اقتربت من حد ميزانية $name',
-        'صرفت ${formatMoney(after, mask: false)} من ${formatMoney(b.amount, mask: false)} هذا الشهر',
+        'صرفت ${formatMoney(after, mask: false)} من ${formatMoney(limit, mask: false)} هذا الشهر',
         'budget',
       );
     }

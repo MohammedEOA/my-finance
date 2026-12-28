@@ -71,6 +71,36 @@ void main() {
     expect(alerts.last, contains('تجاوزت'));
   });
 
+  test('a month amount written by hand above the limit is the one alerts follow', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    final alerts = <String>[], bodies = <String>[];
+    s.onAlert = (t, b, [_]) {
+      alerts.add(t);
+      bodies.add(b);
+    };
+    await s.saveBudget(Budget(id: newId(), categoryId: cat, amount: 100000));
+    await s.setPlanFixed('c:$cat', 200000, month: now, onlyThis: true);
+    expect(s.limitIn(cat, now), 200000);
+    expect(s.limitIn(cat, DateTime(now.year, now.month + 1)), 100000, reason: 'set for this month only');
+
+    await s.saveTxn(expense(120000, cat));
+    expect(alerts, isEmpty);
+    expect(s.budgetsNearLimit(), isEmpty);
+    expect(s.planFor(now).expenses.firstWhere((l) => l.categoryId == cat).over, 0);
+    expect(s.budgetHints([s.planFor(now)]).where((h) => h.text.contains('تجاوزت حد')), isEmpty);
+
+    await s.saveTxn(expense(80000, cat)); // exactly the amount: near it, not over it
+    expect(alerts.single, contains('اقتربت'));
+    await s.saveTxn(expense(1000, cat));
+    expect(alerts.last, contains('تجاوزت'));
+    expect(bodies.last, contains('2,000'));
+
+    // A lower amount by hand doesn't bring the limit down.
+    await s.setPlanFixed('c:$cat', 50000, month: now, onlyThis: true);
+    expect(s.limitIn(cat, now), 100000);
+  });
+
   test('recurring creates each due occurrence once and clamps month ends', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final now = DateTime.now();

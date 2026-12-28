@@ -256,7 +256,7 @@ extension Forecast on AppState {
     }
     final list = txnsInMonth(m);
     PlanLine line(MapEntry<Category, int> e, {bool limits = false}) {
-      final limit = limits ? budgetFor(e.key.id)?.amount : null;
+      final limit = limits ? limitIn(e.key.id, m) : null;
       return PlanLine(
         e.key.name,
         limit ?? e.value,
@@ -655,7 +655,7 @@ extension Forecast on AppState {
         done: done,
         basis: billCategories.containsKey(c.id) ? 'متكرر' : (limit != null ? 'حد' : 'متوسط'),
         categoryId: c.id,
-        limit: limit,
+        limit: limit == null ? null : limitIn(c.id, m),
         average: avg,
         key: 'c:${c.id}',
       );
@@ -814,11 +814,13 @@ extension Forecast on AppState {
       );
     }
     // A limit far above what is really spent.
-    for (final l in cur.expenses.where((l) => l.limit != null && l.average > 0 && l.limit! > l.average * 1.5)) {
+    for (final l in cur.expenses.where((l) => l.limit != null && l.average > 0)) {
+      final limit = budgetFor(l.categoryId)?.amount ?? 0; // the every-month one, which the tap changes
+      if (limit <= l.average * 1.5) continue;
       final target = ((l.average * 1.1) / 5000).ceil() * 5000;
       out.add(
         BudgetHint(
-          'حد ${l.name} (${formatMoney(l.limit!)}) أعلى بكثير من صرفك المعتاد (${formatMoney(l.average)}). حد أقرب للواقع يحرّر ${formatMoney(l.limit! - target)} للتخطيط.',
+          'حد ${l.name} (${formatMoney(limit)}) أعلى بكثير من صرفك المعتاد (${formatMoney(l.average)}). حد أقرب للواقع يحرّر ${formatMoney(limit - target)} للتخطيط.',
           'tip',
           setLimit: (l.categoryId!, target),
         ),
