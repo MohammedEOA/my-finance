@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../state/app_state.dart';
+import '../state/freelance.dart';
 import '../util/format.dart';
 import '../util/error_log.dart';
 import 'debt_form_screen.dart';
@@ -29,6 +30,9 @@ class DebtDetailScreen extends StatelessWidget {
     final remaining = s.remainingOf(d);
     final payments = s.paymentsOf(d);
     final opening = s.openingTxnOf(d);
+    final increases = s.increasesOf(d);
+    // The freelance debt grows with every trip: its logs start with the last two weeks.
+    final weekly = [?opening, ...increases].any((t) => t.id.contains('-fl'));
     final schedule = s.scheduleOf(d);
     final coverage = s.installmentCoverage(d);
     final today = DateTime.now();
@@ -185,60 +189,16 @@ class DebtDetailScreen extends StatelessWidget {
               ),
             ),
           ],
-          if (s.increasesOf(d).isNotEmpty) ...[
+          if (increases.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text('سجل الدين', style: theme.textTheme.titleMedium),
-            Card(
-              child: Column(
-                children: [
-                  if (opening != null)
-                    ListTile(
-                      leading: const Icon(Icons.flag_outlined),
-                      title: Text(formatShortDate(opening.date)),
-                      subtitle: Text(opening.note.isEmpty ? 'بداية الدين' : opening.note),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('+${formatMoney(opening.amount)}'),
-                          if (!opening.id.contains('-fl'))
-                            IconButton(
-                              tooltip: tr('تعديل بداية الدين'),
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              onPressed: () => showPaymentSheet(context, d, entry: opening),
-                            ),
-                        ],
-                      ),
-                    ),
-                  for (final t in s.increasesOf(d))
-                    ListTile(
-                      leading: const Icon(Icons.add_circle_outline),
-                      title: Text(formatShortDate(t.date)),
-                      subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('+${formatMoney(t.amount)}'),
-                          // Freelance parts are changed from the freelance screen.
-                          if (!t.id.contains('-fl'))
-                            IconButton(
-                              tooltip: tr('تعديل هذه الإضافة'),
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              onPressed: () => showPaymentSheet(context, d, entry: t),
-                            ),
-                          if (!t.id.contains('-fl'))
-                            IconButton(
-                              tooltip: tr('حذف هذه الإضافة'),
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () => context.read<AppState>().removeDebtIncrease(d, t),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ListTile(
-                    title: const Text('الإجمالي'),
-                    trailing: Text(formatMoney(d.amount), style: theme.textTheme.titleMedium),
-                  ),
-                ],
+            _LogCard(
+              txns: [?opening, ...increases],
+              weekly: weekly,
+              row: (t) => t.id == opening?.id ? _openingRow(context, d, t) : _increaseRow(context, d, t),
+              footer: ListTile(
+                title: const Text('الإجمالي'),
+                trailing: Text(formatMoney(d.amount), style: theme.textTheme.titleMedium),
               ),
             ),
           ],
@@ -247,44 +207,143 @@ class DebtDetailScreen extends StatelessWidget {
           if (payments.isEmpty)
             const EmptyHint(icon: Icons.payments_outlined, text: 'لم تُسجل أي دفعة بعد')
           else
-            Card(
-              child: Column(
-                children: [
-                  for (final t in payments)
-                    ListTile(
-                      leading: const Icon(Icons.payments_outlined),
-                      title: Row(
-                        children: [
-                          Text(formatShortDate(t.date)),
-                          if (s.feeOf(t.id) case final fee?) ...[const SizedBox(width: 6), FeeBadge(fee)],
-                        ],
-                      ),
-                      subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
-                      onTap: () => showPaymentSheet(context, d, payment: t),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AmountText(t.amount),
-                          IconButton(
-                            tooltip: tr('تعديل الدفعة'),
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () => showPaymentSheet(context, d, payment: t),
-                          ),
-                          IconButton(
-                            tooltip: tr('حذف الدفعة'),
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () async {
-                              if (await mayTouch(context, t) && context.mounted) {
-                                await context.read<AppState>().deleteTxn(t.id);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
+            _LogCard(
+              txns: payments,
+              weekly: weekly,
+              row: (t) => _paymentRow(context, d, t),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _openingRow(BuildContext context, Debt d, Txn t) => ListTile(
+    leading: const Icon(Icons.flag_outlined),
+    title: Text(formatShortDate(t.date)),
+    subtitle: Text(t.note.isEmpty ? 'بداية الدين' : t.note),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('+${formatMoney(t.amount)}'),
+        if (!t.id.contains('-fl'))
+          IconButton(
+            tooltip: tr('تعديل بداية الدين'),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            onPressed: () => showPaymentSheet(context, d, entry: t),
+          ),
+      ],
+    ),
+  );
+
+  Widget _increaseRow(BuildContext context, Debt d, Txn t) {
+    final s = context.read<AppState>();
+    return ListTile(
+      leading: const Icon(Icons.add_circle_outline),
+      title: Text(formatShortDate(t.date)),
+      subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('+${formatMoney(t.amount)}'),
+          // Freelance parts are changed from the freelance screen.
+          if (!t.id.contains('-fl')) ...[
+            IconButton(
+              tooltip: tr('تعديل هذه الإضافة'),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: () => showPaymentSheet(context, d, entry: t),
+            ),
+            IconButton(
+              tooltip: tr('حذف هذه الإضافة'),
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () => s.removeDebtIncrease(d, t),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentRow(BuildContext context, Debt d, Txn t) {
+    final s = context.read<AppState>();
+    return ListTile(
+      leading: const Icon(Icons.payments_outlined),
+      title: Row(
+        children: [
+          Text(formatShortDate(t.date)),
+          if (s.feeOf(t.id) case final fee?) ...[const SizedBox(width: 6), FeeBadge(fee)],
+        ],
+      ),
+      subtitle: Text([s.account(t.accountId)?.name ?? '', if (t.note.isNotEmpty) t.note].join(' · ')),
+      onTap: () => showPaymentSheet(context, d, payment: t),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AmountText(t.amount),
+          IconButton(
+            tooltip: tr('تعديل الدفعة'),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            onPressed: () => showPaymentSheet(context, d, payment: t),
+          ),
+          IconButton(
+            tooltip: tr('حذف الدفعة'),
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () async {
+              if (await mayTouch(context, t) && context.mounted) await s.deleteTxn(t.id);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A debt's additions or payments. With [weekly] (the freelance debt) the
+/// latest come first and only this freelance week and the one before it show,
+/// or the latest few when those are empty; the rest is behind «إظهار المزيد».
+class _LogCard extends StatefulWidget {
+  final List<Txn> txns;
+  final bool weekly;
+  final Widget Function(Txn) row;
+  final Widget? footer;
+  const _LogCard({required this.txns, required this.weekly, required this.row, this.footer});
+
+  @override
+  State<_LogCard> createState() => _LogCardState();
+}
+
+class _LogCardState extends State<_LogCard> {
+  bool _all = false;
+
+  /// The latest first; of the same time, the one recorded last.
+  static int _latest(Txn a, Txn b) {
+    final c = b.date.compareTo(a.date);
+    return c != 0 ? c : (b.createdAt ?? b.date).compareTo(a.createdAt ?? a.date);
+  }
+
+  List<Txn> _recent(List<Txn> txns) {
+    if (!widget.weekly) return txns;
+    final week = freelanceWeekOf(freelanceWorkDay(DateTime.now()));
+    final from = DateTime(week.year, week.month, week.day - 7);
+    final recent = txns.where((t) => !freelanceWeekOf(t.date).isBefore(from)).toList();
+    return recent.isEmpty ? txns.take(3).toList() : recent;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final txns = widget.weekly ? ([...widget.txns]..sort(_latest)) : widget.txns;
+    final recent = _recent(txns);
+    final hidden = txns.length - recent.length;
+    return Card(
+      child: Column(
+        children: [
+          for (final t in _all ? txns : recent) widget.row(t),
+          if (hidden > 0)
+            TextButton.icon(
+              onPressed: () => setState(() => _all = !_all),
+              icon: Icon(_all ? Icons.expand_less : Icons.expand_more),
+              label: Text(_all ? 'عرض أقل' : 'إظهار المزيد ($hidden)'),
+            ),
+          ?widget.footer,
         ],
       ),
     );

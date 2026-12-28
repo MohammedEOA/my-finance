@@ -28,6 +28,7 @@ import 'package:my_finance/ui/wish_plan_screen.dart';
 import 'package:my_finance/ui/wish_tab.dart';
 import 'package:my_finance/ui/add_txn_screen.dart';
 import 'package:my_finance/ui/change_log_screen.dart';
+import 'package:my_finance/ui/debt_detail_screen.dart';
 import 'package:my_finance/ui/debt_plan_screen.dart';
 import 'package:my_finance/ui/feedback.dart';
 import 'package:my_finance/ui/freelance_screen.dart';
@@ -290,6 +291,53 @@ void main() {
     expect(find.textContaining('ميزانية '), findsOneWidget);
     expect(find.text('سداد الديون'), findsOneWidget);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/debt_plan_lump.png'));
+  });
+
+  testWidgets('the freelance debt log: this week and the last one, latest first, the rest behind a button', (
+    tester,
+  ) async {
+    final s = (await tester.runAsync(seeded))!;
+    final acc = s.accounts.first.id;
+    final week = freelanceWeekOf(freelanceWorkDay(DateTime.now()));
+    DateTime day(int weeksAgo) => DateTime(week.year, week.month, week.day - 7 * weeksAgo);
+    await tester.runAsync(() async {
+      for (final ago in [5, 4, 3, 2, 1]) {
+        await s.saveFreelance(
+          total: 100000,
+          accountId: acc,
+          incomeCategoryId: s.freelanceIncomeCategory!,
+          date: day(ago),
+          first: 10000 + ago * 100,
+          firstName: 'المكتب',
+        );
+        await s.payFreelanceWeek(5000 + ago * 100, acc, day(ago), week: day(ago));
+      }
+    });
+    final d = s.debts.firstWhere((x) => x.person == 'المكتب');
+    await show(tester, s, DebtDetailScreen(debtId: d.id), name: 'debt_log');
+    // Additions: one this week (300) and one last week (101); paid: last week's (51).
+    expect(find.text('+${formatMoney(30000)}'), findsOneWidget);
+    expect(find.text('+${formatMoney(10100)}'), findsOneWidget);
+    expect(find.text('+${formatMoney(10200)}'), findsNothing);
+    double y(int amount) => tester.getTopLeft(find.text('+${formatMoney(amount)}')).dy;
+    expect(y(30000), lessThan(y(10100)));
+    expect(find.text('إظهار المزيد (4)'), findsNWidgets(2));
+    expect(find.text(formatMoney(d.amount)), findsWidgets, reason: 'the total stays that of the whole debt');
+
+    await tester.tap(find.text('إظهار المزيد (4)').first);
+    await tester.pumpAndSettle();
+    expect(y(10100), lessThan(y(10200)));
+    expect(y(10200), lessThan(y(10500)), reason: 'the oldest is last');
+    await tester.ensureVisible(find.text('عرض أقل'));
+    await tester.drag(find.byType(ListView), const Offset(0, -200)); // clear of the button floating below
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('عرض أقل'));
+    await tester.pumpAndSettle();
+    expect(find.text('+${formatMoney(10500)}'), findsNothing);
+
+    // Any other debt keeps its whole log.
+    await show(tester, s, const DebtDetailScreen(debtId: 'd1'));
+    expect(find.textContaining('إظهار المزيد'), findsNothing);
   });
 
   testWidgets('home in the dark theme', (tester) async {
