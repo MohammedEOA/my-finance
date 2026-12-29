@@ -35,27 +35,79 @@ class PriceHunter {
     } catch (_) {}
   }
 
-  Future<List<PriceOffer>> run(PriceSource src, String query) async {
-    if (fake != null) return fake!(src, query);
-    final c = controller;
+  /// Stores whose own search box gave nothing this session, and how often:
+  /// after two times it is not typed in again.
+  static final _noBox = <String, int>{};
+
+  Future<List<PriceOffer>> run(PriceSource source, String query) async {
+    if (fake != null) return fake!(source, query);
+    final mem = PriceMemory.instance;
+    final src = mem.linked(source);
+    final found = await _read(src, () => controller.loadRequest(Uri.parse(src.urlFor(query))));
+    if (found.isNotEmpty || stopped || source.many || (_noBox[source.id] ?? 0) >= 2) return found;
+    // The link may be wrong: search the way a person would, and learn the link.
+    var typed = await _type(query);
+    if (!typed && !stopped) {
+      await _load(() => controller.loadRequest(Uri.parse(Uri.parse(source.url).origin)));
+      typed = await _type(query);
+    }
+    final again = typed ? await _read(src, null) : const <PriceOffer>[];
+    if (again.isEmpty) {
+      if (!stopped) _noBox[source.id] = (_noBox[source.id] ?? 0) + 1;
+      return again;
+    }
+    final at = await controller.currentUrl();
+    if (at != null) await mem.learnLink(source, at, query);
+    return again;
+  }
+
+  /// A store looked at by hand (a city picked) gets another chance.
+  static void retry(String sourceId) => _noBox.remove(sourceId);
+
+  Future<bool> _type(String query) async {
+    for (var i = 0; i < 3 && !stopped; i++) {
+      try {
+        final r = await controller.runJavaScriptReturningResult(typeSearchJs(query));
+        final n = num.tryParse('$r') ?? 0;
+        if (n == 1) return true;
+        if (n == 0) return false;
+      } catch (_) {
+        return false;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+    }
+    return false;
+  }
+
+  Future<void> _load(Future<void> Function() go) async {
     _page = Completer();
     try {
-      await c.loadRequest(Uri.parse(src.urlFor(query)));
+      await go();
     } catch (_) {
-      return const [];
+      return;
     }
     await _page!.future.timeout(const Duration(seconds: 12), onTimeout: () {});
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+  }
+
+  /// Offers on the page [go] opens, or on the page open now after typing.
+  Future<List<PriceOffer>> _read(PriceSource src, Future<void> Function()? go) async {
+    if (go != null) {
+      await _load(go);
+    } else {
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+    }
     var best = <PriceOffer>[];
     var last = -1;
     for (var i = 0; i < 5 && !stopped; i++) {
-      await Future<void>.delayed(Duration(milliseconds: i == 0 ? 1200 : 1500));
+      if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 1500));
       if (stopped) break;
       try {
-        final found = offersFromJs(src, await c.runJavaScriptReturningResult(priceExtractJs));
+        final found = offersFromJs(src, await controller.runJavaScriptReturningResult(priceExtractJs));
         if (found.length > best.length) best = found;
         if (found.isNotEmpty && found.length == last) break;
         last = found.length;
-        if (i == 1) await c.runJavaScript(scrollDownJs);
+        if (i == 1) await controller.runJavaScript(scrollDownJs);
       } catch (_) {}
     }
     return best;
@@ -91,6 +143,9 @@ class PriceRunner extends ChangeNotifier {
   final status = <String, Map<String, HuntState>>{};
   final counts = <String, Map<String, int>>{};
 
+  /// What was looked for in the last search of each product.
+  final wants = <String, PriceWant>{};
+
   /// Products of the current basket search, and those where no store had the same brand and size.
   final basketKeys = <String>{};
   final review = <String>{};
@@ -110,6 +165,7 @@ class PriceRunner extends ChangeNotifier {
   /// Searches one product in [sources], dropping what was found for it before.
   void hunt(PriceWant want, List<PriceSource> sources) {
     _queue.removeWhere((t) => t.want.key == want.key);
+    wants[want.key] = want;
     offers[want.key] = [];
     counts[want.key] = {};
     status[want.key] = {for (final s in sources) s.id: HuntState.wait};
@@ -172,7 +228,9 @@ class PriceRunner extends ChangeNotifier {
       final fitting = found.where((o) => matchOf(t.want, o.title) != null).toList();
       // A newer search of the same product replaced this one.
       if (status[key]?[t.source.id] != HuntState.run) continue;
-      offers[key] = [...?offers[key], ...fitting];
+      // The same offer read from two sites is shown once.
+      final have = {for (final o in offers[key] ?? const <PriceOffer>[]) '${o.store}|${o.title}|${o.price}'};
+      offers[key] = [...?offers[key], ...fitting.where((o) => have.add('${o.store}|${o.title}|${o.price}'))];
       counts[key]?[t.source.id] = fitting.length;
       status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
       final recs = PriceMemory.autoRecords(t.want, fitting, DateTime.now());
@@ -202,6 +260,7 @@ class PriceRunner extends ChangeNotifier {
   /// Searches one store again (after a city was picked on its page).
   void again(PriceWant want, PriceSource source) {
     final key = want.key;
+    PriceHunter.retry(source.id);
     offers[key] = [...?offers[key]]..removeWhere((o) => o.sourceId == source.id);
     status.putIfAbsent(key, () => {})[source.id] = HuntState.wait;
     counts.putIfAbsent(key, () => {});
@@ -215,6 +274,7 @@ class PriceRunner extends ChangeNotifier {
   void reset() {
     _queue.clear();
     offers.clear();
+    wants.clear();
     status.clear();
     counts.clear();
     basketKeys.clear();
@@ -271,7 +331,7 @@ class _PriceStorePageState extends State<PriceStorePage> {
   @override
   void initState() {
     super.initState();
-    _page.open(widget.source.urlFor(widget.want.query));
+    _page.open(PriceMemory.instance.linked(widget.source).urlFor(widget.want.query));
   }
 
   @override

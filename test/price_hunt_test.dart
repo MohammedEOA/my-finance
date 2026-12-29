@@ -16,10 +16,79 @@ void main() {
     expect(sizeOf('حليب المراعي 1 لتر')!.same(const PackSize(1000, 'ml')), isTrue);
     expect(sizeOf('Almarai Milk 1L')!.same(const PackSize(1000, 'ml')), isTrue);
     expect(sizeOf('أرز 5 كجم')!.same(const PackSize(5000, 'g')), isTrue);
-    expect(sizeOf('عصير 6 × 200 مل')!.same(const PackSize(1200, 'ml')), isTrue);
-    expect(sizeOf('Water 330ml x 12')!.same(const PackSize(3960, 'ml')), isTrue);
+    expect(sizeOf('عصير 6 × 200 مل')!.same(const PackSize(200, 'ml', 6)), isTrue);
+    expect(sizeOf('Water 330ml x 12')!.same(const PackSize(330, 'ml', 12)), isTrue);
     expect(sizeOf('جبن ٥٠٠ جم')!.same(const PackSize(500, 'g')), isTrue);
     expect(sizeOf('بدون حجم'), isNull);
+  });
+
+  test('sizes as stores wrote them for one yoghurt', () {
+    const titles = {
+      'زبادي الصافي كامل الدسم 120 غرام.': '120 جم',
+      'زبادي كامل الدسم الصافي 170ج.': '170 جم',
+      'زبادي الصافي كامل الدسم 170 جرام- (حبة).': '170 جم',
+      'الصافي زبادي طازج كامل الدسم 120 جم × 6': '6 × 120 جم',
+      'الصافي زبادي كامل الدسم 1 كجم': '1 كجم',
+      'الصافي زبادي كامل الدسم كجم.': '1 كجم',
+      'زبادي كامل الدسم الصافي 1 ك.': '1 كجم',
+      'زبادي الصافي 1 كيلو.': '1 كجم',
+      'زبادي طازج الصافي كامل الدسم 1 كيلو جرام': '1 كجم',
+      'زبادي الصافي سادة كامل الدسم 150 جم، عبوة من 6.': '6 × 150 جم',
+      'زبادي الصافي كامل الدسم 6*120جم- (شد6ح).': '6 × 120 جم',
+      'زبادي الصافي 120جم*6حبات.': '6 × 120 جم',
+      'زبادي الصافي اليوناني سادة، 150 جم – 3 عبوات..': '3 × 150 جم',
+      'الصافي زبادي يوناني سادة 3 × 150 جرام': '3 × 150 جم',
+      'زبادي الصافي الطازج كامل الدسم 170 غرام × 6 قطع alsafi.': '6 × 170 جم',
+      'زبادي طازج الصافي كامل الدسم 2 كيلو.': '2 كجم',
+      'الصافي زبادي يوناني للشرب بالتوت المشكل 280 مل': '280 مل',
+      'الصافي زبادي يوناني سادة عبوة 150جرام': '150 جم',
+      'الصافي زبادي كامل الدسم عبوة متعددة 6×170جرام': '6 × 170 جم',
+      'زبادي الصافي كامل الدسم شدة': 'null',
+    };
+    expect({for (final t in titles.keys) t: '${sizeOf(t)}'}, titles);
+    // What is shown is read back as the same size.
+    for (final t in titles.keys) {
+      final z = sizeOf(t);
+      if (z != null) expect(sizeOf(z.label)!.same(z), isTrue, reason: t);
+    }
+    // Six pots of 170 g are not one kilo, though they weigh about the same.
+    expect(const PackSize(170, 'g', 6).same(const PackSize(1000, 'g')), isFalse);
+    expect(sizesIn(titles.keys).first.label, isIn(['1 كجم', '6 × 120 جم']));
+  });
+
+  test('words typed by hand narrow what counts as the same product', () {
+    const want = PriceWant('k', 'زبادي', brand: 'الصافي');
+    final t = want.typed('زبادي الصافي كامل الدسم 1 كيلو');
+    expect(t.name, 'زبادي كامل الدسم');
+    expect(t.brand, 'الصافي');
+    expect(matchOf(t, 'الصافي زبادي كامل الدسم كجم'), PriceMatch.exact);
+    expect(matchOf(t, 'الصافي زبادي قليل الدسم 1 كجم'), PriceMatch.brand);
+    expect(matchOf(t, 'الصافي زبادي كامل الدسم 170 جم'), PriceMatch.brand);
+    // Another brand typed: shown, but never kept as this product's price.
+    final other = want.typed('زبادي نادك 1 كجم');
+    expect(other.keep, isFalse);
+    expect(
+      PriceMemory.autoRecords(other, const [PriceOffer('a', 'نون', 'زبادي نادك 1 كجم', 800, '')], DateTime(2026)),
+      isEmpty,
+    );
+    expect(want.typed(want.query), same(want));
+  });
+
+  test('no size known: nothing is kept on its own', () {
+    const o = [
+      PriceOffer('a', 'نون', 'زبادي الصافي 120 جم', 130, ''),
+      PriceOffer('a', 'كارفور', 'زبادي الصافي 1 كجم', 850, ''),
+    ];
+    const want = PriceWant('k', 'زبادي', brand: 'الصافي');
+    expect(PriceMemory.autoRecords(want, o, DateTime(2026)), isEmpty);
+    expect(PriceMemory.autoRecords(want.withSize('1 كجم'), o, DateTime(2026)).single.store, 'كارفور');
+  });
+
+  test('one name for a store', () {
+    expect(storeName('noon.com - Online Shopping'), 'نون');
+    expect(storeName('Noon'), 'نون');
+    expect(storeName('Carrefour KSA'), 'كارفور');
+    expect(storeName('صالة تبوك الاقتصادية'), 'صالة تبوك الاقتصادية');
   });
 
   test('match: same brand and size only', () {
@@ -42,7 +111,7 @@ void main() {
     final list = offersFromJs(
       src,
       '"[{\\"t\\":\\"حليب المراعي 1 لتر\\",\\"p\\":\\"SAR 6.25\\",\\"u\\":\\"https://x\\",\\"src\\":\\"dom\\",\\"s\\":\\"نعناع\\"},'
-      '{\\"t\\":\\"حليب المراعي 1 لتر\\",\\"p\\":\\"SAR 7.00\\",\\"u\\":\\"https://y\\",\\"src\\":\\"dom\\",\\"s\\":\\"\\"},'
+      '{\\"t\\":\\"حليب المراعي 1 لتر\\",\\"p\\":\\"SAR 7.00\\",\\"u\\":\\"https://y\\",\\"src\\":\\"dom\\",\\"s\\":\\"نعناع\\"},'
       '{\\"t\\":\\"Almarai 1L\\",\\"p\\":\\"5.9\\",\\"u\\":\\"https://z\\",\\"src\\":\\"ld\\"}]"',
     );
     expect(list.length, 2);

@@ -117,6 +117,36 @@ void main() {
     expect(identical(db, s.db), isTrue);
   });
 
+  testWidgets('no size: sizes offered, prices kept only for the one picked', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      await s.saveShopItem(const ShopItem(id: 'z', name: 'زبادي', section: 'طعام', needed: true));
+      await s.saveBrand(const ShopBrand(id: 'sz', itemId: 'z', brand: 'الصافي', preferred: true));
+    });
+    final key = PriceMemory.shopKey('z', 'sz');
+    PriceHunter.fake = (src, q) async => src.id != 'google'
+        ? const []
+        : const [
+            PriceOffer('google', 'Dukan | الدكان', 'زبادي الصافي كامل الدسم 120 غرام', 130, 'https://a'),
+            PriceOffer('google', 'أمازون', 'زبادي طازج كامل الدسم من الصافي، 120 جم', 150, 'https://b'),
+            PriceOffer('google', 'كارفور', 'الصافي زبادي كامل الدسم 170 جم', 200, 'https://c'),
+            PriceOffer('google', 'كارفور', 'الصافي زبادي كامل الدسم 1 كجم', 850, 'https://d'),
+            PriceOffer('google', 'citymarkets.store', 'زبادي الصافي 1 كيلو', 825, 'https://e'),
+            PriceOffer('google', 'نون', 'زبادي الصافي 170 جم، عبوة من 6', 863, 'https://f'),
+          ];
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('z')!)), name: 'price_sizes');
+    expect(PriceMemory.instance.best(key), isNull);
+    await tester.tap(find.widgetWithText(ChoiceChip, '1 كجم'));
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_size_picked.png'));
+    expect(PriceMemory.instance.latestByStore(key).map((r) => r.price), [825, 850]);
+    // The basket and the next search know the size.
+    expect(wantOfShop(s, s.shopItem('z')!).size, '1 كجم');
+  });
+
   testWidgets('the week basket: cheapest mix, one store, two stores', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     final now = DateTime.now();

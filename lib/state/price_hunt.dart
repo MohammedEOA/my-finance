@@ -49,10 +49,10 @@ class PriceSource {
     PriceSource('amazon', 'أمازون', 'https://www.amazon.sa/s?k={q}&language=ar_AE'),
     PriceSource('noon', 'نون', 'https://www.noon.com/saudi-ar/search/?q={q}'),
     PriceSource('carrefour', 'كارفور', 'https://www.carrefourksa.com/mafsau/ar/search?keyword={q}'),
-    PriceSource('nana', 'نعناع', 'https://www.nana.sa/ar/search?q={q}', kind: 'grocery'),
+    PriceSource('nana', 'نعناع', 'https://nana.sa/ar/search?q={q}', kind: 'grocery'),
     PriceSource('tamimi', 'التميمي', 'https://shop.tamimimarkets.com/ar/search?query={q}', kind: 'grocery'),
-    PriceSource('danube', 'الدانوب', 'https://www.danube.sa/ar/search?query={q}', kind: 'grocery'),
-    PriceSource('panda', 'بنده', 'https://www.panda.sa/ar/search?q={q}', kind: 'grocery'),
+    PriceSource('danube', 'الدانوب', 'https://danube.sa/ar/search?query={q}', kind: 'grocery'),
+    PriceSource('panda', 'بنده', 'https://panda.sa/ar/search?q={q}', kind: 'grocery'),
     PriceSource('othaim', 'العثيم', 'https://www.othaimmarkets.com/ar/search?q={q}', kind: 'grocery'),
     PriceSource('lulu', 'لولو', 'https://gcc.luluhypermarket.com/ar-sa/search/?q={q}'),
     PriceSource('jarir', 'جرير', 'https://www.jarir.com/sa-ar/catalogsearch/result?search={q}', kind: 'devices'),
@@ -94,7 +94,40 @@ class PriceWant {
 
   /// Search words typed by hand, instead of the name, brand and size.
   final String? words;
-  const PriceWant(this.key, this.name, {this.brand = '', this.size = '', this.kind = 'grocery', this.words});
+
+  /// Prices found may be kept on their own: the brand asked for is still the product's.
+  final bool keep;
+  const PriceWant(
+    this.key,
+    this.name, {
+    this.brand = '',
+    this.size = '',
+    this.kind = 'grocery',
+    this.words,
+    this.keep = true,
+  });
+
+  PriceWant withSize(String v) => PriceWant(key, name, brand: brand, size: v, kind: kind, words: words, keep: keep);
+
+  /// The same product looked for with the words [typed]: each word must be in a
+  /// result («كامل الدسم» leaves low-fat out), and a size typed is the size wanted.
+  PriceWant typed(String typed) {
+    if (typed.trim() == query) return this;
+    final z = sizeOf(typed);
+    final branded = brand.trim().isNotEmpty && _hasBrand(typed, brand);
+    final own = _words(brand).toSet();
+    final alias = _brandAliases[foldAr(brand)];
+    final rest = _words(typed).where((w) => !(branded && (own.contains(w) || w == alias)) && !_sizeWord.hasMatch(w));
+    return PriceWant(
+      key,
+      rest.join(' '),
+      brand: branded ? brand : '',
+      size: z?.label ?? size,
+      kind: kind,
+      words: typed.trim(),
+      keep: branded || brand.trim().isEmpty,
+    );
+  }
 
   String get query => words ?? [name, brand, size].where((x) => x.trim().isNotEmpty).join(' ');
 }
@@ -114,7 +147,7 @@ String latinDigits(String s) {
   return b.toString();
 }
 
-final _cur = r'(?:SAR|SR|ر\.?\s?س\.?|ريال|﷼)';
+final _cur = r'(?:SAR|SR|ر\.?\s?س\.?|ريال|﷼|\u20C1)';
 final _num = r'(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)';
 final _priceA = RegExp('$_cur\\s*$_num', caseSensitive: false);
 final _priceB = RegExp('$_num\\s*$_cur', caseSensitive: false);
@@ -135,53 +168,94 @@ int? parsePrice(String text, {bool bare = false}) {
   return (v * 100).round();
 }
 
-/// A pack size in one base unit: millilitres, grams or pieces, times packs.
+/// A pack size: what one piece holds (millilitres, grams or pieces) and how
+/// many pieces are sold together. «6 × 170 جم» is not the same product as «1 كجم».
 class PackSize {
   final double amount;
   final String unit; // ml, g, pc
-  const PackSize(this.amount, this.unit);
+  final int count;
+  const PackSize(this.amount, this.unit, [this.count = 1]);
 
-  bool same(PackSize o) => unit == o.unit && (amount - o.amount).abs() <= max(1, amount * 0.02);
+  bool same(PackSize o) => unit == o.unit && count == o.count && (amount - o.amount).abs() <= max(0.5, amount * 0.02);
+
+  double get total => amount * count;
+
+  /// «170 جم», «1.5 لتر», «6 × 170 جم»; [sizeOf] reads it back.
+  String get label {
+    final big = unit != 'pc' && amount >= 1000;
+    final n = big ? amount / 1000 : amount;
+    final shown = n == n.roundToDouble() ? '${n.round()}' : '${double.parse(n.toStringAsFixed(3))}';
+    final u = switch (unit) {
+      'ml' => big ? 'لتر' : 'مل',
+      'g' => big ? 'كجم' : 'جم',
+      _ => 'حبة',
+    };
+    return count > 1 ? '$count × $shown $u' : '$shown $u';
+  }
 
   @override
-  String toString() => '$amount$unit';
+  String toString() => label;
 }
 
-final _unitRe = RegExp(
-  r'(\d+(?:\.\d+)?)\s*(مل|ملل|ملي\s?لتر|ml|لتر|ل\b|litre|liter|ltr|l\b|كجم|كغ|كيلو(?:غرام|جرام)?|kg|جم|جرام|غرام|غم|gm|g\b|حبة|حبات|قطعة|قطع|pcs?|pieces?|رول|لفة|لفات|اكياس|كيس|sachets?)',
+const _end = r'(?![a-z\u0621-\u064A])';
+const _start = r'(?<![a-z\u0621-\u064A])';
+const _gram = r'(?:جرامات|جرام|غرامات|غرام|جم|غم|ج|غ|grams?|gms?|gm|gr|g)';
+const _kilo = r'(?:كيلو\s?جرام|كيلو\s?غرام|كيلو|كجم|كغم|كغ|كج|ك|kgs?|kilo)';
+const _milli = r'(?:ملي\s?لتر|مللي|ملل|ملي|مل|ml)';
+const _litre = r'(?:لترات|لتر|ل|litres?|liters?|ltr|lt|l)';
+const _piece =
+    r'(?:حبات|حبه|حبا|قطعه|قطع|عبوات|عبوه|علبه|علب|اكياس|كيس|رولات|رول|لفات|لفه|مناديل|منديل|كبسولات|كبسوله|ح|pcs?|pieces?|packs?|rolls?|sachets?|capsules?|tissues?)';
+final _amountRe = RegExp('(\\d+(?:\\.\\d+)?)\\s*(?:($_milli)|($_litre)|($_kilo)|($_gram))$_end', caseSensitive: false);
+final _oneKiloRe = RegExp('$_start(?:كيلو|كجم|kg)$_end', caseSensitive: false);
+final _oneLitreRe = RegExp('$_start(?:لتر)$_end', caseSensitive: false);
+final _pieceRe = RegExp('(\\d+)\\s*$_piece$_end', caseSensitive: false);
+final _countBefore = RegExp(r'(\d+)\s*[x×*]\s*$', caseSensitive: false);
+final _countAfter = RegExp(r'^\s*[x×*]\s*(\d+)', caseSensitive: false);
+final _packOf = RegExp(
+  '$_start(?:عبوه|عبوات|باك|طقم|شده|شد|كرتون|pack|set|box)\\s*(?:متعدده)?\\s*(?:من|of)?\\s*(\\d+)',
   caseSensitive: false,
 );
-final _packRe = RegExp(r'(\d+)\s*[x×*]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*[^\d\s]{1,10}\s*[x×*]\s*(\d+)\b');
 
-/// The size written in [text], e.g. «1.5 لتر» → 1500 ml, «6 × 200 مل» → 1200 ml.
+/// The size written in [text]: «1.5 لتر», «6*170جرام», «150 جم، عبوة من 6», «كجم».
 PackSize? sizeOf(String text) {
-  final t = latinDigits(text).toLowerCase();
-  final m = _unitRe.firstMatch(t);
-  if (m == null) return null;
+  final t = foldAr(latinDigits(text));
+  final m = _amountRe.firstMatch(t);
+  if (m == null) {
+    if (_oneKiloRe.hasMatch(t)) return const PackSize(1000, 'g');
+    if (_oneLitreRe.hasMatch(t)) return const PackSize(1000, 'ml');
+    final p = _pieceRe.firstMatch(t);
+    return p == null ? null : PackSize(double.parse(p.group(1)!), 'pc');
+  }
   var v = double.parse(m.group(1)!);
-  final u = m.group(2)!.replaceAll(' ', '');
-  String unit;
-  if (RegExp(r'^(مل|ملل|مليلتر|ml)$').hasMatch(u)) {
-    unit = 'ml';
-  } else if (RegExp(r'^(لتر|ل|litre|liter|ltr|l)$').hasMatch(u)) {
-    unit = 'ml';
-    v *= 1000;
-  } else if (RegExp(r'^(كجم|كغ|كيلو|كيلوغرام|كيلوجرام|kg)$').hasMatch(u)) {
-    unit = 'g';
-    v *= 1000;
-  } else if (RegExp(r'^(جم|جرام|غرام|غم|gm|g)$').hasMatch(u)) {
-    unit = 'g';
-  } else {
-    unit = 'pc';
+  if (m.group(3) != null || m.group(4) != null) v *= 1000;
+  final unit = m.group(2) != null || m.group(3) != null ? 'ml' : 'g';
+  final before = t.substring(0, m.start), after = t.substring(m.end);
+  int? n(RegExp r, String from) => int.tryParse(r.firstMatch(from)?.group(1) ?? '');
+  final count =
+      n(_countBefore, before) ??
+      n(_countAfter, after) ??
+      n(_pieceRe, after) ??
+      n(_pieceRe, before) ??
+      _packCount(before, after);
+  return PackSize(v, unit, count == null || count < 1 || count > 200 ? 1 : count);
+}
+
+/// «عبوة من 6» after the size, or before it unless the number is the size itself («عبوة 150 جم»).
+int? _packCount(String before, String after) =>
+    int.tryParse(_packOf.firstMatch(after)?.group(1) ?? '') ?? int.tryParse(_packOf.firstMatch(before)?.group(1) ?? '');
+
+/// The sizes among [titles], the most common first.
+List<PackSize> sizesIn(Iterable<String> titles) {
+  final found = <PackSize, int>{};
+  for (final t in titles) {
+    final z = sizeOf(t);
+    if (z == null) continue;
+    final same = found.keys.where(z.same).firstOrNull ?? z;
+    found[same] = (found[same] ?? 0) + 1;
   }
-  // «12 × 330 مل» or «330 مل × 12»: the whole pack.
-  final p = _packRe.firstMatch(t);
-  if (p != null && unit != 'pc') {
-    final count = p.group(1) != null ? double.parse(p.group(1)!) : double.parse(p.group(4)!);
-    final each = p.group(2) != null ? double.parse(p.group(2)!) : double.parse(p.group(3)!);
-    if ((each - double.parse(m.group(1)!)).abs() < 0.001 && count > 1 && count < 100) v *= count;
-  }
-  return PackSize(v, unit);
+  final list = found.keys.toList()
+    ..sort((a, b) => found[a] != found[b] ? found[b]!.compareTo(found[a]!) : a.total.compareTo(b.total));
+  return list;
 }
 
 /// Brand names stores write in English for what is written in Arabic.
@@ -228,6 +302,8 @@ const _brandAliases = {
   'باناسونيك': 'panasonic',
 };
 
+final _sizeWord = RegExp('^(?:$_gram|$_kilo|$_milli|$_litre|$_piece|x)\$', caseSensitive: false);
+
 List<String> _words(String s) =>
     foldAr(s).split(RegExp(r'[\s\-_/،,.()]+')).where((w) => w.length >= 2 && !RegExp(r'^\d').hasMatch(w)).toList();
 
@@ -261,6 +337,32 @@ PriceMatch? matchOf(PriceWant want, String title) {
   return hasBrand ? PriceMatch.brand : (os == null ? PriceMatch.brand : PriceMatch.other);
 }
 
+String _cleanTitle(String t) =>
+    t.replaceAll(RegExp(r'[.،\s]*سعر مخف[\u064B-\u0652]*ض.*$'), '').replaceAll(RegExp(r'[.\s]+$'), '').trim();
+
+/// One name for a store however a site writes it («noon.com - Online Shopping» → نون).
+String storeName(String seller) {
+  final t = foldAr(seller);
+  for (final e in _storeNames.entries) {
+    if (e.value.hasMatch(t)) return e.key;
+  }
+  return seller.trim();
+}
+
+final _storeNames = {
+  'نون': RegExp(r'^(noon\b|نون($|\s))'),
+  'أمازون': RegExp(r'^(amazon|امازون)'),
+  'كارفور': RegExp(r'^(carrefour|كارفور)'),
+  'بنده': RegExp(r'^(panda\b|بنده($|\s))'),
+  'الدانوب': RegExp(r'^(danube\b|الدانوب)'),
+  'العثيم': RegExp(r'^(othaim|al othaim|اسواق العثيم|العثيم)'),
+  'لولو': RegExp(r'^(lulu|لولو)'),
+  'التميمي': RegExp(r'^(tamimi|التميمي|اسواق التميمي)'),
+  'نعناع': RegExp(r'^(nana($|\.|\s)|نعناع)'),
+  'جرير': RegExp(r'^(jarir|جرير|مكتبه جرير)'),
+  'إكسترا': RegExp(r'^(extra($|\.|\s)|اكسترا)'),
+};
+
 /// Offers read by [priceExtractJs] from a page of [source].
 List<PriceOffer> offersFromJs(PriceSource source, Object? result) {
   Object? data = result;
@@ -276,16 +378,16 @@ List<PriceOffer> offersFromJs(PriceSource source, Object? result) {
   final out = <PriceOffer>[];
   final seen = <String>{};
   for (final r in data.whereType<Map>()) {
-    final title = (r['t'] as String? ?? '').trim();
+    final title = _cleanTitle(r['t'] as String? ?? '');
     final price = parsePrice(r['p'] as String? ?? '', bare: r['src'] == 'ld');
     if (title.isEmpty || price == null) continue;
-    // A product's first price on the page is its price; later ones are old prices or per kilo.
-    if (!seen.add(foldAr(title))) continue;
     var store = source.name;
     if (source.many) {
       final seller = (r['s'] as String? ?? '').trim();
-      if (seller.isNotEmpty) store = seller;
+      if (seller.isNotEmpty) store = storeName(seller);
     }
+    // A product's first price on the page is its price; later ones are old prices or per kilo.
+    if (!seen.add('$store|${foldAr(title)}')) continue;
     out.add(PriceOffer(source.id, store, title, price, r['u'] as String? ?? ''));
   }
   return out;
@@ -297,7 +399,7 @@ List<PriceOffer> offersFromJs(PriceSource source, Object? result) {
 const priceExtractJs = r'''
 (function(){
   var out=[], seen={};
-  var cur='(?:SAR|SR|ر\\.?\\s?س\\.?|ريال|﷼)';
+  var cur='(?:SAR|SR|ر\\.?\\s?س\\.?|ريال|﷼|\u20C1)';
   var num='[0-9٠-٩][0-9٠-٩.,٫٬]*';
   var priceRe=new RegExp('(?:'+cur+'\\s*'+num+'|'+num+'\\s*'+cur+')','i');
   var skipRe=/(شهري|بالشهر|\/\s*شهر|دفعات|أقساط|اقساط|tabby|tamara|تابي|تمارا|per month|\/\s*mo|لكل\s|\/\s*(كجم|كغ|kg|100))/i;
@@ -321,11 +423,53 @@ const priceExtractJs = r'''
   }
   try{document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){try{walk(JSON.parse(s.textContent));}catch(e){}});}catch(e){}
   var els=document.querySelectorAll('body *'), n=0;
+  // «12» beside a picture of the riyal sign (Panda, noon…): the page says it is a price only in its markup.
+  var bareRe=/^[0-9٠-٩]{1,3}(?:[,٬]?[0-9٠-٩]{3})*(?:[.٫][0-9٠-٩]{1,2})?$/;
+  function flat(e){return (e.innerText||'').replace(/\s+/g,'');}
+  function hint(e){
+    var h=[e.className&&e.className.baseVal===undefined?e.className:'',e.id,e.getAttribute('data-qa'),e.getAttribute('data-testid'),e.getAttribute('itemprop'),e.getAttribute('alt'),e.getAttribute('src'),e.getAttribute('aria-label')].join(' ');
+    return /price|sar\b|riyal|currency|ريال|سعر/i.test(h);
+  }
+  function old(e){
+    for(var k=0;k<4&&e;k++,e=e.parentElement){
+      var c=getComputedStyle(e);
+      if((c.textDecorationLine||'').indexOf('line-through')>=0)return true;
+      if(/(^|[^a-zA-Z])(old|was|before|strike)|Old|Was[A-Z]|Before|Strike/.test(String(e.className||'')+' '+(e.getAttribute('data-qa')||'')))return true;
+    }
+    return false;
+  }
+  function pictured(el){
+    var e=el,k;
+    // The currency is written beside it after all: that text is read on its own.
+    for(k=0,e=el.parentElement;k<3&&e;k++,e=e.parentElement){
+      var near=(e.innerText||'').trim();
+      if(near.length>30)break;
+      if(priceRe.test(near))return null;
+    }
+    e=el;
+    for(k=0;k<3&&e.parentElement&&bareRe.test(flat(e.parentElement));k++)e=e.parentElement;
+    if(taken.indexOf(e)>=0)return null;
+    var up=e,ok=false;
+    for(k=0;k<3&&up&&!ok;k++,up=up.parentElement){
+      if(hint(up)){ok=true;break;}
+      if(flat(up).length>flat(e).length+12)break;
+      var q=up.querySelectorAll('img,svg,i,span');
+      for(var z=0;z<q.length&&z<12;z++)if(hint(q[z])){ok=true;break;}
+    }
+    if(!ok||old(e))return null;
+    taken.push(e);
+    return e;
+  }
+  var taken=[];
   for(var i=0;i<els.length&&n<400;i++){
     var el=els[i];
     if(el.children.length>4)continue;
     var tx=(el.innerText||'').trim();
-    if(!tx||tx.length>48||!priceRe.test(tx)||skipRe.test(tx))continue;
+    if(tx&&tx.length<12&&bareRe.test(tx.replace(/\s+/g,''))){
+      var pic=el.offsetParent===null?null:pictured(el);
+      if(!pic)continue;
+      el=pic; tx=flat(pic)+' SAR';
+    }else if(!tx||tx.length>48||!priceRe.test(tx)||skipRe.test(tx))continue;
     if(el.closest('del,s,strike'))continue;
     var st=getComputedStyle(el);
     if((st.textDecorationLine||st.textDecoration||'').indexOf('line-through')>=0)continue;
@@ -342,16 +486,53 @@ const priceExtractJs = r'''
       if(a&&txt.replace(priceRe,'').trim().length>18)break;
     }
     if(!a)continue;
-    var lines=(card.innerText||'').split('\n').map(function(x){return x.trim();}).filter(function(x){return x.length>2&&!priceRe.test(x);});
+    var lines=(card.innerText||'').split('\n').map(function(x){return x.trim();}).filter(function(x){return x.length>2&&!priceRe.test(x)&&!bareRe.test(x.replace(/\s+/g,''));});
     var title=lines.slice().sort(function(x,y){return y.length-x.length;})[0]||'';
     var img=card.querySelector('img[alt]');
     if(img&&img.alt&&img.alt.length>title.length)title=img.alt;
     var seller='';
-    for(var q=0;q<lines.length;q++){var l=lines[q];if(l!==title&&l.length<=32&&!/[0-9٠-٩]/.test(l)&&!/(توصيل|شحن|مجان|delivery|free|تقييم|reviews?)/i.test(l)){seller=l;}}
+    for(var q=0;q<lines.length;q++){var l=lines[q];if(l!==title&&l.length<=32&&!/[0-9٠-٩]/.test(l)&&!/(والمزيد|سعر مخف|توصيل|شحن|مجان|and more|delivery|free|تقييم|reviews?)/i.test(l)){seller=l;}}
     add(title,tx,a.href,'dom',seller);
   }
   return JSON.stringify(out.slice(0,120));
 })()
+''';
+
+/// Types the search words in the page's own search box, for a store whose
+/// results link is not known. Returns 1 when typed, 2 when it opened a search
+/// button (try again), 0 when there is no box.
+String typeSearchJs(String words) =>
+    '''
+(function(w){
+  function seen(e){var r=e.getBoundingClientRect();return r.width>40&&r.height>8;}
+  var all=[].slice.call(document.querySelectorAll('input'));
+  var box=all.filter(function(e){
+    var t=(e.type||'text').toLowerCase();
+    if(t!=='text'&&t!=='search')return false;
+    return t==='search'||/search|بحث|ابحث|تبحث/i.test([e.placeholder,e.name,e.id,e.className,e.getAttribute('aria-label')].join(' '));
+  });
+  var e=box.filter(seen)[0];
+  if(!e){
+    var b=[].slice.call(document.querySelectorAll('button,a,[role=button],div[class*=search i]')).filter(function(x){
+      return seen(x)||x.getBoundingClientRect().width>12;
+    }).filter(function(x){return /search|بحث/i.test([x.className&&x.className.baseVal===undefined?x.className:'',x.id,x.getAttribute('aria-label'),x.getAttribute('href'),(x.innerText||'').slice(0,40)].join(' '));})[0];
+    if(b){b.click();return 2;}
+    return 0;
+  }
+  e.focus();
+  var set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  set.call(e,w);
+  e.dispatchEvent(new Event('input',{bubbles:true}));
+  e.dispatchEvent(new Event('change',{bubbles:true}));
+  setTimeout(function(){
+    ['keydown','keypress','keyup'].forEach(function(k){
+      e.dispatchEvent(new KeyboardEvent(k,{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));
+    });
+    var f=e.form,at=location.href;
+    if(f)setTimeout(function(){if(location.href===at){try{f.requestSubmit();}catch(x){}}},700);
+  },500);
+  return 1;
+})(${jsonEncode(words)})
 ''';
 
 /// Scrolls a page down so it loads the products below the first screen.
@@ -398,6 +579,8 @@ class PriceMemory extends ChangeNotifier {
 
   static const _key = 'price_memory';
   static const _srcKey = 'price_sources';
+  static const _sizeKey = 'price_sizes';
+  static const _linkKey = 'price_links';
 
   /// How long a price counts for comparing stores.
   static const fresh = Duration(days: 21);
@@ -407,6 +590,12 @@ class PriceMemory extends ChangeNotifier {
   List<PriceSource> _sources = PriceSource.defaults;
   bool _loaded = false;
 
+  /// Sizes picked here for products whose brand has none (this phone only).
+  Map<String, String> _sizes = {};
+
+  /// Search links learnt from a store's own search box: source id → link with {q}.
+  Map<String, String> _links = {};
+
   static String shopKey(String itemId, String? brandId) => 's:$itemId|${brandId ?? ''}';
   static String wishKey(String id) => 'w:$id';
 
@@ -415,8 +604,58 @@ class PriceMemory extends ChangeNotifier {
     _db = db;
     _all = decode(await db.getMeta(_key));
     _sources = decodeSources(await db.getMeta(_srcKey));
+    final sizes = await db.getMeta(_sizeKey);
+    _sizes = _strings(sizes);
+    _links = _strings(await db.getMeta(_linkKey));
+    // Before sizes were told apart (0.9.61), prices of any size were kept: only
+    // those picked by hand stay.
+    if (sizes == null && _all.isNotEmpty) {
+      _all = {
+        for (final e in _all.entries)
+          if (e.value.any((r) => r.sure)) e.key: e.value.where((r) => r.sure).toList(),
+      };
+      await _save();
+      await db.setMeta(_sizeKey, '{}');
+    }
     _loaded = true;
     notifyListeners();
+  }
+
+  static Map<String, String> _strings(String? raw) {
+    try {
+      return {for (final e in (jsonDecode(raw ?? '{}') as Map).entries) '${e.key}': '${e.value}'};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  String sizeFor(String key) => _sizes[key] ?? '';
+
+  /// Compares only [size] of this product from now on; prices kept on their own
+  /// for another size go.
+  Future<void> setSize(String key, PackSize? size) async {
+    size == null ? _sizes.remove(key) : _sizes[key] = size.label;
+    final left = history(key).where((r) => r.sure || (size != null && (sizeOf(r.title)?.same(size) ?? false))).toList();
+    left.isEmpty ? _all.remove(key) : _all[key] = left;
+    await _db?.setMeta(_sizeKey, jsonEncode(_sizes));
+    await _save();
+  }
+
+  /// The search link of [s]: the one learnt from its site when there is one.
+  PriceSource linked(PriceSource s) => _links[s.id] == null ? s : s.copyWith(url: _links[s.id]);
+
+  /// Remembers [address], the page a search for [words] ended on.
+  Future<void> learnLink(PriceSource s, String address, String words) async {
+    for (final w in {Uri.encodeQueryComponent(words), Uri.encodeComponent(words), words}) {
+      if (!address.contains(w)) continue;
+      _links[s.id] = address.replaceAll(w, '{q}');
+      await _db?.setMeta(_linkKey, jsonEncode(_links));
+      return;
+    }
+  }
+
+  Future<void> forgetLink(String id) async {
+    if (_links.remove(id) != null) await _db?.setMeta(_linkKey, jsonEncode(_links));
   }
 
   /// Test hook: memory with no database.
@@ -425,6 +664,8 @@ class PriceMemory extends ChangeNotifier {
     _db = null;
     _all = all ?? {};
     _sources = PriceSource.defaults;
+    _sizes = {};
+    _links = {};
     _loaded = true;
   }
 
@@ -535,8 +776,10 @@ class PriceMemory extends ChangeNotifier {
   }
 
   /// The cheapest offer of each store among exact matches, as records taken
-  /// automatically (so a later look at stores has them).
+  /// automatically (so a later look at stores has them). None while the size is
+  /// not known: a small pot must not pass for the cheapest kilo.
   static List<PriceRecord> autoRecords(PriceWant want, Iterable<PriceOffer> offers, DateTime at) {
+    if (!want.keep || sizeOf(want.size) == null) return const [];
     final byStore = <String, PriceOffer>{};
     for (final o in offers) {
       if (matchOf(want, o.title) != PriceMatch.exact) continue;

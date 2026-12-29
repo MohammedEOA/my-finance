@@ -30,11 +30,14 @@ String priceAgo(DateTime at, {DateTime? now}) {
 /// What the shopping list wants of a product: its name and the brand to buy.
 PriceWant wantOfShop(AppState s, ShopItem row) {
   final b = s.brandFor(row);
+  final key = PriceMemory.shopKey(baseShopId(row.id), b?.id);
+  final size = b?.size ?? '';
   return PriceWant(
-    PriceMemory.shopKey(baseShopId(row.id), b?.id),
+    key,
     row.name,
     brand: b?.brand ?? '',
-    size: b?.size ?? '',
+    // A brand with no size: the size picked on the price page.
+    size: sizeOf(size) != null ? size : PriceMemory.instance.sizeFor(key),
   );
 }
 
@@ -53,7 +56,10 @@ class PriceHuntScreen extends StatefulWidget {
 
 class _PriceHuntScreenState extends State<PriceHuntScreen> {
   late final _query = TextEditingController(text: widget.want.query);
-  late final PriceWant _base = widget.want;
+  late PriceWant _base = widget.want;
+
+  /// The product's own size is known: it is not asked for here.
+  late final bool _sized = sizeOf(widget.want.size) != null && _mem.sizeFor(_key).isEmpty;
   Map<String, PriceRecord> _before = {};
   bool _onlyExact = true;
   bool _others = false;
@@ -92,22 +98,23 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   void _search() {
     if (_query.text.trim().isEmpty || _run.busyFor(_key)) return;
     _snapshot();
-    // Words typed by hand change what is searched, not what counts as the same product.
-    final typed = _query.text.trim() != _base.query;
-    _run.hunt(
-      typed
-          ? PriceWant(
-              _key,
-              _base.name,
-              brand: _base.brand,
-              size: _base.size,
-              kind: _base.kind,
-              words: _query.text.trim(),
-            )
-          : _base,
-      _sources,
-    );
+    _run.hunt(_base.typed(_query.text), _sources);
   }
+
+  /// Compares one size only (null = all sizes), and keeps its prices.
+  Future<void> _pickSize(PackSize? z) async {
+    await _mem.setSize(_key, z);
+    if (!mounted) return;
+    setState(() => _base = _base.withSize(z?.label ?? ''));
+    final want = _want.withSize(z?.label ?? '');
+    _run.wants[_key] = want;
+    if (z != null) {
+      await _mem.addAll(_key, PriceMemory.autoRecords(want, _run.offers[_key] ?? const [], DateTime.now()));
+    }
+  }
+
+  /// What the results shown were looked for as.
+  PriceWant get _want => _run.wants[_key] ?? _base;
 
   Future<void> _pick(PriceOffer o) async {
     await _mem.add(_key, PriceRecord(o.store, o.title, o.price, o.url, DateTime.now(), sure: true));
@@ -118,10 +125,10 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   Future<void> _openStore(PriceSource src) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PriceStorePage(want: _base, source: src),
+        builder: (_) => PriceStorePage(want: _want, source: src),
       ),
     );
-    _run.again(_base, src);
+    _run.again(_want, src);
   }
 
   Future<void> _open(String url) async {
@@ -149,7 +156,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
 
   Widget _results(BuildContext context) {
     final theme = Theme.of(context);
-    final want = _base;
+    final want = _want;
     final offers = _run.offers[_key] ?? const <PriceOffer>[];
     final status = _run.status[_key] ?? const <String, HuntState>{};
     final running = _run.busyFor(_key);
@@ -165,6 +172,14 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
       ..sort((a, b) => a.price.compareTo(b.price));
     final saved = _mem.latestByStore(_key);
     final hasRules = want.brand.isNotEmpty || want.size.isNotEmpty;
+    final hasSize = sizeOf(want.size) != null;
+    final sizes = _sized
+        ? const <PackSize>[]
+        : sizesIn([
+            for (final o in offers)
+              if (matchOf(want.withSize(''), o.title) == PriceMatch.exact) o.title,
+          ]);
+    final picked = hasSize ? sizeOf(want.size) : null;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
@@ -240,12 +255,33 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
         if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open),
         if (offers.isNotEmpty || (!running && status.isNotEmpty)) ...[
           const SizedBox(height: 12),
+          if (sizes.isNotEmpty) ...[
+            Text(
+              picked == null ? 'أي حجم تشتري؟ اختره لتكون المقارنة صحيحة' : 'الحجم',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final z in [if (picked != null && !sizes.any(picked.same)) picked, ...sizes.take(10)])
+                  ChoiceChip(
+                    label: Text(z.label),
+                    selected: picked != null && z.same(picked),
+                    onSelected: (on) => _pickSize(on ? z : null),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(
                 child: Text(
                   _onlyExact && hasRules
-                      ? 'نفس المنتج والماركة والحجم (${exact.length})'
+                      ? hasSize
+                            ? 'نفس المنتج والماركة والحجم (${exact.length})'
+                            : 'نفس المنتج، كل الأحجام (${exact.length})'
                       : 'النتائج (${offers.length})',
                   style: theme.textTheme.titleMedium,
                 ),
@@ -537,6 +573,7 @@ class PriceSourcesScreen extends StatelessWidget {
       final next = s == null
           ? PriceSource('u${DateTime.now().millisecondsSinceEpoch}', n, u, kind: kind)
           : s.copyWith(name: n, url: u, kind: kind);
+      if (s != null) await mem.forgetLink(s.id);
       await mem.setSources(s == null ? [...list, next] : [for (final x in list) x.id == s.id ? next : x]);
     }
   }
@@ -689,6 +726,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
                 builder: (context) {
                   final best = _mem.best(r.$2.key);
                   final review = _run.review.contains(r.$2.key);
+                  final noSize = sizeOf(r.$2.size) == null;
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
@@ -703,6 +741,8 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
                     subtitle: Text(
                       best != null
                           ? '${formatMoney(best.price)} في ${best.store} · ${priceAgo(best.at)}'
+                          : review && noSize
+                          ? 'حجمه غير محدد: اضغط لتختار الحجم'
                           : review
                           ? 'لم يُعثر على نفس الماركة والحجم: اضغط لتختار بنفسك'
                           : 'لا سعر بعد',

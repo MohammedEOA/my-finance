@@ -2538,5 +2538,9 @@
 "اختر المدينة أو أكمل التحقق إن طُلب، ثم اضغط «تم» ليُعاد البحث في هذا المتجر.": "Pick a city or finish the check if asked, then tap «Done» to search this store again.",
 "انتهت مقارنة أسعار القائمة": "The list's price comparison is done",
 "وُجدت أسعار {} صنف": "Prices found for {} items",
-"{} صنف، منها {} تحتاج اختيارك": "{} items, {} need your choice"
+"{} صنف، منها {} تحتاج اختيارك": "{} items, {} need your choice",
+"أي حجم تشتري؟ اختره لتكون المقارنة صحيحة": "Which size do you buy? Pick it for a fair comparison",
+"الحجم": "Size",
+"نفس المنتج، كل الأحجام ({})": "Same product, all sizes ({})",
+"حجمه غير محدد: اضغط لتختار الحجم": "Size not set: tap to pick it"
 }
