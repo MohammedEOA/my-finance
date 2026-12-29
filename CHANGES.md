@@ -2,6 +2,10 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.62 (2026-12-29)
+- PackSize.count وsizeOf لصيغ المتاجر؛ أحجام مختارة لكل صنف (meta price_sizes) وPriceMemory.rank/unitPrice؛ لا حفظ تلقائي بلا حجم، وحذف ما حُفظ تلقائياً في 0.9.61 مرة واحدة.
+- PriceWant.typed؛ قراءة السعر عندما يكون الريال صورة؛ typeSearchJs يكتب في خانة بحث المتجر ويحفظ رابطه (meta price_links)؛ storeName.
+
 ## 0.9.61 (2026-12-29)
 - مقارنة الأسعار: lib/state/price_hunt.dart (PriceSource، matchOf، priceExtractJs، PriceMemory في meta price_memory محلياً دون مزامنة، priceBasket) وlib/ui/price_runner.dart (4 صفحات WebView معاً لكل التطبيق) وlib/ui/price_hunt_screen.dart. حزمة webview_flutter.
 - روابط بحث بعض المتاجر غير مجرّبة؛ تُعدّل من «المتاجر».
