@@ -2,6 +2,9 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.63 (2026-12-29)
+- priceExtractJs.link وproductPage(): رابط المتجر بدل مساعدة قوقل، أو بحث عن المنتج في متجره؛ PriceHunter.run(fits) يكتب في خانة بحث المتجر إذا لم يظهر المطلوب؛ حذف العثيم وتصحيح رابط نعناع.
+
 ## 0.9.62 (2026-12-29)
 - PackSize.count وsizeOf لصيغ المتاجر؛ أحجام مختارة لكل صنف (meta price_sizes) وPriceMemory.rank/unitPrice؛ لا حفظ تلقائي بلا حجم، وحذف ما حُفظ تلقائياً في 0.9.61 مرة واحدة.
 - PriceWant.typed؛ قراءة السعر عندما يكون الريال صورة؛ typeSearchJs يكتب في خانة بحث المتجر ويحفظ رابطه (meta price_links)؛ storeName.
