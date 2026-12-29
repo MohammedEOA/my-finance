@@ -2,6 +2,10 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.61 (2026-12-29)
+- مقارنة الأسعار: lib/state/price_hunt.dart (PriceSource، matchOf، priceExtractJs، PriceMemory في meta price_memory محلياً دون مزامنة، priceBasket) وlib/ui/price_runner.dart (4 صفحات WebView معاً لكل التطبيق) وlib/ui/price_hunt_screen.dart. حزمة webview_flutter.
+- روابط بحث بعض المتاجر غير مجرّبة؛ تُعدّل من «المتاجر».
+
 ## 0.9.60 (2026-12-29)
 - BankPair.kt: رسالتا التحويل الواحد (المبلغ نفسه، 10 دقائق، رقم حساب مشترك أو الاسم الكامل) بإشعار واحد؛ BankMessage.twin في التطبيق؛ AppState.transferInBank يزيل الرسالة الثانية بعد تسجيل التحويل. رسائل البنك ليست في النسخة الخفيفة، فالسطر بعلامة § حتى لا تُبنى.
 
