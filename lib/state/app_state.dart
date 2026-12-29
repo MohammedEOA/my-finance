@@ -7,6 +7,7 @@ import '../data/db.dart';
 import '../data/models.dart';
 import '../data/purchases.dart';
 import '../data/specs.dart';
+import '../util/bank_sms.dart';
 import '../util/error_log.dart';
 import '../util/format.dart';
 import 'forecast.dart';
@@ -774,6 +775,36 @@ class AppState extends ChangeNotifier with FinanceQueries {
     } else {
       onAlert?.call(title, body, payload);
     }
+  }
+
+  /// The transfers a bank message was already seen for, and its side (out or in).
+  final _bankSides = <(String, TxnKind?)>{};
+
+  /// Transfer [id] was recorded from the message(s) of these sides.
+  void sawBankSides(String id, Iterable<TxnKind?> sides) => _bankSides.addAll([for (final k in sides) (id, k)]);
+
+  /// A bank message ([sms], from [sender], come [at]) of a transfer between
+  /// accounts that is already recorded: the same amount within minutes, into (or
+  /// out of) the account the message is about, when that account is known. Each
+  /// transfer answers one message a side: the same sum sent again is a new one.
+  bool transferInBank(BankSms sms, String sender, DateTime at) {
+    if (!sms.transfer || sms.withdrawal || (sms.kind != TxnKind.income && sms.kind != TxnKind.expense)) return false;
+    final known = {
+      for (final k in ['card_${sms.last4}', 'card_${sms.otherLast4}', 'sms_$sender'])
+        if (account(prefs[k]) != null) prefs[k],
+    };
+    bool near(DateTime? d, DateTime t) => d != null && d.difference(t).inMinutes.abs() <= 10;
+    final t = txns.where((t) {
+      final when = t.createdAt ?? t.date; // the day is kept without its hour
+      return t.kind == TxnKind.transfer &&
+          t.amount == sms.amount &&
+          !_bankSides.contains((t.id, sms.kind)) &&
+          (near(sms.date, when) || near(at, when)) &&
+          (known.isEmpty || known.contains(sms.kind == TxnKind.income ? t.toAccountId : t.accountId));
+    }).firstOrNull;
+    if (t == null) return false;
+    _bankSides.add((t.id, sms.kind));
+    return true;
   }
 
   // ---------------- budgets ----------------

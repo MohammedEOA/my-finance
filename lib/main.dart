@@ -96,12 +96,16 @@ Future<void> main() async {
   await state.load();
   final trips = MishwarStore(db);
   // A trip's cash already recorded at «وصلت» is not asked about again when the bank's message comes.
-  BankInbox.isRecorded = (m) => trips.tripMoneyInBank(
-    m.id,
-    m.parsed!.amount,
-    m.parsed!.date ?? m.at,
-    income: m.parsed!.kind != TxnKind.expense && !m.parsed!.withdrawal,
-  );
+  // Nor is a transfer between accounts already recorded, when the second bank's message comes.
+  BankInbox.isRecorded = (m) =>
+      state.transferInBank(m.parsed!, m.sender, m.at) ||
+      (m.twin == null &&
+          trips.tripMoneyInBank(
+            m.id,
+            m.parsed!.amount,
+            m.parsed!.date ?? m.at,
+            income: m.parsed!.kind != TxnKind.expense && !m.parsed!.withdrawal,
+          ));
   MishwarStore.autoPickups = true;
   MishwarStore.onAlerts = (items) => reminders.scheduleTrip(items).catchError((Object e) => logError('trip.alerts', e));
   await trips.load();

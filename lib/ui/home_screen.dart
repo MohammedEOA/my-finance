@@ -330,6 +330,7 @@ class _BankMessages extends StatelessWidget {
             for (final m in list.take(5))
               ListTile(
                 leading: Icon(switch (m.parsed!) {
+                  _ when m.twin != null => Icons.swap_horiz,
                   final p when p.withdrawal => Icons.local_atm,
                   final p when p.kind == TxnKind.income => Icons.call_received,
                   final p when p.transfer => Icons.swap_horiz,
@@ -337,13 +338,19 @@ class _BankMessages extends StatelessWidget {
                 }),
                 title: Text(
                   [
-                    if (m.parsed!.withdrawal) 'سحب نقدي' else if (m.parsed!.merchant.isNotEmpty) m.parsed!.merchant,
+                    if (m.twin != null)
+                      'تحويل بين حساباتك'
+                    else if (m.parsed!.withdrawal) 'سحب نقدي' else if (m.parsed!.merchant.isNotEmpty) m.parsed!.merchant,
                     formatMoney(m.parsed!.amount),
                   ].join(' · '),
                 ),
                 subtitle: Text(
                   '${formatShortDate(m.parsed!.date ?? m.at)} · ${formatTime(m.parsed!.date ?? m.at)}'
-                  '${m.sender.isEmpty ? '' : ' · ${m.sender}'}',
+                  '${switch ((m.sender, m.twin?.sender ?? '')) {
+                    ('', _) => '',
+                    (final from, final to) when to.isEmpty || to == from => ' · $from',
+                    (final from, final to) => ' · من $from إلى $to',
+                  }}',
                 ),
                 trailing: IconButton(
                   tooltip: tr('إخفاء'),

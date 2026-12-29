@@ -171,11 +171,14 @@ class MainActivity : FlutterFragmentActivity() {
                     val on = call.arguments == true
                     val edit = prefs.edit().putBoolean(BankSmsReceiver.KEY_ENABLED, on)
                     // Turning it off forgets every waiting message.
-                    if (!on) edit.remove(BankSmsReceiver.KEY_LIST).remove(BankSmsReceiver.KEY_NOTIFS)
+                    if (!on) edit.remove(BankSmsReceiver.KEY_LIST).remove(BankSmsReceiver.KEY_NOTIFS).remove(BankSmsReceiver.KEY_RECENT)
                     edit.apply()
                     result.success(null)
                 }
-                "pending" -> result.success(prefs.getString(BankSmsReceiver.KEY_LIST, "[]"))
+                "pending" -> {
+                    BankSmsReceiver.forgetOld(prefs)
+                    result.success(prefs.getString(BankSmsReceiver.KEY_LIST, "[]"))
+                }
                 "notifs" -> result.success(prefs.getString(BankSmsReceiver.KEY_NOTIFS, "[]"))
                 "remove" -> {
                     val id = call.arguments as? String

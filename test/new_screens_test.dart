@@ -932,6 +932,58 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('both banks\' messages of a transfer: one row, one transfer, and nothing left to record', (tester) async {
+    final s = await tester.runAsync(seeded);
+    await tester.runAsync(() async {
+      for (final (id, name) in [('rajhi', 'الراجحي'), ('inma', 'الإنماء')]) {
+        await s!.saveAccount(
+          Account(id: id, name: name, type: AccountType.bank, openingBalance: 500000, color: 0xFF1565C0),
+        );
+      }
+      await s!.setPref('card_4321', 'inma');
+      await s.setPref('sms_AlRajhi', 'rajhi');
+    });
+    const outText = 'حوالة صادرة\nمن:4321\nمبلغ:SAR 510\nالى:8765';
+    const inText = 'حوالة محلية واردة\nمبلغ:SAR 510\nالى8765\nمن4321';
+    final now = DateTime.now();
+    final got = BankMessage('in', 'AlRajhi', inText, now, parseBankSms(inText));
+    final msg = BankMessage('out', 'Alinma', outText, now, parseBankSms(outText), twin: got);
+    expect(s!.transferInBank(got.parsed!, got.sender, now), isFalse);
+
+    BankInbox.messages.value = [msg];
+    addTearDown(() => BankInbox.messages.value = []);
+    await show(tester, s, const HomeScreen(), name: 'bank_transfer');
+    expect(find.textContaining('تحويل بين حساباتك'), findsOneWidget);
+    expect(find.textContaining('من Alinma إلى AlRajhi'), findsOneWidget);
+
+    await show(tester, s, AddTxnScreen(bankMessage: msg), name: 'bank_transfer_form');
+    await tester.pump(const Duration(milliseconds: 300));
+    final save = find.text('حفظ').last;
+    await tester.ensureVisible(save);
+    await tester.runAsync(() async {
+      await tester.tap(save);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pump();
+    final t = s.txns.firstWhere((t) => t.amount == 51000);
+    expect((t.kind, t.accountId, t.toAccountId), (TxnKind.transfer, 'inma', 'rajhi'));
+    expect(s.prefs['card_8765'], 'rajhi');
+    // Both messages were its own: the same sum again is another transfer.
+    expect(s.transferInBank(got.parsed!, got.sender, now), isFalse);
+
+    // Two messages not matched: once the first is recorded, the second goes.
+    await tester.runAsync(
+      () => s.saveTxn(
+        Txn(id: 'by-hand', kind: TxnKind.transfer, amount: 51000, accountId: 'inma', toAccountId: 'rajhi', date: now),
+      ),
+    );
+    s.sawBankSides('by-hand', [TxnKind.expense]);
+    expect(s.transferInBank(msg.parsed!, msg.sender, now), isFalse, reason: 'sent again');
+    expect(s.transferInBank(got.parsed!, got.sender, now.add(const Duration(hours: 1))), isFalse);
+    expect(s.transferInBank(got.parsed!, got.sender, now), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a purchase at a known place gets the category chosen there before', (tester) async {
     final s = await tester.runAsync(seeded);
     final cat = s!.categories.firstWhere((c) => c.kind == TxnKind.expense);

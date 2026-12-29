@@ -51,6 +51,43 @@ void main() {
     expect(BankInbox.messages.value, isEmpty);
   });
 
+  test('the two messages of one transfer are one to record, and go together', () async {
+    const channel = MethodChannel('mali/sms');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final removed = <String>[];
+    Map<String, Object> sms(String id, String sender, String body, int at, [String? pair]) => {
+      'id': id,
+      'sender': sender,
+      'body': body,
+      'at': at,
+      'pair': ?pair,
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'remove') removed.add('${call.arguments}');
+      if (call.method != 'pending') return null;
+      return jsonEncode([
+        // The money in came first.
+        sms('in', 'AlRajhi', 'حوالة محلية واردة\nمبلغ:SAR 500\nالى8765\nمن4321', 1795250000000),
+        sms('out', 'Alinma', 'حوالة صادرة\nمن:4321\nمبلغ:SAR 500\nالى:8765', 1795250030000, 'in'),
+        sms('other', 'Alinma', 'حوالة صادرة\nمن:4321\nمبلغ:SAR 500\nالى:1111', 1795250060000),
+      ]);
+    });
+    addTearDown(() {
+      BankInbox.messages.value = [];
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await BankInbox.refresh();
+    expect(BankInbox.messages.value.map((m) => m.id), ['other', 'out']);
+    final m = BankInbox.byId('in')!; // the notification opens by the first one's id
+    expect(m.id, 'out');
+    expect(m.twin!.sender, 'AlRajhi');
+    await BankInbox.refresh();
+    expect(identical(BankInbox.byId('out'), m), isTrue);
+    await BankInbox.remove('in');
+    expect(removed.toSet(), {'in', 'out'});
+    expect(BankInbox.messages.value.map((m) => m.id), ['other']);
+  });
+
   test('purchase message in Arabic', () {
     final m = parseBankSms('شراء\nبطاقة:1234;مدى-ابل باي\nمبلغ:SAR 25.50\nلدى:STARBUCKS\nفي:26-11-16 14:20')!;
     expect(m.amount, 2550);

@@ -35,9 +35,37 @@ class BankSmsReceiver : BroadcastReceiver() {
             val text = body.toString()
             if (!looksLikeBank(text) || isIgnored(prefs, sender)) continue
             val id = "${at}_${Math.abs(text.hashCode())}"
-            store(context, id, sender, text, at)
-            notify(context, id, text)
+            // The other message of a transfer already notified of: one notice for both.
+            val pair = pairOf(prefs, id, text, at)
+            store(context, id, sender, text, at, pair)
+            if (pair == null) notify(context, id, text) else notifyPair(context, pair, text)
         }
+    }
+
+    /**
+     * The id of the message that tells of the same transfer as [body], if one came in
+     * the last minutes (even when already recorded in the app). Keeps [body] itself for
+     * the next one, for those minutes only.
+     */
+    private fun pairOf(prefs: android.content.SharedPreferences, id: String, body: String, at: Long): String? {
+        val list = try { JSONArray(prefs.getString(KEY_RECENT, "[]")) } catch (e: Exception) { JSONArray() }
+        val side = BankPair.read(body)
+        val keep = JSONArray()
+        var found: String? = null
+        for (i in 0 until list.length()) {
+            val o = list.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) return null // the same broadcast again
+            if (Math.abs(at - o.optLong("at", 0)) > BankPair.WINDOW_MS) continue
+            val other = BankPair.read(o.optString("body"))
+            if (found == null && side != null && other != null && BankPair.same(side, other)) {
+                found = o.optString("id")
+            } else {
+                keep.put(o)
+            }
+        }
+        if (found == null && side != null) keep.put(JSONObject().put("id", id).put("body", body).put("at", at))
+        prefs.edit().putString(KEY_RECENT, keep.toString()).apply()
+        return found
     }
 
     private fun looksLikeBank(text: String): Boolean {
@@ -69,25 +97,34 @@ class BankSmsReceiver : BroadcastReceiver() {
         return false
     }
 
-    private fun store(context: Context, id: String, sender: String, body: String, at: Long) {
+    private fun store(context: Context, id: String, sender: String, body: String, at: Long, pair: String?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val list = try { JSONArray(prefs.getString(KEY_LIST, "[]")) } catch (e: Exception) { JSONArray() }
         for (i in 0 until list.length()) {
             if (list.optJSONObject(i)?.optString("id") == id) return
         }
-        list.put(JSONObject().put("id", id).put("sender", sender).put("body", body).put("at", at))
+        val o = JSONObject().put("id", id).put("sender", sender).put("body", body).put("at", at)
+        if (pair != null) o.put("pair", pair)
+        list.put(o)
         // Keep the latest 60, and nothing older than 30 days.
         val oldest = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
         val keep = JSONArray()
         val from = if (list.length() > 60) list.length() - 60 else 0
         for (i in from until list.length()) {
-            val o = list.optJSONObject(i) ?: continue
-            if (o.optLong("at", 0) >= oldest) keep.put(o)
+            val kept = list.optJSONObject(i) ?: continue
+            if (kept.optLong("at", 0) >= oldest) keep.put(kept)
         }
         prefs.edit().putString(KEY_LIST, keep.toString()).apply()
     }
 
-    private fun notify(context: Context, id: String, body: String) {
+    /** The first message's notice, still showing, now speaks for both; nothing new is shown otherwise. */
+    private fun notifyPair(context: Context, first: String, body: String) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val showing = try { nm.activeNotifications.any { it.id == first.hashCode() } } catch (e: Exception) { false }
+        if (showing) notify(context, first, body, paired = true)
+    }
+
+    private fun notify(context: Context, id: String, body: String, paired: Boolean = false) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
@@ -102,7 +139,7 @@ class BankSmsReceiver : BroadcastReceiver() {
         val pending = PendingIntent.getActivity(
             context, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val first = body.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "عملية"
+        val first = if (paired) "تحويل بين حساباتك" else body.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "عملية"
         @Suppress("DEPRECATION")
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             android.app.Notification.Builder(context, CHANNEL)
@@ -125,8 +162,9 @@ class BankSmsReceiver : BroadcastReceiver() {
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))
             .setContentIntent(pending)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(paired)
             .build()
-        logNotification(context, "سجّل في مالي: $first")
+        if (!paired) logNotification(context, "سجّل في مالي: $first")
         try {
             nm.notify(id.hashCode(), n)
         } catch (e: SecurityException) {
@@ -150,7 +188,20 @@ class BankSmsReceiver : BroadcastReceiver() {
         const val KEY_ENABLED = "enabled"
         const val KEY_LIST = "list"
         const val KEY_NOTIFS = "notifs"
+        const val KEY_RECENT = "recent_transfers"
         const val KEY_IGNORED = "ignored_senders"
         const val CHANNEL = "bank_sms"
+
+        /** Drops the transfers kept to match a second message, once it can no longer come. */
+        fun forgetOld(prefs: android.content.SharedPreferences) {
+            val list = try { JSONArray(prefs.getString(KEY_RECENT, "[]")) } catch (e: Exception) { JSONArray() }
+            if (list.length() == 0) return
+            val keep = JSONArray()
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                if (System.currentTimeMillis() - o.optLong("at", 0) <= BankPair.WINDOW_MS) keep.put(o)
+            }
+            prefs.edit().putString(KEY_RECENT, keep.toString()).apply()
+        }
     }
 }

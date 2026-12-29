@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
@@ -115,7 +116,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       _amount.text = formatMoney(bm!.parsed!.amount, withCurrency: false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _applySms(bm.parsed!, sender: bm.sender, received: bm.at);
+        _applySms(bm.parsed!, sender: bm.sender, received: bm.at, twin: bm.twin);
         // Never offered as a bill payment by itself: chosen by hand only.
         _initial = _snapshot;
       });
@@ -126,7 +127,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
   String? _usualAccount;
 
   /// Card digits and sender of the bank message (remembered with the accounts on save).
-  String? _smsCard, _smsOther, _smsSender, _smsPlace;
+  String? _smsCard, _smsOther, _smsSender, _smsTwinSender, _smsPlace;
 
   /// The bill or subscription a bank message pays (instead of a new expense).
   String? _billId;
@@ -180,7 +181,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
 
   /// Fills the form from a bank message: amount, date, kind, accounts and
   /// the category used before with the same place.
-  void _applySms(BankSms m, {String? sender, DateTime? received}) {
+  void _applySms(BankSms m, {String? sender, DateTime? received, BankMessage? twin}) {
     final s = context.read<AppState>();
     setState(() {
       _amount.text = formatMoney(m.amount, withCurrency: false);
@@ -189,7 +190,18 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       _smsOther = m.otherLast4;
       _smsSender = sender;
       final mine = _known(s, m.last4, sender);
-      final other = m.otherLast4 == null ? null : _known(s, m.otherLast4, null);
+      var other = m.otherLast4 == null ? null : _known(s, m.otherLast4, null);
+      if (twin != null) {
+        // Both banks told of it: the other account is the one its own message came from.
+        final digits = [
+          ?twin.parsed!.last4,
+          ?twin.parsed!.otherLast4,
+        ].where((d) => !(m.last4 ?? '').endsWith(d)).firstOrNull;
+        _smsOther ??= digits;
+        _smsTwinSender = twin.sender == sender ? null : twin.sender;
+        other ??= _known(s, digits, _smsTwinSender);
+        if (other == mine) other = null;
+      }
       _smsIncoming = m.kind == TxnKind.income;
       if (m.withdrawal) {
         // Cash from an ATM: from the bank account to cash.
@@ -199,7 +211,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
         final cash = s.activeAccounts.where((a) => a.type == AccountType.cash).toList();
         _toAccountId = cash.length == 1 ? cash.first.id : null;
         _note.text = '';
-      } else if (m.transfer && other != null && other != mine) {
+      } else if (twin != null || (m.transfer && other != null && other != mine)) {
         // Between two of my accounts.
         _kind = TxnKind.transfer;
         _categoryId = null;
@@ -252,6 +264,7 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
       await keep('place_${_kind.name}_$_smsPlace', _categoryId);
     }
     if (_smsSender != null && _smsSender!.isNotEmpty) await keep('sms_$_smsSender', mineId);
+    if ((_smsTwinSender ?? '').isNotEmpty) await keep('sms_$_smsTwinSender', otherId);
     // The cash account of an ATM withdrawal is not a card.
     if (_smsOther != null && otherId != null && s.account(otherId)?.type != AccountType.cash) {
       await keep('card_$_smsOther', otherId);
@@ -448,6 +461,11 @@ class _AddTxnScreenState extends State<AddTxnScreen> {
     }
     await _learnSms(s);
     if (widget.bankMessage != null) await BankInbox.remove(widget.bankMessage!.id);
+    // The other bank's message of the same transfer is not asked about.
+    if (widget.bankMessage case final m? when _kind == TxnKind.transfer) {
+      s.sawBankSides(txn.id, [m.parsed?.kind, ?m.twin?.parsed?.kind]);
+    }
+    if (_kind == TxnKind.transfer && BankInbox.messages.value.isNotEmpty) unawaited(BankInbox.refresh());
     if (others != null && _freelanceCat(s)) {
       showMessage('سُجّل في العمل الحر ضمن أسبوع ${weekLabel(freelanceWeekOf(_freelanceDate))}');
     } else {

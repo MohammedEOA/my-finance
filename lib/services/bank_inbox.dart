@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../data/models.dart';
 import '../util/bank_sms.dart';
 import '../util/error_log.dart';
 
@@ -13,7 +14,11 @@ class BankMessage {
   final String body;
   final DateTime at;
   final BankSms? parsed;
-  const BankMessage(this.id, this.sender, this.body, this.at, this.parsed);
+
+  /// The other bank's message of the same transfer between my accounts: this
+  /// one is the money out, [twin] the money in. One record for both.
+  final BankMessage? twin;
+  const BankMessage(this.id, this.sender, this.body, this.at, this.parsed, {this.twin});
 }
 
 /// Bank text messages caught by the phone (Android side: BankSmsReceiver).
@@ -23,7 +28,7 @@ class BankInbox {
   static final enabled = ValueNotifier<bool>(false);
 
   /// Whether money a message tells of was already recorded elsewhere (a trip's
-  /// cash put in the bank): such a message is not offered for recording.
+  /// cash put in the bank, a transfer between accounts): such a message is not offered for recording.
   static bool Function(BankMessage m)? isRecorded;
 
   /// Whether the phone lets the app receive messages.
@@ -57,11 +62,13 @@ class BankInbox {
       final previous = messages.value;
       final known = {for (final message in previous) message.id: message};
       final out = <BankMessage>[];
+      final pairs = <String, String>{}; // found by BankPair when the second one came
       for (final o in jsonDecode(raw) as List) {
         final m = o as Map<String, dynamic>;
         final at = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
         final body = '${m['body']}';
         final id = '${m['id']}', sender = '${m['sender']}';
+        if (m['pair'] is String) pairs[id] = m['pair'] as String;
         final before = known[id];
         out.add(
           before != null && before.sender == sender && before.body == body && before.at == at
@@ -69,12 +76,26 @@ class BankInbox {
               : BankMessage(id, sender, body, at, parseBankSms(body, now: at)),
         );
       }
+      for (final MapEntry(key: id, value: other) in pairs.entries) {
+        final a = out.where((m) => m.id == id).firstOrNull, b = out.where((m) => m.id == other).firstOrNull;
+        if (a?.parsed == null || b?.parsed == null) continue;
+        final (spent, got) = a!.parsed!.kind == TxnKind.income ? (b!, a) : (a, b!);
+        out
+          ..remove(a)
+          ..remove(b);
+        final before = known[spent.id];
+        out.add(
+          before?.twin?.id == got.id
+              ? before!
+              : BankMessage(spent.id, spent.sender, spent.body, spent.at, spent.parsed, twin: got),
+        );
+      }
       out.sort((a, b) => b.at.compareTo(a.at));
       // Anything that is not a transaction (a code, an offer), or that is
       // already recorded (a trip's money), is not kept on the phone.
       final done = {
         for (final m in out)
-          if (m.parsed == null || (isRecorded?.call(m) ?? false)) m.id,
+          if (m.parsed == null || (isRecorded?.call(m) ?? false)) ...[m.id, ?m.twin?.id],
       };
       for (final id in done) {
         await _call('remove', id);
@@ -92,11 +113,15 @@ class BankInbox {
   }
 
   static Future<void> remove(String id) async {
+    final m = byId(id);
+    final ids = {id, ?m?.id, ?m?.twin?.id};
     messages.value = [
       for (final m in messages.value)
-        if (m.id != id) m,
+        if (!ids.contains(m.id)) m,
     ];
-    await _call('remove', id);
+    for (final x in ids) {
+      await _call('remove', x);
+    }
   }
 
   /// Never keeps a message from [sender] again (its waiting ones go too).
@@ -139,7 +164,7 @@ class BankInbox {
     }
   }
 
-  static BankMessage? byId(String id) => messages.value.where((m) => m.id == id).firstOrNull;
+  static BankMessage? byId(String id) => messages.value.where((m) => m.id == id || m.twin?.id == id).firstOrNull;
 
   static Future<void> _call(String method, [Object? arg]) async {
     try {
