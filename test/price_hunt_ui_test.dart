@@ -151,9 +151,65 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.textContaining('للكيلو'), findsNWidgets(3));
     expect(find.text('الأفضل قيمة'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pump();
+    expect(find.textContaining('للكيلو'), findsNWidgets(3));
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_value.png'));
+  });
+
+  testWidgets('kind, then brands, then size; a result ruled out by a word', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      await s.saveShopItem(const ShopItem(id: 'q', name: 'قشطة', section: 'طعام', needed: true));
+      await s.saveBrand(const ShopBrand(id: 'sq', itemId: 'q', brand: '', size: '80 جم', preferred: true));
+    });
+    final key = wantOfShop(s, s.shopItem('q')!).key;
+    PriceHunter.fake = (src, q) async => switch (src.id) {
+      'google' => const [PriceOffer('google', 'سوق', 'Cooking cream 200ml', 900, '')],
+      'pricena' => const [
+        PriceOffer('pricena', 'اي باي', 'قشطة بوك 80 جم', 146200, ''),
+        PriceOffer('pricena', 'نون', 'بسبوسة قشطة 80 جم', 200, ''),
+        PriceOffer('pricena', 'نون', 'قشطة بوك 80 جم', 450, ''),
+        PriceOffer('pricena', 'كارفور', 'قشطة المراعي 80 جم', 400, ''),
+        PriceOffer('pricena', 'لولو', 'قشطة نادك بالعسل 80 جم', 350, ''),
+        PriceOffer('pricena', 'بنده', 'قشطة بوك 170 جم', 800, ''),
+      ],
+      _ => const [],
+    };
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    List<int> kept() => PriceMemory.instance.latestByStore(key).map((r) => r.price).toList();
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('q')!)), name: 'price_kinds');
+    expect(kept(), [350, 400, 450]);
+    expect(find.text('قوقل للتسوق 0 من 1'), findsOneWidget);
+    // Some brands.
+    await tester.tap(find.widgetWithText(FilterChip, 'بوك'));
+    await settle();
+    await tester.tap(find.widgetWithText(FilterChip, 'المراعي'));
+    await settle();
+    expect(kept(), [400, 450]);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_brands.png'));
+    expect(wantOfShop(s, s.shopItem('q')!).brands.toSet(), {'بوك', 'المراعي'});
+    // All again, then without honey.
+    await tester.tap(find.widgetWithText(FilterChip, 'كل الماركات'));
+    await settle();
+    expect(kept(), [350, 400, 450]);
+    await tester.tap(find.byIcon(Icons.block).first);
+    await settle();
+    await tester.tap(find.widgetWithText(FilterChip, 'بالعسل'));
+    await settle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_exclude.png'));
+    await tester.tap(find.widgetWithText(FilledButton, 'استبعد'));
+    await settle();
+    expect(kept(), [400, 450]);
+    expect(find.text('بدون: بالعسل'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the week basket: cheapest mix, one store, two stores', (tester) async {

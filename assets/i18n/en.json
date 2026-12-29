@@ -2550,5 +2550,21 @@
 "للكيلو": "per kilo",
 "للتر": "per litre",
 "للحبة": "per piece",
-"الأفضل قيمة: {} بـ {} في {}": "Best value: {} for {} at {}"
+"الأفضل قيمة: {} بـ {} في {}": "Best value: {} for {} at {}",
+"أي نوع تريد؟": "Which kind do you want?",
+"أي ماركة؟": "Which brand?",
+"كل الماركات": "All brands",
+"بدون: {}": "Without: {}",
+"المطابق لاختيارك ({})": "Matches your choice ({})",
+"لا توجد نتيجة تطابق اختيارك. وسّع النوع أو الماركة أو الحجم، أو افتح «قريبة منه».": "Nothing matches your choice. Widen the kind, brand or size, or open “Close to it”.",
+"قريبة منه: نوع أو ماركة أو حجم آخر ({})": "Close to it: another kind, brand or size ({})",
+"نوع آخر": "Another kind",
+"حجم آخر أو غير مذكور": "Another size, or not stated",
+"اسم أو حجم آخر": "Another name or size",
+"ليس ما أريده": "Not what I want",
+"ما الذي لا تريده؟": "What don't you want?",
+"اختر كلمة، وتختفي كل نتيجة فيها هذه الكلمة.": "Pick a word; every result with it disappears.",
+"استبعد": "Exclude",
+"لا توجد كلمة تميّز هذه النتيجة لاستبعادها.": "No word sets this result apart to exclude it by.",
+"{} 0 من {}": "{} 0 of {}"
 }

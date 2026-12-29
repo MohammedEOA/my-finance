@@ -145,6 +145,9 @@ class PriceRunner extends ChangeNotifier {
   final status = <String, Map<String, HuntState>>{};
   final counts = <String, Map<String, int>>{};
 
+  /// Products read on each store's page, fitting or not.
+  final reads = <String, Map<String, int>>{};
+
   /// What was looked for in the last search of each product.
   final wants = <String, PriceWant>{};
 
@@ -170,6 +173,7 @@ class PriceRunner extends ChangeNotifier {
     wants[want.key] = want;
     offers[want.key] = [];
     counts[want.key] = {};
+    reads[want.key] = {};
     status[want.key] = {for (final s in sources) s.id: HuntState.wait};
     _exact[want.key] = 0;
     _queue.addAll([for (final s in sources) _Task(want, s)]);
@@ -226,16 +230,20 @@ class PriceRunner extends ChangeNotifier {
       status[key]?[t.source.id] = HuntState.run;
       current = '${t.want.name} · ${t.source.name}';
       notifyListeners();
-      final found = await h.run(t.source, t.want.query, fits: (o) => matchOf(t.want, o.title) != null);
-      final fitting = found.where((o) => matchOf(t.want, o.title) != null).toList();
+      final found = await h.run(t.source, t.want.query, fits: (o) => matchOf(t.want.open, o.title) != null);
+      final local = found.where((o) => t.want.kind != 'grocery' || !sellsFromAbroad(o.store)).toList();
+      final fitting = local.where((o) => matchOf(t.want.open, o.title) != null).toList();
+      // Named otherwise on a page of many shops: still shown, among the near ones.
+      final shown = fitting.isEmpty && t.source.many ? local.take(20) : fitting;
       // A newer search of the same product replaced this one.
       if (status[key]?[t.source.id] != HuntState.run) continue;
       // The same offer read from two sites is shown once.
       final have = {for (final o in offers[key] ?? const <PriceOffer>[]) '${o.store}|${o.title}|${o.price}'};
-      offers[key] = [...?offers[key], ...fitting.where((o) => have.add('${o.store}|${o.title}|${o.price}'))];
+      offers[key] = [...?offers[key], ...shown.where((o) => have.add('${o.store}|${o.title}|${o.price}'))];
       counts[key]?[t.source.id] = fitting.length;
+      reads[key]?[t.source.id] = found.length;
       status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
-      final recs = PriceMemory.autoRecords(t.want, fitting, DateTime.now());
+      final recs = PriceMemory.autoRecords(wants[key] ?? t.want, fitting, DateTime.now());
       _exact[key] = (_exact[key] ?? 0) + recs.length;
       done++;
       await mem.addAll(key, recs);
@@ -266,6 +274,7 @@ class PriceRunner extends ChangeNotifier {
     offers[key] = [...?offers[key]]..removeWhere((o) => o.sourceId == source.id);
     status.putIfAbsent(key, () => {})[source.id] = HuntState.wait;
     counts.putIfAbsent(key, () => {});
+    reads.putIfAbsent(key, () => {});
     _queue.insert(0, _Task(want, source));
     total++;
     _start();
@@ -279,6 +288,7 @@ class PriceRunner extends ChangeNotifier {
     wants.clear();
     status.clear();
     counts.clear();
+    reads.clear();
     basketKeys.clear();
     review.clear();
     _exact.clear();

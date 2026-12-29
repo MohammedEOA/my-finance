@@ -34,17 +34,24 @@ PriceWant wantOfShop(AppState s, ShopItem row) {
   final b = s.brandFor(row);
   final key = PriceMemory.shopKey(baseShopId(row.id), b?.id);
   final size = b?.size ?? '';
-  return PriceWant(
-    key,
-    row.name,
-    brand: b?.brand ?? '',
-    // The sizes picked on the price page, else the brand's own.
-    size: PriceMemory.instance.sizeFor(key).isNotEmpty ? PriceMemory.instance.sizeFor(key) : size,
-    ownSize: size,
+  knownBrands = {for (final x in s.allShopBrands) x.brand};
+  return _filtered(
+    PriceWant(
+      key,
+      row.name,
+      brand: b?.brand ?? '',
+      // The sizes picked on the price page, else the brand's own.
+      size: PriceMemory.instance.sizeFor(key).isNotEmpty ? PriceMemory.instance.sizeFor(key) : size,
+      ownSize: size,
+      ownBrand: b?.brand ?? '',
+    ),
   );
 }
 
-PriceWant wantOfWish(WishItem w) => PriceWant(PriceMemory.wishKey(w.id), w.name, kind: 'devices');
+PriceWant wantOfWish(WishItem w) => _filtered(PriceWant(PriceMemory.wishKey(w.id), w.name, kind: 'devices'));
+
+/// With the kinds, brands and words picked on the price page.
+PriceWant _filtered(PriceWant w) => w.copyWith(filter: PriceMemory.instance.filterFor(w.key));
 
 class PriceHuntScreen extends StatefulWidget {
   final PriceWant want;
@@ -75,9 +82,16 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   @override
   void initState() {
     super.initState();
-    _onlyExact = _base.brand.isNotEmpty || _base.size.isNotEmpty;
+    _onlyExact = _rules(_base);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _mem.load(context.read<AppState>().db);
+      if (!mounted) return;
+      // Picks are known only once the memory is loaded.
+      final before = _base.query;
+      _base = _base.copyWith(filter: _mem.filterFor(_key));
+      if (_query.text == before) _query.text = _base.query;
+      setState(() => _onlyExact = _rules(_base));
+      await _mem.prune(_base);
       if (!mounted) return;
       if (widget.auto && _run.offers[_key] == null) _search();
     });
@@ -104,6 +118,75 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     final want = _want.withSize(text);
     _run.wants[_key] = want;
     await _mem.addAll(_key, PriceMemory.autoRecords(want, _run.offers[_key] ?? const [], DateTime.now()));
+  }
+
+  static bool _rules(PriceWant w) =>
+      w.kind == 'grocery' || w.brand.isNotEmpty || w.size.isNotEmpty || w.types.isNotEmpty;
+
+  /// Compares only these kinds and brands, without these words, from now on.
+  Future<void> _narrow({List<String>? types, List<String>? brands, List<String>? not}) async {
+    final now = _mem.filterFor(_key);
+    final f = PriceFilter(types ?? now.types, brands ?? now.brands, not ?? now.not);
+    final typed = _query.text.trim() != _base.query;
+    setState(() {
+      _base = _base.copyWith(filter: f);
+      if (!typed) _query.text = _base.query;
+      _onlyExact = _rules(_base);
+    });
+    final want = _want.copyWith(filter: f);
+    _run.wants[_key] = want;
+    await _mem.setFilter(_key, f);
+    await _mem.prune(want);
+    await _mem.addAll(_key, PriceMemory.autoRecords(want, _run.offers[_key] ?? const [], DateTime.now()));
+  }
+
+  /// «ليس ما أريده»: which of its words rule a result out.
+  Future<void> _exclude(PriceOffer o) async {
+    final words = wordsToExclude(_want, o.title);
+    if (words.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('لا توجد كلمة تميّز هذه النتيجة لاستبعادها.')));
+      return;
+    }
+    final picked = <String>{};
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('ما الذي لا تريده؟', style: Theme.of(c).textTheme.titleMedium),
+                const Text('اختر كلمة، وتختفي كل نتيجة فيها هذه الكلمة.'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final w in words)
+                      FilterChip(
+                        label: Text(w),
+                        selected: picked.contains(w),
+                        onSelected: (on) => set(() => on ? picked.add(w) : picked.remove(w)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: picked.isEmpty ? null : () => Navigator.pop(c, true),
+                  child: const Text('استبعد'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok == true && mounted) await _narrow(not: {..._base.not, ...picked}.toList());
   }
 
   /// What the results shown were looked for as.
@@ -150,7 +233,10 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   Widget _results(BuildContext context) {
     final theme = Theme.of(context);
     final want = _want;
-    final offers = _run.offers[_key] ?? const <PriceOffer>[];
+    final offers = [
+      for (final o in _run.offers[_key] ?? const <PriceOffer>[])
+        if (!want.excludes(o.title)) o,
+    ];
     final status = _run.status[_key] ?? const <String, HuntState>{};
     final running = _run.busyFor(_key);
     final grouped = <PriceMatch, List<PriceOffer>>{};
@@ -161,10 +247,19 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
       l.sort((a, b) => a.price.compareTo(b.price));
     }
     final exact = grouped[PriceMatch.exact] ?? <PriceOffer>[];
-    final near = [...?grouped[PriceMatch.brand], ...?grouped[PriceMatch.other]]
+    final near = [...?grouped[PriceMatch.brand], ...?grouped[PriceMatch.other], ...?grouped[PriceMatch.kind]]
       ..sort((a, b) => a.price.compareTo(b.price));
     final saved = _mem.latestByStore(_key);
-    final hasRules = want.brand.isNotEmpty || want.size.isNotEmpty;
+    final hasRules = _rules(want);
+    // Kinds first, then the brands of those kinds, then their sizes.
+    final titles = [for (final o in offers) o.title];
+    final kinds = {...want.types, ...kindsIn(want, titles).take(10)}.toList();
+    final anyBrand = want.copyWith(brand: '', size: '');
+    final brands = {
+      if (want.ownBrand.isNotEmpty) want.ownBrand,
+      ...want.brands,
+      ...brandsIn(titles.where((t) => matchOf(anyBrand, t) == PriceMatch.exact), also: [want.ownBrand]).take(12),
+    }.toList();
     final picked = want.sizes;
     final hasSize = picked.isNotEmpty;
     final found = sizesIn([
@@ -201,15 +296,11 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                 : FilledButton(onPressed: _search, child: const Text('ابحث')),
           ],
         ),
-        if (hasRules)
+        if (want.brand.isNotEmpty || want.size.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'المطلوب: ${want.brand.isEmpty
-                  ? want.size.replaceAll('|', ' أو ')
-                  : want.size.isEmpty
-                  ? want.brand
-                  : '${want.brand} · ${want.size.replaceAll('|', ' أو ')}'}',
+              'المطلوب: ${[want.brands.join(' أو '), want.size.replaceAll('|', ' أو ')].where((x) => x.isNotEmpty).join(' · ')}',
               style: theme.textTheme.bodySmall,
             ),
           ),
@@ -233,10 +324,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                       HuntState.fail => const Icon(Icons.remove, size: 16),
                       HuntState.wait => const Icon(Icons.schedule, size: 16),
                     },
-                    label: Text(
-                      st == HuntState.done ? '${src.name} ${_run.counts[_key]?[src.id] ?? 0}' : src.name,
-                      style: theme.textTheme.labelSmall,
-                    ),
+                    label: Text(st == HuntState.done ? _countOf(src) : src.name, style: theme.textTheme.labelSmall),
                     onPressed: running ? null : () => _openStore(src),
                   ),
             ],
@@ -253,6 +341,65 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
         if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open),
         if (offers.isNotEmpty || (!running && status.isNotEmpty)) ...[
           const SizedBox(height: 12),
+          if (kinds.length > 1 || want.types.isNotEmpty) ...[
+            Text('أي نوع تريد؟', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final k in kinds)
+                  FilterChip(
+                    label: Text(k.isEmpty ? want.name : asWritten(k, titles)),
+                    selected: want.types.isEmpty ? k.isEmpty && want.rightKind(want.name) : want.types.contains(k),
+                    onSelected: (on) {
+                      final now = want.types.isEmpty ? {if (want.kind == 'grocery') ''} : {...want.types};
+                      on ? now.add(k) : now.remove(k);
+                      _narrow(types: now.length == 1 && now.first.isEmpty && want.brand.isEmpty ? [] : now.toList());
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (brands.isNotEmpty) ...[
+            Text('أي ماركة؟', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: [
+                FilterChip(
+                  label: const Text('كل الماركات'),
+                  selected: want.brand.isEmpty,
+                  onSelected: (_) => _narrow(brands: const []),
+                ),
+                for (final b in brands)
+                  FilterChip(
+                    label: Text(b),
+                    selected: want.brands.contains(b),
+                    onSelected: (on) => _narrow(
+                      brands: [
+                        for (final x in brands)
+                          if (x == b ? on : want.brands.contains(x)) x,
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (want.not.isNotEmpty) ...[
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final w in want.not)
+                  InputChip(
+                    label: Text('بدون: $w'),
+                    onDeleted: () => _narrow(not: [...want.not]..remove(w)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           if (sizes.isNotEmpty) ...[
             Text(hasSize ? 'الأحجام المناسبة لك' : 'أي حجم تشتري؟', style: theme.textTheme.titleMedium),
             Text('اختر حجماً أو أكثر، والمقارنة تكون بينها فقط.', style: theme.textTheme.bodySmall),
@@ -288,11 +435,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
             children: [
               Expanded(
                 child: Text(
-                  _onlyExact && hasRules
-                      ? hasSize
-                            ? 'نفس المنتج والماركة والحجم (${exact.length})'
-                            : 'نفس المنتج، كل الأحجام (${exact.length})'
-                      : 'النتائج (${offers.length})',
+                  _onlyExact && hasRules ? 'المطابق لاختيارك (${exact.length})' : 'النتائج (${offers.length})',
                   style: theme.textTheme.titleMedium,
                 ),
               ),
@@ -308,13 +451,13 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
             if (exact.isEmpty && !running)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('لم يُعثر على نفس الماركة والحجم. جرّب تعديل كلمات البحث، أو افتح «قريبة منه».'),
+                child: Text('لا توجد نتيجة تطابق اختيارك. وسّع النوع أو الماركة أو الحجم، أو افتح «قريبة منه».'),
               ),
             for (final o in exact) _tile(o, PriceMatch.exact, unit: picked.length > 1),
             if (near.isNotEmpty)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('قريبة منه: حجم أو ماركة أخرى (${near.length})'),
+                title: Text('قريبة منه: نوع أو ماركة أو حجم آخر (${near.length})'),
                 trailing: Icon(_others ? Icons.expand_less : Icons.expand_more),
                 onTap: () => setState(() => _others = !_others),
               ),
@@ -334,6 +477,12 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
           ),
       ],
     );
+  }
+
+  /// «برايسنا 21», or «قوقل للتسوق 0 من 40» when none of what it showed fits.
+  String _countOf(PriceSource src) {
+    final fit = _run.counts[_key]?[src.id] ?? 0, all = _run.reads[_key]?[src.id] ?? 0;
+    return fit == 0 && all > 0 ? '${tr(src.name)} 0 من $all' : '${tr(src.name)} $fit';
   }
 
   Widget _tile(PriceOffer o, PriceMatch m, {bool unit = false}) {
@@ -376,18 +525,29 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                 ),
               ),
             if (m != PriceMatch.exact)
-              Text(
-                m == PriceMatch.brand ? 'نفس الماركة، حجم آخر أو غير مذكور' : 'ماركة أخرى أو غير مذكورة',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary),
-              ),
+              Text(switch (m) {
+                PriceMatch.kind => 'نوع آخر',
+                PriceMatch.brand => _want.brand.isEmpty ? 'حجم آخر أو غير مذكور' : 'نفس الماركة، حجم آخر أو غير مذكور',
+                _ => _want.brand.isEmpty ? 'اسم أو حجم آخر' : 'ماركة أخرى أو غير مذكورة',
+              }, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary)),
             if (diff != 0 && before != null)
               Text('كان ${formatMoney(before.price)} ${priceAgo(before.at)}', style: theme.textTheme.bodySmall),
           ],
         ),
-        trailing: IconButton(
-          tooltip: tr('اعتمد هذا السعر'),
-          icon: const Icon(Icons.bookmark_add_outlined),
-          onPressed: () => _pick(o),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: tr('ليس ما أريده'),
+              icon: const Icon(Icons.block, size: 20),
+              onPressed: () => _exclude(o),
+            ),
+            IconButton(
+              tooltip: tr('اعتمد هذا السعر'),
+              icon: const Icon(Icons.bookmark_add_outlined),
+              onPressed: () => _pick(o),
+            ),
+          ],
         ),
       ),
     );

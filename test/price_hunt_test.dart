@@ -217,4 +217,83 @@ void main() {
     expect(named.host, 'www.google.com');
     expect(named.queryParameters['q'], 'زبادي الصافي 2 كجم شركة ايزي سيتي');
   });
+
+  const cream = [
+    'Basbousa With Cream (بسبوسة قشطة) #Sponsored',
+    'Puck Pure Natural Cream 5.6 Oz Pack Of 2 قشطة طبيعية و نقية',
+    'بانافع 4 قطع قشطة ألما 9 جم Z2C863D87E50FD7B6042EZ',
+    'بوك قشطة 80 جم',
+    'قشطة المراعي 80 جم',
+    'كيك لوزين بالقشطة 80 جم',
+  ];
+
+  test('kinds: the product itself, not what is made with it', () {
+    const want = PriceWant('k', 'قشطة', size: '80 جم');
+    expect([for (final t in cream) kindOf(want, t)], ['بسبوسه', '', 'بانافع', '', '', 'كيك']);
+    expect(kindsIn(want, cream).first, '');
+    expect(asWritten('بسبوسه', cream), 'بسبوسة');
+    expect(matchOf(want, cream[5]), PriceMatch.kind);
+    expect(matchOf(want, cream[3]), PriceMatch.exact);
+    // Another kind picked instead.
+    final cake = want.copyWith(filter: const PriceFilter(['كيك']));
+    expect(matchOf(cake, cream[5]), PriceMatch.exact);
+    expect(matchOf(cake, cream[3]), PriceMatch.kind);
+    // A known brand and size say enough: an unknown word before the name is no other kind.
+    const fine = PriceWant('k', 'مناديل', brand: 'فاين');
+    expect(matchOf(fine, 'فاين كلاسيك مناديل'), PriceMatch.exact);
+    // Devices are named every which way.
+    expect(matchOf(const PriceWant('w', 'ايفون 15', kind: 'devices'), 'هاتف ايفون 15'), PriceMatch.exact);
+  });
+
+  test('brands: one, some or all of them', () {
+    const own = PriceWant('k', 'قشطة', brand: 'نادك', ownBrand: 'نادك', size: '80 جم');
+    expect(brandsIn(cream).toSet(), {'بوك', 'المراعي', 'لوزين'});
+    final some = own.copyWith(filter: const PriceFilter([], ['بوك', 'المراعي']));
+    expect(matchOf(some, cream[3]), PriceMatch.exact);
+    expect(matchOf(some, cream[4]), PriceMatch.exact);
+    expect(matchOf(some, 'قشطة نادك 80 جم'), PriceMatch.other);
+    expect(some.query, 'قشطة 80 جم');
+    // Words typed without a brand keep the brands picked.
+    expect(some.typed('قشطة').brand, 'بوك|المراعي');
+    final all = own.copyWith(filter: const PriceFilter([], []));
+    expect(matchOf(all, 'قشطة نادك 80 جم'), PriceMatch.exact);
+    expect(matchOf(all, cream[3]), PriceMatch.exact);
+    expect(all.typed('قشطة 80 جم').keep, isTrue);
+    expect(own.copyWith(filter: const PriceFilter()).brand, 'نادك');
+    final f = PriceFilter.fromJson(const PriceFilter(['كيك'], [], ['ألما']).toJson());
+    expect((f.types, f.brands, f.not).toString(), '([كيك], [], [ألما])');
+    expect(PriceFilter.fromJson(const PriceFilter().toJson()).brands, isNull);
+  });
+
+  test('words ruled out, sellers abroad, and prices already kept', () async {
+    final want = const PriceWant('k', 'قشطة', size: '80 جم').copyWith(filter: const PriceFilter([], null, ['المراعي']));
+    expect(matchOf(want, cream[4]), isNull);
+    expect(matchOf(want.open, cream[4]), PriceMatch.exact);
+    expect(wordsToExclude(const PriceWant('k', 'قشطة'), cream[2]), ['بانافع', 'ألما']);
+    expect(storeName('من اي باي'), 'اي باي');
+    expect(storeName('من نون'), 'نون');
+    expect(sellsFromAbroad('اي باي'), isTrue);
+    expect(sellsFromAbroad('نون'), isFalse);
+    final at = DateTime.now();
+    final mem = PriceMemory.instance
+      ..reset({
+        'k': [
+          PriceRecord('من اي باي', 'قشطة 80 جم', 146200, '', at),
+          PriceRecord('نون', cream[5], 300, '', at),
+          PriceRecord('نون', cream[4], 350, '', at, sure: true),
+          PriceRecord('بنده', cream[3], 400, '', at),
+        ],
+      });
+    await mem.prune(want);
+    expect(mem.history('k').map((r) => r.price), [350, 400]);
+  });
+
+  test('an offer read twice, once without its seller, is one', () {
+    const src = PriceSource('pricena', 'برايسنا', 'u{q}', many: true);
+    final l = offersFromJs(
+      src,
+      '[{"t":"قشطة 80 جم","p":"5","src":"ld"},{"t":"قشطة 80 جم","p":"5 ر.س","s":"من نون","src":"dom"}]',
+    );
+    expect(l.single.store, 'نون');
+  });
 }

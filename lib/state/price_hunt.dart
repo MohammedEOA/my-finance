@@ -79,6 +79,9 @@ enum PriceMatch {
 
   /// Same product name, another or unknown brand.
   other,
+
+  /// Something else made with it or named after it: «بسبوسة قشطة» for «قشطة».
+  kind,
 }
 
 /// What the product looked for is.
@@ -99,6 +102,18 @@ class PriceWant {
 
   /// The size written on the brand itself, whatever sizes were picked.
   final String ownSize;
+
+  /// Kinds picked for this product, see [kindOf] ('' = the product itself).
+  final List<String> types;
+
+  /// Words that rule a result out.
+  final List<String> not;
+
+  /// The brand set on the list, whatever is compared now ([brand] may be several, «أ|ب»).
+  final String ownBrand;
+
+  /// [brand] was picked on the price page, all brands included.
+  final bool brandPicked;
   const PriceWant(
     this.key,
     this.name, {
@@ -108,10 +123,52 @@ class PriceWant {
     this.words,
     this.keep = true,
     this.ownSize = '',
+    this.types = const [],
+    this.not = const [],
+    this.ownBrand = '',
+    this.brandPicked = false,
   });
 
-  PriceWant withSize(String v) =>
-      PriceWant(key, name, brand: brand, size: v, kind: kind, words: words, keep: keep, ownSize: ownSize);
+  PriceWant copyWith({String? name, String? brand, String? size, String? words, bool? keep, PriceFilter? filter}) {
+    final f = filter;
+    return PriceWant(
+      key,
+      name ?? this.name,
+      brand: f == null ? brand ?? this.brand : f.brands?.join('|') ?? ownBrand,
+      size: size ?? this.size,
+      kind: kind,
+      words: words ?? this.words,
+      keep: keep ?? this.keep,
+      ownSize: ownSize,
+      types: f?.types ?? types,
+      not: f?.not ?? not,
+      ownBrand: ownBrand,
+      brandPicked: f == null ? brandPicked : f.brands != null,
+    );
+  }
+
+  /// The same without the words ruled out, so taking one back needs no new search.
+  PriceWant get open =>
+      not.isEmpty ? this : copyWith(filter: PriceFilter(types, brandPicked ? brands : null, const []));
+
+  List<String> get brands => brandsOfText(brand);
+
+  /// Whether [title] has a word ruled out.
+  bool excludes(String title) {
+    if (not.isEmpty) return false;
+    final t = titleWords(title).map(_stem).toSet();
+    return not.any((w) => t.contains(_stem(foldAr(w))));
+  }
+
+  /// Whether [title] is of a kind wanted. With none picked: any for a product
+  /// of a known brand, else the product itself only.
+  bool rightKind(String title) {
+    if (types.isEmpty && (kind != 'grocery' || brand.trim().isNotEmpty)) return true;
+    final k = kindOf(this, title);
+    return k == null || (types.isEmpty ? k.isEmpty : types.contains(k));
+  }
+
+  PriceWant withSize(String v) => copyWith(size: v);
 
   /// The sizes wanted: one, or several that suit him («1 كجم|2 كجم»).
   List<PackSize> get sizes => sizesOf(size);
@@ -122,22 +179,26 @@ class PriceWant {
     if (typed.trim() == query) return this;
     final z = sizeOf(typed);
     final branded = brand.trim().isNotEmpty && _hasBrand(typed, brand);
-    final own = _words(brand).toSet();
-    final alias = _brandAliases[foldAr(brand)];
-    final rest = _words(typed).where((w) => !(branded && (own.contains(w) || w == alias)) && !_sizeWord.hasMatch(w));
-    return PriceWant(
-      key,
-      rest.join(' '),
-      brand: branded ? brand : '',
+    final own = {for (final b in brands) ..._words(b)};
+    final alias = {for (final b in brands) ?_aliasOf(b)};
+    final rest = _words(typed)
+        .where((w) => !(branded && (own.contains(w) || alias.contains(w))) && !_sizeWord.hasMatch(w));
+    return copyWith(
+      name: rest.join(' '),
+      brand: branded || brandPicked ? brand : '',
       size: z?.label ?? size,
-      kind: kind,
       words: typed.trim(),
-      keep: branded || brand.trim().isEmpty,
-      ownSize: ownSize,
+      keep: branded || brandPicked || brand.trim().isEmpty,
     );
   }
 
-  String get query => words ?? [name, brand, if (!size.contains('|')) size].where((x) => x.trim().isNotEmpty).join(' ');
+  String get query =>
+      words ??
+      [
+        name,
+        if (!brand.contains('|')) brand,
+        if (!size.contains('|')) size,
+      ].where((x) => x.trim().isNotEmpty).join(' ');
 }
 
 // ---------------------------------------------------------------- parsing
@@ -288,6 +349,14 @@ List<PackSize> sizesIn(Iterable<String> titles) {
 
 /// Brand names stores write in English for what is written in Arabic.
 const _brandAliases = {
+  'كيري': 'kiri',
+  'لورباك': 'lurpak',
+  'انكور': 'anchor',
+  'بريزيدنت': 'president',
+  'نيدو': 'nido',
+  'رينبو': 'rainbow',
+  'العلالي': 'al alali',
+  'السعوديه': 'saudia',
   'المراعي': 'almarai',
   'نادك': 'nadec',
   'الصافي': 'safi',
@@ -306,7 +375,6 @@ const _brandAliases = {
   'قودي': 'goody',
   'السنبله': 'sunbulah',
   'الفوزان': 'alfozan',
-  'افضل': 'afia',
   'عافيه': 'afia',
   'اريال': 'ariel',
   'داوني': 'downy',
@@ -335,19 +403,124 @@ final _sizeWord = RegExp('^(?:$_gram|$_kilo|$_milli|$_litre|$_piece|x)\$', caseS
 List<String> _words(String s) =>
     foldAr(s).split(RegExp(r'[\s\-_/،,.()]+')).where((w) => w.length >= 2 && !RegExp(r'^\d').hasMatch(w)).toList();
 
+String? _aliasOf(String brand) => _foldedAliases[foldAr(brand)];
+final _foldedAliases = {for (final e in _brandAliases.entries) foldAr(e.key): e.value};
+
+List<String> brandsOfText(String brand) => brand.split('|').map((b) => b.trim()).where((b) => b.isNotEmpty).toList();
+
+/// Whether [title] names any of the brands in [brand].
 bool _hasBrand(String title, String brand) {
   final t = foldAr(title);
-  final words = _words(brand);
-  if (words.isEmpty) return true;
-  if (words.every(t.contains)) return true;
-  final alias = _brandAliases[foldAr(brand)];
-  return alias != null && t.contains(alias);
+  final all = brandsOfText(brand);
+  if (all.isEmpty) return true;
+  return all.any((b) {
+    final words = _words(b);
+    if (words.isEmpty || words.every(t.contains)) return true;
+    final alias = _aliasOf(b);
+    return alias != null && t.contains(alias);
+  });
 }
+
+/// The words of a title: no numbers, codes or signs.
+List<String> titleWords(String title) =>
+    foldAr(latinDigits(title))
+        .split(RegExp(r'[^a-z0-9\u0621-\u064A]+'))
+        .where((w) => w.length >= 2 && !RegExp(r'\d').hasMatch(w))
+        .toList();
+
+String _stem(String w) => w.length > 3 && w.startsWith('ال') ? w.substring(2) : w;
+
+/// Brands written on the person's own lists, known besides [_brandAliases].
+Set<String> knownBrands = {};
+
+/// Brands named in [titles], the most frequent first.
+List<String> brandsIn(Iterable<String> titles, {Iterable<String> also = const []}) {
+  final names = <String, String>{}; // folded → as written
+  for (final b in [...also, ...knownBrands, ..._brandAliases.keys]) {
+    if (foldAr(b.trim()).length > 2) names.putIfAbsent(foldAr(b.trim()), () => b.trim());
+  }
+  String line(String x) => ' ${titleWords(x).map(_stem).join(' ')} ';
+  final found = <String, int>{};
+  for (final t in titles.map(line)) {
+    for (final n in names.values) {
+      final alias = _aliasOf(n);
+      if (line(n).trim().isNotEmpty && t.contains(line(n)) || alias != null && t.contains(line(alias))) {
+        found[n] = (found[n] ?? 0) + 1;
+      }
+    }
+  }
+  return found.keys.toList()..sort((a, b) => found[b]!.compareTo(found[a]!));
+}
+
+final _plainWord = RegExp(
+  '^(?:عرض|عروض|خصم|جديد|طازج|طازجه|عضوي|عضويه|طبيعي|طبيعيه|عبوه|كرتون|باك|طقم|مجموعه|منتج|منتجات|شراء|من|مع|في|او|شركه|اصلي|اصليه|حجم|وزن)\$',
+);
+
+/// What [title] is, when it only has the product's name in it: the first word
+/// before the name that is not a brand, a size or filler («بسبوسة» in «بسبوسة
+/// قشطة»). '' = the product itself; null = its name is not there.
+String? kindOf(PriceWant want, String title) {
+  final name = _words(want.name).map(_stem).toList();
+  final words = titleWords(title);
+  final at = words.indexWhere((w) => name.any(w.contains));
+  if (at < 0) return null;
+  final arabic = RegExp(r'[\u0621-\u064A]');
+  final latinName = !arabic.hasMatch(foldAr(want.name));
+  final brandWords = {
+    for (final b in [...want.brands, want.ownBrand, ...knownBrands, ..._brandAliases.keys, ..._brandAliases.values])
+      for (final w in titleWords(b)) _stem(w),
+  };
+  for (final w in words.take(at)) {
+    if (!latinName && !arabic.hasMatch(w)) continue;
+    if (_plainWord.hasMatch(w) || _sizeWord.hasMatch(w) || brandWords.contains(_stem(w))) continue;
+    return _stem(w);
+  }
+  return '';
+}
+
+/// The kinds among [titles], the most frequent first, the product itself always first.
+List<String> kindsIn(PriceWant want, Iterable<String> titles) {
+  final found = <String, int>{};
+  for (final t in titles) {
+    if (kindOf(want, t) case final k?) found[k] = (found[k] ?? 0) + 1;
+  }
+  return found.keys.toList()
+    ..sort((a, b) => a.isEmpty != b.isEmpty ? (a.isEmpty ? -1 : 1) : found[b]!.compareTo(found[a]!));
+}
+
+/// Words of [title] that can rule it out: not the product's name, its brands or sizes.
+List<String> wordsToExclude(PriceWant want, String title) {
+  final own = {
+    for (final x in [want.name, ...want.brands])
+      for (final w in titleWords(x)) _stem(w),
+  };
+  return {
+    for (final w in titleWords(title))
+      if (w.length > 2 && !own.contains(_stem(w)) && !_plainWord.hasMatch(w) && !_sizeWord.hasMatch(w))
+        asWritten(w, [title]),
+  }.toList();
+}
+
+/// [word], folded for comparing, the way one of [titles] writes it («بسبوسه» → «بسبوسة»).
+String asWritten(String word, Iterable<String> titles) {
+  for (final t in titles) {
+    if (!foldAr(t).contains(word)) continue;
+    for (final raw in t.split(RegExp(r'[^A-Za-z0-9\u0621-\u0652]+'))) {
+      if (raw.isNotEmpty && (foldAr(raw) == word || _stem(foldAr(raw)) == word)) return raw;
+    }
+  }
+  return word;
+}
+
+/// Sellers abroad: their food prices are no use for a shopping list.
+bool sellsFromAbroad(String store) =>
+    RegExp(r'^(ebay|اي باي|aliexpress|علي اكسبر[يس]س?|ubuy|يوباي|desertcart|ديزرت ?كارت)').hasMatch(foldAr(store));
 
 /// How [title] fits [want], or null when it is about something else. Every word
 /// of the product's name must be there for a full match, so «حليب كامل الدسم»
 /// does not take a low-fat one.
 PriceMatch? matchOf(PriceWant want, String title) {
+  if (want.excludes(title)) return null;
   final t = foldAr(title);
   bool has(String w) => t.contains(w.length > 3 && w.startsWith('ال') ? w.substring(2) : w);
   final name = _words(want.name);
@@ -356,6 +529,7 @@ PriceMatch? matchOf(PriceWant want, String title) {
   final hasBrand = want.brand.trim().isNotEmpty;
   final branded = hasBrand && _hasBrand(title, want.brand);
   if (!some && !branded) return null;
+  if (!want.rightKind(title)) return PriceMatch.kind;
   if (hasBrand && !branded) return PriceMatch.other;
   if (!all) return branded ? PriceMatch.brand : PriceMatch.other;
   final ws = want.sizes;
@@ -386,6 +560,7 @@ String productPage(String url, String store, String title, {PriceSource Function
 
 /// One name for a store however a site writes it («noon.com - Online Shopping» → نون).
 String storeName(String seller) {
+  seller = seller.trim().replaceFirst(RegExp(r'^من\s+'), '');
   final t = foldAr(seller);
   for (final e in _storeNames.entries) {
     if (e.value.hasMatch(t)) return e.key;
@@ -433,6 +608,14 @@ List<PriceOffer> offersFromJs(PriceSource source, Object? result) {
     // A product's first price on the page is its price; later ones are old prices or per kilo.
     if (!seen.add('$store|${foldAr(title)}')) continue;
     out.add(PriceOffer(source.id, store, title, price, r['u'] as String? ?? ''));
+  }
+  // Read twice, once with its seller: the one without goes.
+  if (source.many) {
+    final sold = {
+      for (final o in out)
+        if (o.store != source.name) '${foldAr(o.title)}|${o.price}',
+    };
+    out.removeWhere((o) => o.store == source.name && sold.contains('${foldAr(o.title)}|${o.price}'));
   }
   return out;
 }
@@ -633,6 +816,25 @@ class PriceRecord {
   );
 }
 
+/// What the person narrowed a product to on the price page.
+class PriceFilter {
+  final List<String> types;
+
+  /// null = the brand on the list; empty = every brand.
+  final List<String>? brands;
+  final List<String> not;
+  const PriceFilter([this.types = const [], this.brands, this.not = const []]);
+
+  bool get isEmpty => types.isEmpty && brands == null && not.isEmpty;
+
+  Map<String, Object?> toJson() => {'t': types, 'b': ?brands, 'n': not};
+
+  factory PriceFilter.fromJson(Map<String, dynamic> m) {
+    List<String> l(Object? x) => [for (final v in x as List? ?? const []) '$v'];
+    return PriceFilter(l(m['t']), m['b'] == null ? null : l(m['b']), l(m['n']));
+  }
+}
+
 /// Prices found, kept on this phone only (meta `price_memory`, not synced, so
 /// the family does not see them). Keyed by product: `s:<item id>|<brand id>`
 /// for the shopping list, `w:<wish id>` for the wishlist.
@@ -644,6 +846,7 @@ class PriceMemory extends ChangeNotifier {
   static const _srcKey = 'price_sources';
   static const _sizeKey = 'price_sizes';
   static const _linkKey = 'price_links';
+  static const _filterKey = 'price_filters';
 
   /// How long a price counts for comparing stores.
   static const fresh = Duration(days: 21);
@@ -659,6 +862,9 @@ class PriceMemory extends ChangeNotifier {
   /// Search links learnt from a store's own search box: source id → link with {q}.
   Map<String, String> _links = {};
 
+  /// Kinds, brands and words picked for a product (this phone only).
+  Map<String, PriceFilter> _filters = {};
+
   static String shopKey(String itemId, String? brandId) => 's:$itemId|${brandId ?? ''}';
   static String wishKey(String id) => 'w:$id';
 
@@ -670,6 +876,14 @@ class PriceMemory extends ChangeNotifier {
     final sizes = await db.getMeta(_sizeKey);
     _sizes = _strings(sizes);
     _links = _strings(await db.getMeta(_linkKey));
+    try {
+      _filters = {
+        for (final e in (jsonDecode(await db.getMeta(_filterKey) ?? '{}') as Map<String, dynamic>).entries)
+          e.key: PriceFilter.fromJson(e.value as Map<String, dynamic>),
+      };
+    } catch (_) {
+      _filters = {};
+    }
     // Before sizes were told apart (0.9.61), prices of any size were kept: only
     // those picked by hand stay.
     if (sizes == null && _all.isNotEmpty) {
@@ -690,6 +904,32 @@ class PriceMemory extends ChangeNotifier {
     } catch (_) {
       return {};
     }
+  }
+
+  PriceFilter filterFor(String key) => _filters[key] ?? const PriceFilter();
+
+  Future<void> setFilter(String key, PriceFilter f) async {
+    f.isEmpty ? _filters.remove(key) : _filters[key] = f;
+    notifyListeners();
+    await _db?.setMeta(_filterKey, jsonEncode({for (final e in _filters.entries) e.key: e.value.toJson()}));
+  }
+
+  /// Drops prices kept on their own that are not what [want] is now: another
+  /// kind or brand, a word ruled out, a seller abroad. Those picked by hand stay.
+  Future<void> prune(PriceWant want) async {
+    final list = history(want.key);
+    final left = [
+      for (final r in list)
+        if (r.sure ||
+            !want.excludes(r.title) &&
+                want.rightKind(r.title) &&
+                _hasBrand(r.title, want.brand) &&
+                !(want.kind == 'grocery' && sellsFromAbroad(storeName(r.store))))
+          r,
+    ];
+    if (left.length == list.length) return;
+    left.isEmpty ? _all.remove(want.key) : _all[want.key] = left;
+    await _save();
   }
 
   String sizeFor(String key) => _sizes[key] ?? '';
@@ -751,6 +991,7 @@ class PriceMemory extends ChangeNotifier {
     _sources = PriceSource.defaults;
     _sizes = {};
     _links = {};
+    _filters = {};
     _loaded = true;
   }
 
