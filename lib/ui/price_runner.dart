@@ -1,0 +1,293 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart' hide Text;
+import 'package:webview_flutter/webview_flutter.dart';
+
+import '../i18n/widgets.dart';
+import '../state/price_hunt.dart';
+
+/// Opens store pages in a web view and reads the products on them.
+class PriceHunter {
+  WebViewController? _c;
+  Completer<void>? _page;
+  bool stopped = false;
+
+  /// Tests and previews: offers to return instead of opening pages.
+  static Future<List<PriceOffer>> Function(PriceSource, String)? fake;
+
+  WebViewController get controller => _c ??= WebViewController()
+    ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (_) {
+          if (_page?.isCompleted == false) _page!.complete();
+        },
+        // Links that open store apps stay inside the page.
+        onNavigationRequest: (r) => r.url.startsWith('http') ? NavigationDecision.navigate : NavigationDecision.prevent,
+      ),
+    );
+
+  bool get hasView => _c != null;
+
+  Future<void> open(String url) async {
+    try {
+      await controller.loadRequest(Uri.parse(url));
+    } catch (_) {}
+  }
+
+  Future<List<PriceOffer>> run(PriceSource src, String query) async {
+    if (fake != null) return fake!(src, query);
+    final c = controller;
+    _page = Completer();
+    try {
+      await c.loadRequest(Uri.parse(src.urlFor(query)));
+    } catch (_) {
+      return const [];
+    }
+    await _page!.future.timeout(const Duration(seconds: 12), onTimeout: () {});
+    var best = <PriceOffer>[];
+    var last = -1;
+    for (var i = 0; i < 5 && !stopped; i++) {
+      await Future<void>.delayed(Duration(milliseconds: i == 0 ? 1200 : 1500));
+      if (stopped) break;
+      try {
+        final found = offersFromJs(src, await c.runJavaScriptReturningResult(priceExtractJs));
+        if (found.length > best.length) best = found;
+        if (found.isNotEmpty && found.length == last) break;
+        last = found.length;
+        if (i == 1) await c.runJavaScript(scrollDownJs);
+      } catch (_) {}
+    }
+    return best;
+  }
+}
+
+enum HuntState { wait, run, done, fail }
+
+class _Task {
+  final PriceWant want;
+  final PriceSource source;
+  const _Task(this.want, this.source);
+}
+
+/// Searches running for the whole app: four pages at a time, so a search goes
+/// on while the person uses other screens. The pages live in [PriceRunnerHost].
+class PriceRunner extends ChangeNotifier {
+  PriceRunner._();
+  static final instance = PriceRunner._();
+
+  static const workers = 4;
+
+  /// Seconds one page takes, roughly, for time estimates.
+  static const pageSeconds = 7;
+
+  final hunters = List.generate(workers, (_) => PriceHunter());
+
+  final _queue = <_Task>[];
+  int _running = 0;
+
+  /// Offers found this session for each product (key), and each store's state.
+  final offers = <String, List<PriceOffer>>{};
+  final status = <String, Map<String, HuntState>>{};
+  final counts = <String, Map<String, int>>{};
+
+  /// Products of the current basket search, and those where no store had the same brand and size.
+  final basketKeys = <String>{};
+  final review = <String>{};
+  final _exact = <String, int>{};
+  bool _notify = false;
+  int total = 0, done = 0;
+  String current = '';
+
+  /// Says the basket search is over (a notification when the app is in the background).
+  void Function(String title, String body)? onFinished;
+
+  bool get busy => _running > 0 || _queue.isNotEmpty;
+  bool busyFor(String key) => status[key]?.values.any((s) => s == HuntState.wait || s == HuntState.run) ?? false;
+
+  static int minutesFor(int pages) => (pages * pageSeconds / workers / 60).ceil().clamp(1, 999);
+
+  /// Searches one product in [sources], dropping what was found for it before.
+  void hunt(PriceWant want, List<PriceSource> sources) {
+    _queue.removeWhere((t) => t.want.key == want.key);
+    offers[want.key] = [];
+    counts[want.key] = {};
+    status[want.key] = {for (final s in sources) s.id: HuntState.wait};
+    _exact[want.key] = 0;
+    _queue.addAll([for (final s in sources) _Task(want, s)]);
+    total += sources.length;
+    _start();
+  }
+
+  /// Searches every product, then tells when it is over.
+  void huntAll(List<PriceWant> wants, List<PriceSource> sources) {
+    if (!busy) {
+      total = 0;
+      done = 0;
+    }
+    basketKeys.addAll(wants.map((w) => w.key));
+    review.removeAll(wants.map((w) => w.key));
+    _notify = true;
+    for (final w in wants) {
+      hunt(w, sources);
+    }
+  }
+
+  void stop() {
+    _queue.clear();
+    for (final h in hunters) {
+      h.stopped = true;
+    }
+    for (final m in status.values) {
+      for (final e in m.entries.toList()) {
+        if (e.value == HuntState.wait) m[e.key] = HuntState.fail;
+      }
+    }
+    _notify = false;
+    notifyListeners();
+  }
+
+  void _start() {
+    for (var i = 0; i < workers && _running < workers && _queue.isNotEmpty; i++) {
+      if (_busyHunter.contains(i)) continue;
+      _work(i);
+    }
+    notifyListeners();
+  }
+
+  final _busyHunter = <int>{};
+
+  Future<void> _work(int i) async {
+    _busyHunter.add(i);
+    _running++;
+    final h = hunters[i]..stopped = false;
+    final mem = PriceMemory.instance;
+    while (_queue.isNotEmpty && !h.stopped) {
+      final t = _queue.removeAt(0);
+      final key = t.want.key;
+      status[key]?[t.source.id] = HuntState.run;
+      current = '${t.want.name} · ${t.source.name}';
+      notifyListeners();
+      final found = await h.run(t.source, t.want.query);
+      final fitting = found.where((o) => matchOf(t.want, o.title) != null).toList();
+      // A newer search of the same product replaced this one.
+      if (status[key]?[t.source.id] != HuntState.run) continue;
+      offers[key] = [...?offers[key], ...fitting];
+      counts[key]?[t.source.id] = fitting.length;
+      status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
+      final recs = PriceMemory.autoRecords(t.want, fitting, DateTime.now());
+      _exact[key] = (_exact[key] ?? 0) + recs.length;
+      done++;
+      await mem.addAll(key, recs);
+      if (basketKeys.contains(key) && !busyFor(key) && _exact[key] == 0) review.add(key);
+      notifyListeners();
+    }
+    _running--;
+    _busyHunter.remove(i);
+    if (_running == 0) {
+      if (_notify && _queue.isEmpty && done > 0) {
+        final n = basketKeys.length;
+        onFinished?.call(
+          'انتهت مقارنة أسعار القائمة',
+          review.isEmpty ? 'وُجدت أسعار $n صنف' : '$n صنف، منها ${review.length} تحتاج اختيارك',
+        );
+      }
+      _notify = false;
+      basketKeys.clear();
+      current = '';
+      notifyListeners();
+    }
+  }
+
+  /// Searches one store again (after a city was picked on its page).
+  void again(PriceWant want, PriceSource source) {
+    final key = want.key;
+    offers[key] = [...?offers[key]]..removeWhere((o) => o.sourceId == source.id);
+    status.putIfAbsent(key, () => {})[source.id] = HuntState.wait;
+    counts.putIfAbsent(key, () => {});
+    _queue.insert(0, _Task(want, source));
+    total++;
+    _start();
+  }
+
+  /// Tests: forgets everything.
+  @visibleForTesting
+  void reset() {
+    _queue.clear();
+    offers.clear();
+    status.clear();
+    counts.clear();
+    basketKeys.clear();
+    review.clear();
+    _exact.clear();
+    total = 0;
+    done = 0;
+    _notify = false;
+  }
+}
+
+/// Keeps the search pages laid out under every screen, so they go on loading
+/// whatever screen is open.
+class PriceRunnerHost extends StatelessWidget {
+  final Widget child;
+  const PriceRunnerHost({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = PriceRunner.instance;
+    return ListenableBuilder(
+      listenable: r,
+      builder: (context, _) => Stack(
+        children: [
+          for (final (i, h) in r.hunters.indexed)
+            if (h.hasView)
+              Positioned.fill(
+                key: ValueKey('page$i'),
+                child: ExcludeSemantics(
+                  child: IgnorePointer(child: WebViewWidget(controller: h.controller)),
+                ),
+              ),
+          Positioned.fill(key: const ValueKey('app'), child: child),
+        ],
+      ),
+    );
+  }
+}
+
+/// One store's page on screen, to pick a city or pass a check; the store is
+/// searched again when it closes.
+class PriceStorePage extends StatefulWidget {
+  final PriceWant want;
+  final PriceSource source;
+  const PriceStorePage({super.key, required this.want, required this.source});
+
+  @override
+  State<PriceStorePage> createState() => _PriceStorePageState();
+}
+
+class _PriceStorePageState extends State<PriceStorePage> {
+  final _page = PriceHunter();
+
+  @override
+  void initState() {
+    super.initState();
+    _page.open(widget.source.urlFor(widget.want.query));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.source.name),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('تم'))],
+    ),
+    body: Column(
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Text('اختر المدينة أو أكمل التحقق إن طُلب، ثم اضغط «تم» ليُعاد البحث في هذا المتجر.'),
+        ),
+        Expanded(child: WebViewWidget(controller: _page.controller)),
+      ],
+    ),
+  );
+}

@@ -27,6 +27,7 @@ import 'services/sync.dart';
 import 'state/app_state.dart';
 import 'state/prefs.dart';
 import 'state/requests.dart';
+import 'ui/price_runner.dart';
 import 'ui/feedback.dart';
 import 'util/error_log.dart';
 import 'ui/input_fixes.dart';
@@ -220,7 +221,7 @@ class _MyFinanceAppState extends State<MyFinanceApp> {
           top: false,
           // The lock sits above every screen, so no page or sheet can show through it.
           child: InputFixes(
-            child: LockGate(key: _lockKey, child: child!),
+            child: PriceRunnerHost(child: LockGate(key: _lockKey, child: child!)),
           ),
         ),
       ),

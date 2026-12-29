@@ -37,6 +37,7 @@ void main() {
     }
   });
 
+  setUp(PriceRunner.instance.reset);
   tearDown(() => PriceHunter.fake = null);
 
   Future<AppState> seeded() async {
@@ -137,6 +138,51 @@ void main() {
     await tester.tap(find.textContaining('الأرخص لكل صنف'));
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_open.png'));
+  });
+
+  testWidgets('the list search: four pages at once, goes on after leaving the page, tells at the end', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    var open = 0, most = 0, pages = 0;
+    PriceHunter.fake = (src, q) async {
+      open++;
+      pages++;
+      if (open > most) most = open;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      open--;
+      return q.startsWith('حليب') ? [PriceOffer(src.id, src.name, 'حليب المراعي 1 لتر', 600, '')] : const [];
+    };
+    final told = <String>[];
+    s.onAlert = (title, body, [payload]) => told.add('$title: $body');
+    await show(tester, s, const PriceBasketScreen(), name: 'price_basket_empty');
+    await tester.tap(find.text('بحث شامل'));
+    await tester.pump();
+    await tester.tap(find.textContaining('بلا سعر (~'));
+    await tester.pump();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_running.png'));
+    // Another screen: the search is not tied to the page that started it.
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 100 && PriceRunner.instance.busy; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); // saving
+    }
+    expect(most, PriceRunner.workers);
+    expect(pages, 3 * 11);
+    expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.price, 600);
+    expect(told, ['انتهت مقارنة أسعار القائمة: 3 صنف، منها 2 تحتاج اختيارك']);
+  });
+
+  test('stopping leaves nothing waiting and tells nothing', () async {
+    PriceMemory.instance.reset();
+    PriceHunter.fake = (src, q) => Future.delayed(const Duration(milliseconds: 20), () => const []);
+    final r = PriceRunner.instance;
+    var told = 0;
+    r.onFinished = (_, _) => told++;
+    r.huntAll(const [PriceWant('k1', 'سكر'), PriceWant('k2', 'ملح')], PriceSource.defaults);
+    r.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(r.busy, isFalse);
+    expect(r.busyFor('k1') || r.busyFor('k2'), isFalse);
+    expect(told, 0);
   });
 
   testWidgets('store list', (tester) async {

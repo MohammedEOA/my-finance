@@ -91,9 +91,12 @@ class PriceWant {
 
   /// grocery or devices: which sources are searched.
   final String kind;
-  const PriceWant(this.key, this.name, {this.brand = '', this.size = '', this.kind = 'grocery'});
 
-  String get query => [name, brand, size].where((x) => x.trim().isNotEmpty).join(' ');
+  /// Search words typed by hand, instead of the name, brand and size.
+  final String? words;
+  const PriceWant(this.key, this.name, {this.brand = '', this.size = '', this.kind = 'grocery', this.words});
+
+  String get query => words ?? [name, brand, size].where((x) => x.trim().isNotEmpty).join(' ');
 }
 
 // ---------------------------------------------------------------- parsing

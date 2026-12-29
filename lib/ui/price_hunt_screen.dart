@@ -3,13 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../data/purchases.dart';
 import '../i18n/widgets.dart';
 import '../state/app_state.dart';
 import '../state/price_hunt.dart';
 import '../util/format.dart';
+import 'price_runner.dart';
+
+export 'price_runner.dart' show PriceHunter, PriceRunner, PriceRunnerHost;
 
 /// «قارن الأسعار»: store search pages opened one after another inside the app,
 /// their prices read off the page and shown together, cheapest first.
@@ -38,58 +40,6 @@ PriceWant wantOfShop(AppState s, ShopItem row) {
 
 PriceWant wantOfWish(WishItem w) => PriceWant(PriceMemory.wishKey(w.id), w.name, kind: 'devices');
 
-/// Opens store pages in one hidden web view and reads the products on them.
-class PriceHunter {
-  WebViewController? _c;
-  Completer<void>? _page;
-  bool stopped = false;
-
-  /// Tests and previews: offers to return instead of opening pages.
-  static Future<List<PriceOffer>> Function(PriceSource, String)? fake;
-
-  WebViewController get controller => _c ??= WebViewController()
-    ..setJavaScriptMode(JavaScriptMode.unrestricted)
-    ..setNavigationDelegate(
-      NavigationDelegate(
-        onPageFinished: (_) {
-          if (_page?.isCompleted == false) _page!.complete();
-        },
-        // Links that open store apps stay inside the page.
-        onNavigationRequest: (r) => r.url.startsWith('http') ? NavigationDecision.navigate : NavigationDecision.prevent,
-      ),
-    );
-
-  bool get hasView => _c != null;
-
-  Future<List<PriceOffer>> run(PriceSource src, String query) async {
-    if (fake != null) return fake!(src, query);
-    final c = controller;
-    _page = Completer();
-    try {
-      await c.loadRequest(Uri.parse(src.urlFor(query)));
-    } catch (_) {
-      return const [];
-    }
-    await _page!.future.timeout(const Duration(seconds: 15), onTimeout: () {});
-    var best = <PriceOffer>[];
-    var last = -1;
-    for (var i = 0; i < 5 && !stopped; i++) {
-      await Future<void>.delayed(Duration(milliseconds: i == 0 ? 1500 : 1800));
-      if (stopped) break;
-      try {
-        final found = offersFromJs(src, await c.runJavaScriptReturningResult(priceExtractJs));
-        if (found.length > best.length) best = found;
-        if (found.isNotEmpty && found.length == last) break;
-        last = found.length;
-        if (i == 1) await c.runJavaScript(scrollDownJs);
-      } catch (_) {}
-    }
-    return best;
-  }
-}
-
-enum _St { wait, run, done, fail }
-
 class PriceHuntScreen extends StatefulWidget {
   final PriceWant want;
 
@@ -102,93 +52,76 @@ class PriceHuntScreen extends StatefulWidget {
 }
 
 class _PriceHuntScreenState extends State<PriceHuntScreen> {
-  final _hunter = PriceHunter();
   late final _query = TextEditingController(text: widget.want.query);
-  final _offers = <PriceOffer>[];
-  final _status = <String, _St>{};
-  final _counts = <String, int>{};
+  late final PriceWant _base = widget.want;
   Map<String, PriceRecord> _before = {};
-  bool _running = false;
-  bool _showPage = false;
   bool _onlyExact = true;
   bool _others = false;
-  String? _current;
 
   PriceMemory get _mem => PriceMemory.instance;
+  PriceRunner get _run => PriceRunner.instance;
+  String get _key => widget.want.key;
 
-  List<PriceSource> get _sources => _mem.sources.where((x) => x.on && x.forKind(widget.want.kind)).toList();
+  List<PriceSource> get _sources => _mem.sources.where((x) => x.on && x.forKind(_base.kind)).toList();
 
   @override
   void initState() {
     super.initState();
-    _onlyExact = widget.want.brand.isNotEmpty || widget.want.size.isNotEmpty;
+    _onlyExact = _base.brand.isNotEmpty || _base.size.isNotEmpty;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _mem.load(context.read<AppState>().db);
-      if (widget.auto && mounted) _search();
+      if (!mounted) return;
+      _snapshot();
+      if (widget.auto && _run.offers[_key] == null) _search();
     });
   }
 
   @override
   void dispose() {
-    _hunter.stopped = true;
     _query.dispose();
     super.dispose();
   }
 
-  Future<void> _search() async {
-    final q = _query.text.trim();
-    if (q.isEmpty || _running) return;
-    final key = widget.want.key;
-    final want = PriceWant(key, widget.want.name, brand: widget.want.brand, size: widget.want.size);
-    setState(() {
-      _running = true;
-      _hunter.stopped = false;
-      _offers.clear();
-      _counts.clear();
-      _before = {
-        for (final s in {..._mem.history(key).map((r) => r.store)}) s: _mem.lastAt(key, s)!,
-      };
-      for (final s in _sources) {
-        _status[s.id] = _St.wait;
-      }
-    });
-    for (final src in _sources) {
-      if (_hunter.stopped || !mounted) break;
-      setState(() {
-        _status[src.id] = _St.run;
-        _current = src.name;
-      });
-      final found = await _hunter.run(src, q);
-      if (!mounted) return;
-      final fitting = found.where((o) => matchOf(want, o.title) != null).toList();
-      setState(() {
-        _offers.addAll(fitting);
-        _counts[src.id] = fitting.length;
-        _status[src.id] = found.isEmpty ? _St.fail : _St.done;
-      });
-      await _mem.addAll(key, PriceMemory.autoRecords(want, fitting, DateTime.now()));
-    }
-    if (mounted) {
-      setState(() {
-        _running = false;
-        _current = null;
-      });
-    }
-  }
-
-  void _stop() => setState(() {
-    _hunter.stopped = true;
-    _running = false;
-    _current = null;
-    for (final e in _status.entries.toList()) {
-      if (e.value == _St.wait || e.value == _St.run) _status[e.key] = _St.fail;
-    }
+  /// The prices known before this search, to show what went up or down.
+  void _snapshot() => setState(() {
+    _before = {
+      for (final s in {..._mem.history(_key).map((r) => r.store)}) s: _mem.lastAt(_key, s)!,
+    };
   });
 
+  void _search() {
+    if (_query.text.trim().isEmpty || _run.busyFor(_key)) return;
+    _snapshot();
+    // Words typed by hand change what is searched, not what counts as the same product.
+    final typed = _query.text.trim() != _base.query;
+    _run.hunt(
+      typed
+          ? PriceWant(
+              _key,
+              _base.name,
+              brand: _base.brand,
+              size: _base.size,
+              kind: _base.kind,
+              words: _query.text.trim(),
+            )
+          : _base,
+      _sources,
+    );
+  }
+
   Future<void> _pick(PriceOffer o) async {
-    await _mem.add(widget.want.key, PriceRecord(o.store, o.title, o.price, o.url, DateTime.now(), sure: true));
+    await _mem.add(_key, PriceRecord(o.store, o.title, o.price, o.url, DateTime.now(), sure: true));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('حُفظ: ${formatMoney(o.price)} في ${o.store}')));
+  }
+
+  Future<void> _openStore(PriceSource src) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PriceStorePage(want: _base, source: src),
+      ),
+    );
+    _run.again(_base, src);
   }
 
   Future<void> _open(String url) async {
@@ -199,11 +132,30 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   @override
   Widget build(BuildContext context) {
     context.watch<AppState>();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('أرخص سعر: ${_base.name}'),
+        actions: [
+          IconButton(
+            tooltip: tr('المتاجر'),
+            icon: const Icon(Icons.storefront_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PriceSourcesScreen())),
+          ),
+        ],
+      ),
+      body: ListenableBuilder(listenable: Listenable.merge([_mem, _run]), builder: (context, _) => _results(context)),
+    );
+  }
+
+  Widget _results(BuildContext context) {
     final theme = Theme.of(context);
-    final want = widget.want;
+    final want = _base;
+    final offers = _run.offers[_key] ?? const <PriceOffer>[];
+    final status = _run.status[_key] ?? const <String, HuntState>{};
+    final running = _run.busyFor(_key);
     final grouped = <PriceMatch, List<PriceOffer>>{};
-    for (final o in _offers) {
-      grouped.putIfAbsent(matchOf(want, o.title)!, () => []).add(o);
+    for (final o in offers) {
+      grouped.putIfAbsent(matchOf(want, o.title) ?? PriceMatch.other, () => []).add(o);
     }
     for (final l in grouped.values) {
       l.sort((a, b) => a.price.compareTo(b.price));
@@ -211,162 +163,130 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     final exact = grouped[PriceMatch.exact] ?? const [];
     final near = [...?grouped[PriceMatch.brand], ...?grouped[PriceMatch.other]]
       ..sort((a, b) => a.price.compareTo(b.price));
-
-    final results = ListenableBuilder(
-      listenable: _mem,
-      builder: (context, _) {
-        final saved = _mem.latestByStore(want.key);
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    final saved = _mem.latestByStore(_key);
+    final hasRules = want.brand.isNotEmpty || want.size.isNotEmpty;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _query,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _search(),
-                    decoration: const InputDecoration(
-                      labelText: 'كلمات البحث',
-                      isDense: true,
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                  ),
+            Expanded(
+              child: TextField(
+                controller: _query,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _search(),
+                decoration: const InputDecoration(
+                  labelText: 'كلمات البحث',
+                  isDense: true,
+                  prefixIcon: Icon(Icons.search),
                 ),
-                const SizedBox(width: 8),
-                _running
-                    ? OutlinedButton.icon(onPressed: _stop, icon: const Icon(Icons.stop), label: const Text('إيقاف'))
-                    : FilledButton(onPressed: _search, child: const Text('ابحث')),
-              ],
+              ),
             ),
-            if (want.brand.isNotEmpty || want.size.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'المطلوب: ${want.brand.isEmpty
-                      ? want.size
-                      : want.size.isEmpty
-                      ? want.brand
-                      : '${want.brand} · ${want.size}'}',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            const SizedBox(height: 8),
-            if (_status.isNotEmpty)
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final src in _sources)
-                    if (_status[src.id] case final st?)
-                      Chip(
-                        visualDensity: VisualDensity.compact,
-                        avatar: switch (st) {
-                          _St.run => const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          _St.done => const Icon(Icons.check, size: 16),
-                          _St.fail => const Icon(Icons.remove, size: 16),
-                          _St.wait => const Icon(Icons.schedule, size: 16),
-                        },
-                        label: Text(
-                          st == _St.done ? '${src.name} ${_counts[src.id] ?? 0}' : src.name,
-                          style: theme.textTheme.labelSmall,
-                        ),
-                      ),
-                ],
-              ),
-            if (_running && _current != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('يقرأ الأسعار من $_current…', style: theme.textTheme.bodySmall),
-              ),
-            if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open),
-            if (_offers.isNotEmpty || (!_running && _status.isNotEmpty)) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _onlyExact && (want.brand.isNotEmpty || want.size.isNotEmpty)
-                          ? 'نفس المنتج والماركة والحجم (${exact.length})'
-                          : 'النتائج (${_offers.length})',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  if (want.brand.isNotEmpty || want.size.isNotEmpty)
-                    FilterChip(
-                      label: const Text('المطابق فقط'),
-                      selected: _onlyExact,
-                      onSelected: (v) => setState(() => _onlyExact = v),
-                    ),
-                ],
-              ),
-              if (_onlyExact) ...[
-                if (exact.isEmpty && !_running)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('لم يُعثر على نفس الماركة والحجم. جرّب تعديل كلمات البحث، أو افتح «قريبة منه».'),
-                  ),
-                for (final o in exact) _tile(o, PriceMatch.exact),
-                if (near.isNotEmpty)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('قريبة منه: حجم أو ماركة أخرى (${near.length})'),
-                    trailing: Icon(_others ? Icons.expand_less : Icons.expand_more),
-                    onTap: () => setState(() => _others = !_others),
-                  ),
-                if (_others)
-                  for (final o in near) _tile(o, matchOf(want, o.title)!),
-              ] else
-                for (final o in [..._offers]..sort((a, b) => a.price.compareTo(b.price)))
-                  _tile(o, matchOf(want, o.title)!),
-            ],
-            if (_status.isEmpty && saved.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Text(
-                  'يفتح التطبيق صفحات البحث في المتاجر واحدة بعد الأخرى ويقرأ أسعارها. '
-                  'إذا طلب متجر اختيار المدينة أو التحقق، اضغط «عرض الصفحة» وأكمل مرة واحدة.',
-                ),
-              ),
+            const SizedBox(width: 8),
+            running
+                ? OutlinedButton.icon(onPressed: _run.stop, icon: const Icon(Icons.stop), label: const Text('إيقاف'))
+                : FilledButton(onPressed: _search, child: const Text('ابحث')),
           ],
-        );
-      },
-    );
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('أرخص سعر: ${want.name}'),
-        actions: [
-          if (_hunter.hasView)
-            IconButton(
-              tooltip: tr(_showPage ? 'عرض النتائج' : 'عرض الصفحة'),
-              icon: Icon(_showPage ? Icons.list_alt : Icons.web),
-              onPressed: () => setState(() => _showPage = !_showPage),
+        ),
+        if (hasRules)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'المطلوب: ${want.brand.isEmpty
+                  ? want.size
+                  : want.size.isEmpty
+                  ? want.brand
+                  : '${want.brand} · ${want.size}'}',
+              style: theme.textTheme.bodySmall,
             ),
-          IconButton(
-            tooltip: tr('المتاجر'),
-            icon: const Icon(Icons.storefront_outlined),
-            onPressed: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PriceSourcesScreen()));
-              if (mounted) setState(() {});
-            },
           ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          // The page stays laid out under the results so it keeps loading.
-          if (_hunter.hasView) Positioned.fill(child: WebViewWidget(controller: _hunter.controller)),
-          if (!_showPage)
-            Positioned.fill(
-              child: Material(color: theme.scaffoldBackgroundColor, child: results),
+        const SizedBox(height: 8),
+        if (status.isNotEmpty) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final src in _mem.sources)
+                if (status[src.id] case final st?)
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: switch (st) {
+                      HuntState.run => const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      HuntState.done => const Icon(Icons.check, size: 16),
+                      HuntState.fail => const Icon(Icons.remove, size: 16),
+                      HuntState.wait => const Icon(Icons.schedule, size: 16),
+                    },
+                    label: Text(
+                      st == HuntState.done ? '${src.name} ${_run.counts[_key]?[src.id] ?? 0}' : src.name,
+                      style: theme.textTheme.labelSmall,
+                    ),
+                    onPressed: running ? null : () => _openStore(src),
+                  ),
+            ],
+          ),
+          if (!running)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'متجر بلا نتائج؟ اضغط عليه لترى صفحته: قد يطلب اختيار المدينة مرة واحدة.',
+                style: theme.textTheme.bodySmall,
+              ),
             ),
         ],
-      ),
+        if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open),
+        if (offers.isNotEmpty || (!running && status.isNotEmpty)) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _onlyExact && hasRules
+                      ? 'نفس المنتج والماركة والحجم (${exact.length})'
+                      : 'النتائج (${offers.length})',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (hasRules)
+                FilterChip(
+                  label: const Text('المطابق فقط'),
+                  selected: _onlyExact,
+                  onSelected: (v) => setState(() => _onlyExact = v),
+                ),
+            ],
+          ),
+          if (_onlyExact) ...[
+            if (exact.isEmpty && !running)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('لم يُعثر على نفس الماركة والحجم. جرّب تعديل كلمات البحث، أو افتح «قريبة منه».'),
+              ),
+            for (final o in exact) _tile(o, PriceMatch.exact),
+            if (near.isNotEmpty)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('قريبة منه: حجم أو ماركة أخرى (${near.length})'),
+                trailing: Icon(_others ? Icons.expand_less : Icons.expand_more),
+                onTap: () => setState(() => _others = !_others),
+              ),
+            if (_others)
+              for (final o in near) _tile(o, matchOf(want, o.title) ?? PriceMatch.other),
+          ] else
+            for (final o in [...offers]..sort((a, b) => a.price.compareTo(b.price)))
+              _tile(o, matchOf(want, o.title) ?? PriceMatch.other),
+        ],
+        if (status.isEmpty && saved.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              'يفتح التطبيق صفحات البحث في المتاجر ويقرأ أسعارها، أربعة متاجر في كل مرة. '
+              'يمكنك الخروج من هذه الصفحة أثناء البحث.',
+            ),
+          ),
+      ],
     );
   }
 
@@ -633,13 +553,11 @@ class PriceBasketScreen extends StatefulWidget {
 }
 
 class _PriceBasketScreenState extends State<PriceBasketScreen> {
-  final _hunter = PriceHunter();
-  bool _running = false;
-  bool _showPage = false;
-  String _progress = '';
-  final _review = <String>{};
+  /// Search every store, not only the sites that gather many stores.
+  bool _wide = false;
 
   PriceMemory get _mem => PriceMemory.instance;
+  PriceRunner get _run => PriceRunner.instance;
 
   @override
   void initState() {
@@ -647,42 +565,22 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
     _mem.load(context.read<AppState>().db);
   }
 
-  @override
-  void dispose() {
-    _hunter.stopped = true;
-    super.dispose();
-  }
-
   List<(ShopItem, PriceWant)> _rows(AppState s) => [for (final r in s.shoppingList) (r, wantOfShop(s, r))];
 
-  Future<void> _start(AppState s, {required bool all}) async {
-    final rows = _rows(s).where((r) => all || _mem.best(r.$2.key) == null).toList();
-    final sources = _mem.sources.where((x) => x.on && x.forKind('grocery')).toList();
-    if (rows.isEmpty || sources.isEmpty) return;
-    setState(() {
-      _running = true;
-      _hunter.stopped = false;
-      _review.clear();
-    });
-    for (var i = 0; i < rows.length && !_hunter.stopped; i++) {
-      final want = rows[i].$2;
-      var exact = 0;
-      for (final src in sources) {
-        if (_hunter.stopped || !mounted) break;
-        setState(() => _progress = 'الصنف ${i + 1} من ${rows.length}: ${want.name} · ${src.name}');
-        final found = await _hunter.run(src, want.query);
-        final recs = PriceMemory.autoRecords(want, found, DateTime.now());
-        exact += recs.length;
-        await _mem.addAll(want.key, recs);
-      }
-      if (exact == 0 && mounted) setState(() => _review.add(want.key));
-    }
-    if (mounted) {
-      setState(() {
-        _running = false;
-        _progress = '';
-      });
-    }
+  List<PriceSource> get _sources {
+    final all = _mem.sources.where((x) => x.on && x.forKind('grocery')).toList();
+    final quick = all.where((x) => x.many).toList();
+    return _wide || quick.isEmpty ? all : quick;
+  }
+
+  void _start(AppState s, {required bool all}) {
+    final wants = [
+      for (final r in _rows(s))
+        if (all || _mem.best(r.$2.key) == null) r.$2,
+    ];
+    if (wants.isEmpty || _sources.isEmpty) return;
+    _run.onFinished = (title, body) => s.onAlert?.call(title, body);
+    _run.huntAll(wants, _sources);
   }
 
   @override
@@ -690,39 +588,55 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
     final rows = _rows(s);
-    final sources = _mem.sources.where((x) => x.on && x.forKind('grocery')).length;
     final body = ListenableBuilder(
-      listenable: _mem,
+      listenable: Listenable.merge([_mem, _run]),
       builder: (context, _) {
+        final sources = _sources.length;
+        final running = _run.basketKeys.isNotEmpty && _run.busy;
         final lines = [
           for (final r in rows)
             BasketLine(r.$2.key, [r.$1.name, r.$2.brand].where((x) => x.isNotEmpty).join(' · '), r.$1.wantQty),
         ];
         final res = priceBasket(lines, _mem.latestByStore);
         final missing = rows.where((r) => _mem.best(r.$2.key) == null).length;
-        final minutes = ((all) => (all * sources * 8 / 60).ceil());
+        int minutes(int items) => PriceRunner.minutesFor(items * sources);
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
             if (rows.isEmpty)
               const Padding(padding: EdgeInsets.all(24), child: Text('قائمة التسوق فارغة.'))
-            else if (_running) ...[
-              const LinearProgressIndicator(),
+            else if (running) ...[
+              LinearProgressIndicator(value: _run.total == 0 ? null : _run.done / _run.total),
               const SizedBox(height: 8),
-              Text(_progress),
+              Text('تم ${_run.done} من ${_run.total} صفحة'),
+              Text(_run.current, style: theme.textTheme.bodySmall),
               const SizedBox(height: 4),
-              Text('اترك الشاشة مفتوحة حتى ينتهي.', style: theme.textTheme.bodySmall),
+              Text(
+                'يمكنك استخدام بقية التطبيق، وسيصلك إشعار عند الانتهاء. إذا خرجت من التطبيق فقد يتوقف البحث حتى تعود.',
+                style: theme.textTheme.bodySmall,
+              ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _hunter.stopped = true),
+                  onPressed: _run.stop,
                   icon: const Icon(Icons.stop),
                   label: const Text('إيقاف'),
                 ),
               ),
             ] else ...[
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('بحث سريع')),
+                  ButtonSegment(value: true, label: Text('بحث شامل')),
+                ],
+                selected: {_wide},
+                onSelectionChanged: (v) => setState(() => _wide = v.first),
+              ),
+              const SizedBox(height: 6),
               Text(
-                'يبحث عن كل صنف بنفس ماركته وحجمه في $sources متجر، ويحفظ الأسعار المطابقة تلقائياً.',
+                _wide
+                    ? 'يبحث في كل المتاجر المختارة ($sources).'
+                    : 'يبحث في المواقع التي تجمع أسعار متاجر كثيرة ($sources).',
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
@@ -774,7 +688,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
               Builder(
                 builder: (context) {
                   final best = _mem.best(r.$2.key);
-                  final review = _review.contains(r.$2.key);
+                  final review = _run.review.contains(r.$2.key);
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
@@ -794,13 +708,11 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
                           : 'لا سعر بعد',
                     ),
                     trailing: const Icon(Icons.chevron_left),
-                    onTap: _running
-                        ? null
-                        : () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => PriceHuntScreen(want: r.$2, auto: best == null),
-                            ),
-                          ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PriceHuntScreen(want: r.$2, auto: best == null),
+                      ),
+                    ),
                   );
                 },
               ),
@@ -812,31 +724,14 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
       appBar: AppBar(
         title: const Text('سلة الأسبوع: أرخص متجر'),
         actions: [
-          if (_hunter.hasView)
-            IconButton(
-              tooltip: tr(_showPage ? 'عرض النتائج' : 'عرض الصفحة'),
-              icon: Icon(_showPage ? Icons.list_alt : Icons.web),
-              onPressed: () => setState(() => _showPage = !_showPage),
-            ),
           IconButton(
             tooltip: tr('المتاجر'),
             icon: const Icon(Icons.storefront_outlined),
-            onPressed: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PriceSourcesScreen()));
-              if (mounted) setState(() {});
-            },
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PriceSourcesScreen())),
           ),
         ],
       ),
-      body: Stack(
-        children: [
-          if (_hunter.hasView) Positioned.fill(child: WebViewWidget(controller: _hunter.controller)),
-          if (!_showPage)
-            Positioned.fill(
-              child: Material(color: theme.scaffoldBackgroundColor, child: body),
-            ),
-        ],
-      ),
+      body: body,
     );
   }
 }
