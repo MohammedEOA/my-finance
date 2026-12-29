@@ -2,6 +2,10 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.59 (2026-12-29)
+- AppState.limitIn(categoryId, month): الحد الثابت، إلا إذا وُجد plan_c:<id>_<YYYY-MM>؛ يستخدمه _checkBudget وbudgetsNearLimit وBudgetTile وPlanLine.limit. «تجاوزت» عند after > limit.
+- §_LogCard في صفحة الدين: أسبوعا العمل الحر الحالي والسابق، والباقي مطوي.
+
 ## 0.9.58 (2026-12-25)
 - §store.byLink/destUrl: الموقع التقريبي يُفتح من رابطه (SessionCard، _legUrl، المواقع السابقة)، ولا يدخل returnThenNext ولا يكون بداية المسار.
 
