@@ -790,13 +790,13 @@ class AppState extends ChangeNotifier with FinanceQueries {
           .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId && !isAdjustment(t))
           .fold(0, (s, t) => s + t.amount);
 
-  /// A category's limit in [month]: the one set for every month, or the amount
-  /// written by hand for that month when it is higher (null: no limit).
+  /// A category's limit in [month]: the one set for every month, unless an
+  /// amount was written for that month only, higher or lower (null: no limit).
   int? limitIn(String? categoryId, DateTime month) {
     final limit = budgetFor(categoryId)?.amount;
     if (limit == null) return null;
-    final hand = planFixed('c:$categoryId', month) ?? 0;
-    return hand > limit ? hand : limit;
+    final key = 'c:$categoryId';
+    return planFixedMonthOnly(key, month) ? planFixed(key, month) ?? limit : limit;
   }
 
   /// Budgets at or above 80% this month, most used first.
@@ -804,7 +804,8 @@ class AppState extends ChangeNotifier with FinanceQueries {
     final now = DateTime.now();
     final list = [
       for (final b in budgets)
-        if (spentIn(b.categoryId, now) >= limitIn(b.categoryId, now)! * 0.8) (b, spentIn(b.categoryId, now)),
+        if (spentIn(b.categoryId, now) case final spent when spent > 0 && spent >= limitIn(b.categoryId, now)! * 0.8)
+          (b, spent),
     ];
     double used((Budget, int) x) => x.$2 / limitIn(x.$1.categoryId, now)!;
     return list..sort((a, b) => used(b).compareTo(used(a)));

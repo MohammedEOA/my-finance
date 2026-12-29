@@ -684,7 +684,7 @@ class BudgetTile extends StatelessWidget {
     final c = s.category(budget.categoryId);
     final spent = s.spentIn(budget.categoryId, DateTime.now());
     final limit = s.limitIn(budget.categoryId, DateTime.now()) ?? budget.amount;
-    final ratio = spent / limit;
+    final ratio = limit > 0 ? spent / limit : (spent > 0 ? 2.0 : 0.0);
     final color = ratio > 1
         ? expenseColor
         : ratio >= 0.8
