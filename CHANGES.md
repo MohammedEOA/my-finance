@@ -2,6 +2,9 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.60 (2026-12-29)
+- BankPair.kt: رسالتا التحويل الواحد (المبلغ نفسه، 10 دقائق، رقم حساب مشترك أو الاسم الكامل) بإشعار واحد؛ BankMessage.twin في التطبيق؛ AppState.transferInBank يزيل الرسالة الثانية بعد تسجيل التحويل. رسائل البنك ليست في النسخة الخفيفة، فالسطر بعلامة § حتى لا تُبنى.
+
 ## 0.9.59 (2026-12-29)
 - AppState.limitIn(categoryId, month): الحد الثابت، إلا إذا وُجد plan_c:<id>_<YYYY-MM>؛ يستخدمه _checkBudget وbudgetsNearLimit وBudgetTile وPlanLine.limit. «تجاوزت» عند after > limit.
 - §_LogCard في صفحة الدين: أسبوعا العمل الحر الحالي والسابق، والباقي مطوي.
