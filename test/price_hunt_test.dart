@@ -205,4 +205,16 @@ void main() {
     expect(mem.latestByStore(key).map((r) => r.price), [825, 850]);
     expect(mem.valueMode(key), isFalse);
   });
+
+  test('a product opens at its store, never the help page Google puts in its cards', () {
+    String host(String u) => Uri.parse(u).host;
+    const help = 'https://support.google.com/faqs/answer/2987537?hl=ar';
+    expect(productPage('https://shop.sa/p/1', 'متجر', 'زبادي'), 'https://shop.sa/p/1');
+    expect(host(productPage(help, 'نون', 'زبادي الصافي')), 'www.noon.com');
+    final site = Uri.parse(productPage(help, 'etaamexpress.com', 'زبادي الصافي 2 كجم'));
+    expect(site.queryParameters['q'], 'site:etaamexpress.com زبادي الصافي 2 كجم');
+    final named = Uri.parse(productPage('', 'شركة ايزي سيتي', 'زبادي الصافي 2 كجم'));
+    expect(named.host, 'www.google.com');
+    expect(named.queryParameters['q'], 'زبادي الصافي 2 كجم شركة ايزي سيتي');
+  });
 }

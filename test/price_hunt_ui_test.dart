@@ -205,7 +205,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); // saving
     }
     expect(most, PriceRunner.workers);
-    expect(pages, 3 * 11);
+    expect(pages, 3 * 10);
     expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.price, 600);
     expect(told, ['انتهت مقارنة أسعار القائمة: 3 صنف، منها 2 تحتاج اختيارك']);
   });

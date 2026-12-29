@@ -124,8 +124,8 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     _run.again(_want, src);
   }
 
-  Future<void> _open(String url) async {
-    if (url.isEmpty) return;
+  Future<void> _open(String link, String store, String title) async {
+    final url = productPage(link, store, title, linked: _mem.linked);
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
@@ -345,7 +345,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
         contentPadding: const EdgeInsetsDirectional.only(start: 12, end: 4),
-        onTap: () => _open(o.url),
+        onTap: () => _open(o.url, o.store, o.title),
         title: Row(
           children: [
             Text(formatMoney(o.price), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -406,7 +406,7 @@ String bestLine(String key, PriceRecord best) {
 class _SavedCard extends StatelessWidget {
   final PriceWant want;
   final List<PriceRecord> saved;
-  final void Function(String url) onOpen;
+  final void Function(String url, String store, String title) onOpen;
   const _SavedCard({required this.want, required this.saved, required this.onOpen});
 
   @override
@@ -425,7 +425,7 @@ class _SavedCard extends StatelessWidget {
           for (final r in saved)
             ListTile(
               dense: true,
-              onTap: () => onOpen(r.url),
+              onTap: () => onOpen(r.url, r.store, r.title),
               leading: Icon(r.sure ? Icons.bookmark : Icons.auto_awesome, size: 18),
               title: Text('${formatMoney(r.price)} · ${r.store}'),
               subtitle: Text(

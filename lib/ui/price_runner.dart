@@ -39,12 +39,14 @@ class PriceHunter {
   /// after two times it is not typed in again.
   static final _noBox = <String, int>{};
 
-  Future<List<PriceOffer>> run(PriceSource source, String query) async {
+  Future<List<PriceOffer>> run(PriceSource source, String query, {bool Function(PriceOffer)? fits}) async {
     if (fake != null) return fake!(source, query);
     final mem = PriceMemory.instance;
     final src = mem.linked(source);
     final found = await _read(src, () => controller.loadRequest(Uri.parse(src.urlFor(query))));
-    if (found.isNotEmpty || stopped || source.many || (_noBox[source.id] ?? 0) >= 2) return found;
+    // A wrong link may still show products: the home page's, not what was asked for.
+    bool good(List<PriceOffer> l) => fits == null ? l.isNotEmpty : l.any(fits);
+    if (good(found) || stopped || source.many || (_noBox[source.id] ?? 0) >= 2) return found;
     // The link may be wrong: search the way a person would, and learn the link.
     var typed = await _type(query);
     if (!typed && !stopped) {
@@ -52,9 +54,9 @@ class PriceHunter {
       typed = await _type(query);
     }
     final again = typed ? await _read(src, null) : const <PriceOffer>[];
-    if (again.isEmpty) {
+    if (!good(again)) {
       if (!stopped) _noBox[source.id] = (_noBox[source.id] ?? 0) + 1;
-      return again;
+      return again.isEmpty ? found : again;
     }
     final at = await controller.currentUrl();
     if (at != null) await mem.learnLink(source, at, query);
@@ -224,7 +226,7 @@ class PriceRunner extends ChangeNotifier {
       status[key]?[t.source.id] = HuntState.run;
       current = '${t.want.name} · ${t.source.name}';
       notifyListeners();
-      final found = await h.run(t.source, t.want.query);
+      final found = await h.run(t.source, t.want.query, fits: (o) => matchOf(t.want, o.title) != null);
       final fitting = found.where((o) => matchOf(t.want, o.title) != null).toList();
       // A newer search of the same product replaced this one.
       if (status[key]?[t.source.id] != HuntState.run) continue;
