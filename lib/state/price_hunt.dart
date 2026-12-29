@@ -97,6 +97,9 @@ class PriceWant {
 
   /// Prices found may be kept on their own: the brand asked for is still the product's.
   final bool keep;
+
+  /// The size written on the brand itself, whatever sizes were picked.
+  final String ownSize;
   const PriceWant(
     this.key,
     this.name, {
@@ -105,9 +108,14 @@ class PriceWant {
     this.kind = 'grocery',
     this.words,
     this.keep = true,
+    this.ownSize = '',
   });
 
-  PriceWant withSize(String v) => PriceWant(key, name, brand: brand, size: v, kind: kind, words: words, keep: keep);
+  PriceWant withSize(String v) =>
+      PriceWant(key, name, brand: brand, size: v, kind: kind, words: words, keep: keep, ownSize: ownSize);
+
+  /// The sizes wanted: one, or several that suit him («1 كجم|2 كجم»).
+  List<PackSize> get sizes => sizesOf(size);
 
   /// The same product looked for with the words [typed]: each word must be in a
   /// result («كامل الدسم» leaves low-fat out), and a size typed is the size wanted.
@@ -126,10 +134,11 @@ class PriceWant {
       kind: kind,
       words: typed.trim(),
       keep: branded || brand.trim().isEmpty,
+      ownSize: ownSize,
     );
   }
 
-  String get query => words ?? [name, brand, size].where((x) => x.trim().isNotEmpty).join(' ');
+  String get query => words ?? [name, brand, if (!size.contains('|')) size].where((x) => x.trim().isNotEmpty).join(' ');
 }
 
 // ---------------------------------------------------------------- parsing
@@ -244,6 +253,26 @@ PackSize? sizeOf(String text) {
 int? _packCount(String before, String after) =>
     int.tryParse(_packOf.firstMatch(after)?.group(1) ?? '') ?? int.tryParse(_packOf.firstMatch(before)?.group(1) ?? '');
 
+/// Sizes kept as one text, their labels parted by «|».
+List<PackSize> sizesOf(String text) => [for (final p in text.split('|')) ?sizeOf(p)];
+
+String sizesText(Iterable<PackSize> sizes) => sizes.map((z) => z.label).join('|');
+
+/// Halalas for one kilo, one litre or one piece of what [title] names, to
+/// compare packs of different sizes; null when it names no size.
+int? unitPrice(int price, String title) {
+  final z = sizeOf(title);
+  if (z == null || z.total <= 0) return null;
+  return (price / z.total * (z.unit == 'pc' ? 1 : 1000)).round();
+}
+
+/// «للكيلو», «للتر» or «للحبة».
+String unitWord(String title) => switch (sizeOf(title)?.unit) {
+  'g' => 'للكيلو',
+  'ml' => 'للتر',
+  _ => 'للحبة',
+};
+
 /// The sizes among [titles], the most common first.
 List<PackSize> sizesIn(Iterable<String> titles) {
   final found = <PackSize, int>{};
@@ -330,10 +359,10 @@ PriceMatch? matchOf(PriceWant want, String title) {
   if (!some && !branded) return null;
   if (hasBrand && !branded) return PriceMatch.other;
   if (!all) return branded ? PriceMatch.brand : PriceMatch.other;
-  final ws = sizeOf(want.size);
-  if (ws == null) return PriceMatch.exact;
+  final ws = want.sizes;
+  if (ws.isEmpty) return PriceMatch.exact;
   final os = sizeOf(title);
-  if (os != null && ws.same(os)) return PriceMatch.exact;
+  if (os != null && ws.any(os.same)) return PriceMatch.exact;
   return hasBrand ? PriceMatch.brand : (os == null ? PriceMatch.brand : PriceMatch.other);
 }
 
@@ -631,14 +660,36 @@ class PriceMemory extends ChangeNotifier {
 
   String sizeFor(String key) => _sizes[key] ?? '';
 
-  /// Compares only [size] of this product from now on; prices kept on their own
-  /// for another size go.
-  Future<void> setSize(String key, PackSize? size) async {
-    size == null ? _sizes.remove(key) : _sizes[key] = size.label;
-    final left = history(key).where((r) => r.sure || (size != null && (sizeOf(r.title)?.same(size) ?? false))).toList();
-    left.isEmpty ? _all.remove(key) : _all[key] = left;
+  /// Among several sizes, the best is the most for the money (the default), or
+  /// simply the lowest price.
+  bool valueMode(String key) => sizesOf(sizeFor(key)).length > 1 && _sizes['#price|$key'] == null;
+
+  Future<void> setValueMode(String key, bool on) async {
+    on ? _sizes.remove('#price|$key') : _sizes['#price|$key'] = '1';
+    notifyListeners();
+    await _db?.setMeta(_sizeKey, jsonEncode(_sizes));
+  }
+
+  /// Compares only [sizes] of this product from now on. Without any, prices
+  /// kept on their own go: they may be of any size.
+  Future<void> setSizes(String key, List<PackSize> sizes) async {
+    sizes.isEmpty ? _sizes.remove(key) : _sizes[key] = sizesText(sizes);
+    if (sizes.isEmpty) {
+      final left = history(key).where((r) => r.sure).toList();
+      left.isEmpty ? _all.remove(key) : _all[key] = left;
+    }
     await _db?.setMeta(_sizeKey, jsonEncode(_sizes));
     await _save();
+  }
+
+  /// What [price] for [title] counts as when packs are compared: the price
+  /// itself, or in value mode the price of the same amount (the smallest size picked).
+  int rank(String key, int price, String title) {
+    if (!valueMode(key)) return price;
+    final z = sizeOf(title);
+    if (z == null) return price;
+    final least = sizesOf(sizeFor(key)).where((x) => x.unit == z.unit).map((x) => x.total);
+    return least.isEmpty ? price : (price / z.total * least.reduce(min)).round();
   }
 
   /// The search link of [s]: the one learnt from its site when there is one.
@@ -718,33 +769,39 @@ class PriceMemory extends ChangeNotifier {
   /// The latest price of each store, recent ones only, cheapest first.
   List<PriceRecord> latestByStore(String key, {DateTime? now}) {
     final limit = (now ?? DateTime.now()).subtract(fresh);
-    final byStore = <String, PriceRecord>{};
+    final wanted = sizesOf(sizeFor(key));
+    final latest = <String, PriceRecord>{}; // of each store and size
     for (final r in history(key)) {
       if (r.at.isBefore(limit)) continue;
-      final old = byStore[r.store];
+      final z = sizeOf(r.title);
+      if (wanted.isNotEmpty && z != null && !wanted.any(z.same)) continue;
+      final id = wanted.isEmpty ? r.store : '${r.store}|${z?.label}';
+      final old = latest[id];
       // A price picked by hand wins over one taken automatically the same day.
       if (old == null ||
           r.at.isAfter(old.at) && !(old.sure && !r.sure && r.at.difference(old.at).inHours < 24) ||
           r.sure && !old.sure && old.at.difference(r.at).inHours < 24) {
-        byStore[r.store] = r;
+        latest[id] = r;
       }
     }
-    return byStore.values.toList()..sort((a, b) => a.price.compareTo(b.price));
+    final byStore = <String, PriceRecord>{};
+    for (final r in latest.values) {
+      final old = byStore[r.store];
+      if (old == null || rank(key, r.price, r.title) < rank(key, old.price, old.title)) byStore[r.store] = r;
+    }
+    return byStore.values.toList()..sort((a, b) => rank(key, a.price, a.title).compareTo(rank(key, b.price, b.title)));
   }
 
   PriceRecord? best(String key, {DateTime? now}) => latestByStore(key, now: now).firstOrNull;
 
-  /// The price before the latest one at [store], to show a rise or a fall.
-  PriceRecord? previousAt(String key, String store) {
-    final list = history(key).where((r) => r.store == store).toList()..sort((a, b) => b.at.compareTo(a.at));
-    return list.length < 2 ? null : list[1];
-  }
-
-  /// The latest price ever kept at [store].
-  PriceRecord? lastAt(String key, String store) {
+  /// The latest price kept for the same size of [title] at [store], before [before] if given.
+  PriceRecord? lastAt(String key, String store, String title, {DateTime? before}) {
+    final size = sizeOf(title)?.label;
     PriceRecord? last;
     for (final r in history(key)) {
-      if (r.store == store && (last == null || r.at.isAfter(last.at))) last = r;
+      if (r.store != store || sizeOf(r.title)?.label != size) continue;
+      if (before != null && !r.at.isBefore(before)) continue;
+      if (last == null || r.at.isAfter(last.at)) last = r;
     }
     return last;
   }
@@ -756,12 +813,17 @@ class PriceMemory extends ChangeNotifier {
     for (final r in records) {
       // The same price at the same store the same day is one record.
       list.removeWhere(
-        (x) => x.store == r.store && x.price == r.price && _day(x.at) == _day(r.at) && (!x.sure || r.sure),
+        (x) =>
+            x.store == r.store &&
+            sizeOf(x.title)?.label == sizeOf(r.title)?.label &&
+            x.price == r.price &&
+            _day(x.at) == _day(r.at) &&
+            (!x.sure || r.sure),
       );
       list.add(r);
     }
     list.sort((a, b) => a.at.compareTo(b.at));
-    _all[key] = list.length > 40 ? list.sublist(list.length - 40) : list;
+    _all[key] = list.length > 200 ? list.sublist(list.length - 200) : list;
     await _save();
   }
 
@@ -775,16 +837,17 @@ class PriceMemory extends ChangeNotifier {
     await _save();
   }
 
-  /// The cheapest offer of each store among exact matches, as records taken
+  /// The cheapest offer of each store and size among exact matches, as records taken
   /// automatically (so a later look at stores has them). None while the size is
   /// not known: a small pot must not pass for the cheapest kilo.
   static List<PriceRecord> autoRecords(PriceWant want, Iterable<PriceOffer> offers, DateTime at) {
-    if (!want.keep || sizeOf(want.size) == null) return const [];
+    if (!want.keep || want.sizes.isEmpty) return const [];
     final byStore = <String, PriceOffer>{};
     for (final o in offers) {
       if (matchOf(want, o.title) != PriceMatch.exact) continue;
-      final old = byStore[o.store];
-      if (old == null || o.price < old.price) byStore[o.store] = o;
+      final id = '${o.store}|${sizeOf(o.title)?.label}';
+      final old = byStore[id];
+      if (old == null || o.price < old.price) byStore[id] = o;
     }
     return [for (final o in byStore.values) PriceRecord(o.store, o.title, o.price, o.url, at)];
   }
@@ -806,7 +869,11 @@ class BasketLine {
 class BasketPick {
   final BasketLine line;
   final PriceRecord record;
-  const BasketPick(this.line, this.record);
+
+  /// What it counts as when stores are compared: for a product bought in any of
+  /// several sizes, the price of the same amount.
+  final int fair;
+  const BasketPick(this.line, this.record, this.fair);
   int get total => record.price * line.qty;
 }
 
@@ -817,6 +884,7 @@ class BasketPlan {
   final List<BasketLine> missing;
   const BasketPlan(this.stores, this.picks, this.missing);
   int get total => picks.fold(0, (s, p) => s + p.total);
+  int get fair => picks.fold(0, (s, p) => s + p.fair);
 }
 
 /// Ways to buy the list with the prices known.
@@ -832,7 +900,12 @@ class BasketResult {
   const BasketResult(this.cheapest, this.singles, this.pair);
 }
 
-BasketResult priceBasket(List<BasketLine> lines, List<PriceRecord> Function(String key) prices) {
+BasketResult priceBasket(
+  List<BasketLine> lines,
+  List<PriceRecord> Function(String key) prices, {
+  int Function(String key, int price, String title)? rank,
+}) {
+  int cost(BasketLine l, PriceRecord r) => rank == null ? r.price : rank(l.key, r.price, r.title);
   final known = {for (final l in lines) l.key: prices(l.key)};
   final stores = {for (final v in known.values) ...v.map((r) => r.store)}.toList();
 
@@ -842,15 +915,15 @@ BasketResult priceBasket(List<BasketLine> lines, List<PriceRecord> Function(Stri
     for (final l in lines) {
       PriceRecord? best;
       for (final r in known[l.key]!) {
-        if ((at.isEmpty || at.contains(r.store)) && (best == null || r.price < best.price)) best = r;
+        if ((at.isEmpty || at.contains(r.store)) && (best == null || cost(l, r) < cost(l, best))) best = r;
       }
-      best == null ? missing.add(l) : picks.add(BasketPick(l, best));
+      best == null ? missing.add(l) : picks.add(BasketPick(l, best, cost(l, best) * l.qty));
     }
     return BasketPlan(at, picks, missing);
   }
 
   int better(BasketPlan a, BasketPlan b) =>
-      a.missing.length != b.missing.length ? a.missing.length.compareTo(b.missing.length) : a.total.compareTo(b.total);
+      a.missing.length != b.missing.length ? a.missing.length.compareTo(b.missing.length) : a.fair.compareTo(b.fair);
 
   final singles = [
     for (final s in stores) plan([s]),

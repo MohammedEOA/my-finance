@@ -134,7 +134,7 @@ void main() {
       });
     final l = mem.latestByStore('k', now: now);
     expect(l.map((r) => '${r.store}:${r.price}'), ['أمازون:600', 'نون:650']);
-    expect(mem.previousAt('k', 'نون')!.price, 700);
+    expect(mem.lastAt('k', 'نون', 'a', before: now.subtract(const Duration(days: 2)))!.price, 700);
   });
 
   test('auto records keep the cheapest exact match per store', () {
@@ -167,5 +167,42 @@ void main() {
     expect(res.singles.first.total, 1300 + 3500 + 1500);
     expect(res.pair!.stores.toSet(), {'A', 'C'});
     expect(res.pair!.total, 1200 + 3000 + 1400);
+  });
+
+  test('best value among the sizes that suit him, never the giant pack', () async {
+    const key = 'v';
+    final at = DateTime.now();
+    final mem = PriceMemory.instance..reset();
+    const offers = [
+      PriceOffer('a', 'كارفور', 'زبادي الصافي 1 كجم', 850, ''),
+      PriceOffer('a', 'كارفور', 'زبادي الصافي 2 كجم', 1450, ''),
+      PriceOffer('a', 'كارفور', 'زبادي الصافي 10 كجم', 5000, ''),
+      PriceOffer('a', 'بنده', 'زبادي الصافي 500 جم', 500, ''),
+      PriceOffer('a', 'بنده', 'زبادي الصافي 1 كجم', 825, ''),
+    ];
+    const want = PriceWant(key, 'زبادي', brand: 'الصافي');
+    final sizes = [
+      for (final t in ['500 جم', '1 كجم', '2 كجم']) sizeOf(t)!,
+    ];
+    await mem.setSizes(key, sizes);
+    final w = want.withSize(mem.sizeFor(key));
+    expect(w.query, 'زبادي الصافي'); // several sizes are not search words
+    await mem.addAll(key, PriceMemory.autoRecords(w, offers, at));
+    expect(mem.valueMode(key), isTrue);
+    expect(unitPrice(1450, 'زبادي 2 كجم'), 725);
+    expect(unitPrice(1200, 'بيض 30 حبة'), 40);
+    // 7.25 a kilo at 2 kg; the 10 kg tub (5 a kilo) is not a size he wants.
+    expect(mem.latestByStore(key).map((r) => '${r.store}:${r.price}'), ['كارفور:1450', 'بنده:825']);
+    await mem.setValueMode(key, false);
+    expect(mem.latestByStore(key).map((r) => '${r.store}:${r.price}'), ['بنده:500', 'كارفور:850']);
+    await mem.setValueMode(key, true);
+    // The basket pays the real price, and compares stores by the same amount.
+    final res = priceBasket(const [BasketLine(key, 'زبادي', 1)], mem.latestByStore, rank: mem.rank);
+    expect(res.singles.first.stores, ['كارفور']);
+    expect(res.cheapest.total, 1450);
+    // Fewer sizes picked: the others stay kept, but do not count.
+    await mem.setSizes(key, [sizes[1]]);
+    expect(mem.latestByStore(key).map((r) => r.price), [825, 850]);
+    expect(mem.valueMode(key), isFalse);
   });
 }

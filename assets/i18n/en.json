@@ -2539,8 +2539,16 @@
 "انتهت مقارنة أسعار القائمة": "The list's price comparison is done",
 "وُجدت أسعار {} صنف": "Prices found for {} items",
 "{} صنف، منها {} تحتاج اختيارك": "{} items, {} need your choice",
-"أي حجم تشتري؟ اختره لتكون المقارنة صحيحة": "Which size do you buy? Pick it for a fair comparison",
 "الحجم": "Size",
 "نفس المنتج، كل الأحجام ({})": "Same product, all sizes ({})",
-"حجمه غير محدد: اضغط لتختار الحجم": "Size not set: tap to pick it"
+"حجمه غير محدد: اضغط لتختار الحجم": "Size not set: tap to pick it",
+"أي حجم تشتري؟": "Which size do you buy?",
+"الأحجام المناسبة لك": "Sizes that suit you",
+"اختر حجماً أو أكثر، والمقارنة تكون بينها فقط.": "Pick one size or more; only those are compared.",
+"الأفضل قيمة": "Best value",
+"الأقل سعراً": "Lowest price",
+"للكيلو": "per kilo",
+"للتر": "per litre",
+"للحبة": "per piece",
+"الأفضل قيمة: {} بـ {} في {}": "Best value: {} for {} at {}"
 }

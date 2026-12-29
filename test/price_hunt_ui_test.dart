@@ -136,7 +136,7 @@ void main() {
           ];
     await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('z')!)), name: 'price_sizes');
     expect(PriceMemory.instance.best(key), isNull);
-    await tester.tap(find.widgetWithText(ChoiceChip, '1 كجم'));
+    await tester.tap(find.widgetWithText(FilterChip, '1 كجم'));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump(const Duration(milliseconds: 100));
@@ -145,6 +145,15 @@ void main() {
     expect(PriceMemory.instance.latestByStore(key).map((r) => r.price), [825, 850]);
     // The basket and the next search know the size.
     expect(wantOfShop(s, s.shopItem('z')!).size, '1 كجم');
+    // A second size: best value first, with the price of a kilo.
+    await tester.tap(find.widgetWithText(FilterChip, '6 × 170 جم'));
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('للكيلو'), findsNWidgets(3));
+    expect(find.text('الأفضل قيمة'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_value.png'));
   });
 
   testWidgets('the week basket: cheapest mix, one store, two stores', (tester) async {
