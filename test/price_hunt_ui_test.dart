@@ -1,0 +1,147 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:my_finance/data/db.dart';
+import 'package:my_finance/data/purchases.dart';
+import 'package:my_finance/main.dart' show appTheme;
+import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/price_hunt.dart';
+import 'package:my_finance/ui/price_hunt_screen.dart';
+import 'package:my_finance/ui/shop_tab.dart';
+import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// «قارن الأسعار» and «سلة الأسبوع» with pages faked (no web view in tests).
+/// With SHOTS=1 and --update-goldens the pages are saved in test/shots/.
+void main() {
+  sqfliteFfiInit();
+  final shots = Platform.environment['SHOTS'] == '1';
+
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
+    final plex = FontLoader('Plex');
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      final bytes = await File('assets/fonts/IBMPlexSansArabic-$w.ttf').readAsBytes();
+      plex.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await plex.load();
+    final root = Platform.environment['FLUTTER_ROOT'];
+    final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    if (root != null && icons.existsSync()) {
+      final loader = FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())));
+      await loader.load();
+    }
+  });
+
+  tearDown(() => PriceHunter.fake = null);
+
+  Future<AppState> seeded() async {
+    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
+    final db = await AppDatabase.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
+    final s = AppState(db);
+    await s.load();
+    await s.saveShopItem(const ShopItem(id: 'a', name: 'حليب', section: 'طعام', needed: true, stdQty: 2));
+    await s.saveShopItem(const ShopItem(id: 'b', name: 'أرز', section: 'طعام', needed: true));
+    await s.saveShopItem(const ShopItem(id: 'c', name: 'مناديل', section: 'منظفات', needed: true));
+    await s.saveBrand(const ShopBrand(id: 'x', itemId: 'a', brand: 'المراعي', size: '1 لتر', preferred: true));
+    await s.saveBrand(const ShopBrand(id: 'y', itemId: 'b', brand: 'الشعلان', size: '5 كجم', preferred: true));
+    PriceMemory.instance.reset();
+    await PriceMemory.instance.load(db);
+    return s;
+  }
+
+  Future<void> show(WidgetTester tester, AppState s, Widget page, {String? name}) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: s,
+        child: MaterialApp(
+          key: UniqueKey(),
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: appTheme(Brightness.light),
+          home: page,
+        ),
+      ),
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull);
+    if (shots && name != null) {
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+    }
+  }
+
+  testWidgets('one product: offers from every store, exact matches first, auto-saved', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final db = s.db;
+    final day = DateTime.now().subtract(const Duration(days: 5));
+    await tester.runAsync(
+      () => PriceMemory.instance.add(
+        PriceMemory.shopKey('a', 'x'),
+        PriceRecord('نون', 'حليب المراعي 1 لتر', 690, '', day),
+      ),
+    );
+    PriceHunter.fake = (src, q) async => switch (src.id) {
+      'google' => const [
+        PriceOffer('google', 'نعناع', 'حليب المراعي طازج كامل الدسم 1 لتر', 625, 'https://a'),
+        PriceOffer('google', 'الدانوب', 'حليب المراعي طازج 2 لتر', 1150, 'https://b'),
+      ],
+      'noon' => const [PriceOffer('noon', 'نون', 'حليب المراعي طازج 1 لتر', 650, 'https://c')],
+      'carrefour' => const [PriceOffer('carrefour', 'كارفور', 'حليب نادك 1 لتر', 575, 'https://d')],
+      _ => const [],
+    };
+    await show(tester, s, ShopItemScreen(itemId: 'a'), name: 'price_item');
+    expect(find.text('قارن الأسعار في المتاجر'), findsOneWidget);
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('a')!)), name: 'price_hunt');
+    expect(find.textContaining('نعناع'), findsWidgets);
+    final best = PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!;
+    expect(best.store, 'نعناع');
+    expect(best.price, 625);
+    // Nadec is another brand: never saved on its own.
+    expect(
+      PriceMemory.instance.latestByStore(PriceMemory.shopKey('a', 'x')).map((r) => r.store),
+      isNot(contains('كارفور')),
+    );
+    expect(identical(db, s.db), isTrue);
+  });
+
+  testWidgets('the week basket: cheapest mix, one store, two stores', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      final m = PriceMemory.instance;
+      await m.addAll(PriceMemory.shopKey('a', 'x'), [
+        PriceRecord('نعناع', 'حليب', 625, '', now),
+        PriceRecord('بنده', 'حليب', 600, '', now),
+      ]);
+      await m.addAll(PriceMemory.shopKey('b', 'y'), [
+        PriceRecord('نعناع', 'أرز', 3995, '', now),
+        PriceRecord('بنده', 'أرز', 4200, '', now),
+        PriceRecord('أمازون', 'أرز', 3650, '', now),
+      ]);
+    });
+    await show(tester, s, const PriceBasketScreen(), name: 'price_basket');
+    expect(find.textContaining('الأرخص لكل صنف'), findsOneWidget);
+    expect(find.textContaining('لا سعر بعد'), findsOneWidget);
+    await tester.tap(find.textContaining('الأرخص لكل صنف'));
+    await tester.pumpAndSettle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_open.png'));
+  });
+
+  testWidgets('store list', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await show(tester, s, const PriceSourcesScreen(), name: 'price_sources');
+    expect(find.text('قوقل للتسوق'), findsOneWidget);
+  });
+}

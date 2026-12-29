@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -10,6 +11,7 @@ import '../state/app_state.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
 import 'list_background.dart';
+import 'price_hunt_screen.dart';
 import 'purchases_common.dart';
 import 'requests_ui.dart' show OtherListsRequests;
 import 'shop_paste_screen.dart';
@@ -114,8 +116,12 @@ class _ShopTabState extends State<ShopTab> {
                     if (v == 3) {
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopPasteScreen()));
                     }
+                    if (v == 4) {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PriceBasketScreen()));
+                    }
                   },
                   itemBuilder: (_) => [
+                    if (list.isNotEmpty) const PopupMenuItem(value: 4, child: Text('سلة الأسبوع: أرخص متجر')),
                     const PopupMenuItem(value: 3, child: Text('لصق قائمة مشتريات')),
                     if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
                     const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
@@ -744,7 +750,9 @@ class _ShopItemScreenState extends State<ShopItemScreen> {
                 style: theme.textTheme.bodySmall,
               ),
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          PriceHint(want: wantOfShop(s, rows.firstOrNull ?? item)),
+          const SizedBox(height: 8),
           Text(_manage ? 'اضغط على الماركة لتعديلها' : 'الماركات (اضغط لاختيارها)', style: theme.textTheme.titleMedium),
           if (!_manage && brands.length > 1)
             Text(

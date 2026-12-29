@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +9,7 @@ import '../data/purchases.dart';
 import '../state/app_state.dart';
 import '../state/forecast.dart';
 import '../util/format.dart';
+import 'price_hunt_screen.dart';
 import 'purchases_common.dart';
 import 'specs_screen.dart';
 import 'feedback.dart';
@@ -71,7 +73,8 @@ class WishTab extends StatelessWidget {
                     label: const Text('جدولة الشراء'),
                   ),
                   TextButton.icon(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SpecsGuideScreen())),
+                    onPressed: () =>
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const SpecsGuideScreen())),
                     icon: const Icon(Icons.fact_check_outlined, size: 18),
                     label: const Text('دليل المواصفات'),
                   ),
@@ -369,6 +372,17 @@ class _WishFormState extends State<_WishForm> {
                     onTap: () => _then(openSpecOfWish),
                   );
                 },
+              ),
+            if (widget.w != null && !widget.w!.bought)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.price_check),
+                title: const Text('قارن الأسعار في المتاجر'),
+                subtitle: const Text('أرخص سعر له في قوقل للتسوق والمتاجر'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => PriceHuntScreen(want: wantOfWish(widget.w!))),
+                ),
               ),
             if (widget.w != null && !widget.w!.bought)
               Consumer<AppState>(
