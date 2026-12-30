@@ -83,7 +83,7 @@ const _same = [
   'بودره|بودر|مجفف|باودر|powder',
   'طازج|fresh',
   'مكثف|condensed',
-  'قشطه|قشده|قيمر|qashta|ashta|sterilized cream|thick cream|breakfast cream|table cream',
+  'قشطه|قشده|قيمر|qashta|ashta|cream|sterilized cream|thick cream|breakfast cream|table cream',
   'زبده|butter',
   'سمن|ghee',
   'جبنه|جبن|اجبان|cheese',
@@ -238,6 +238,23 @@ const _variants = {
   'cooking': ('للطبخ', 'للطبخ|طبخ|طهي|للطهي|cooking'),
 };
 
+/// Whether two titles say opposite things: another colour, or another fat.
+bool titlesClash(String a, String b) {
+  final ta = titleTokens(a), tb = titleTokens(b);
+  for (final group in const [
+    ['red', 'green', 'yellow', 'brown', 'white', 'black'],
+    ['full', 'low', 'skim'],
+  ]) {
+    Set<String> of(List<String> t) => {
+      for (final g in group)
+        if (_hasPhrase(t, _variants[g]!.$2)) g,
+    };
+    final x = of(ta), y = of(tb);
+    if (x.isNotEmpty && y.isNotEmpty && x.intersection(y).isEmpty) return true;
+  }
+  return false;
+}
+
 /// Things that are made with a product, or go with it: a title that begins with
 /// one of them is that thing.
 final _things = {
@@ -255,6 +272,7 @@ final _things = {
 
 /// Words after a name that make it something else («زبدة الفول», «فول سوداني», «ماء ورد»).
 const _butNot = {
+  'قشطه': 'milk|powder|ice|whipping|whipped|cooking|sour|cheese|cake|cakes|biscuit|biscuits|cookies|wafer|topping|soup|mushroom|chicken|hair|face|hand|body|shaving|caramel|cracker|crackers',
   'زبده': 'فول|فستق|لوز|كاكاو|شيا|peanut|shea|cocoa',
   'فول': 'سوداني|صويا|peanut|soy',
   'فاصوليا': 'coffee|قهوه|jelly|vanilla',

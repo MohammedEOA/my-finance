@@ -219,6 +219,44 @@ void main() {
     expect(named.queryParameters['q'], 'زبادي الصافي 2 كجم شركة ايزي سيتي');
   });
 
+  test('the page of the very product', () {
+    expect(leadsToProduct('https://panda.sa/ar/p/7'), isTrue);
+    expect(leadsToProduct('https://www.google.com/aclk?x=1'), isTrue);
+    for (final u in [
+      '',
+      'https://www.google.com/shopping/product/1',
+      'https://sa.pricena.com/ar/product/1',
+      'https://panda.sa/',
+    ]) {
+      expect(leadsToProduct(u), isFalse, reason: u);
+    }
+    expect(siteOf('www.noon.com', 'نون'), isTrue);
+    expect(siteOf('gcc.luluhypermarket.com', 'لولو'), isTrue);
+    expect(siteOf('www.tamimimarkets.com', 'التميمي'), isTrue);
+    expect(siteOf('www.noon.com', 'بنده'), isFalse);
+    const found = [
+      PriceOffer('panda', 'بنده', 'عافية زيت ذرة نقي 2.9 لتر', 3999, 'https://panda.sa/ar/p/1'),
+      PriceOffer('panda', 'بنده', 'عافية زيت ذرة نقي 1.5 لتر', 3350, 'https://panda.sa/ar/p/2'),
+      PriceOffer('panda', 'بنده', 'كريستال زيت ذرة 1.5 لتر', 1999, 'https://panda.sa/ar/p/3'),
+    ];
+    expect(samePage(found, 'زيت الذرة النقي عافية 1.5 لتر', 3350), 'https://panda.sa/ar/p/2');
+    expect(samePage(found, 'زيت دوار الشمس عافية 1.5 لتر', 3350), isNull);
+    expect(samePage(found, 'عافية زيت ذرة نقي 9 لتر', 9999), isNull);
+    const milk = [PriceOffer('panda', 'بنده', 'المراعي زبادي قليل الدسم 1 كجم', 850, 'https://panda.sa/ar/p/4')];
+    expect(samePage(milk, 'المراعي زبادي كامل الدسم 1 كجم', 850), isNull);
+  });
+
+  test('links of earlier versions are renewed, and Nana goes', () {
+    final old = PriceSource.renewed(const [
+      PriceSource('nana', 'نعناع', 'https://store.nana.sa/ar/search?q={q}'),
+      PriceSource('panda', 'بنده', 'https://panda.sa/ar/search?q={q}', on: false),
+      PriceSource('u1', 'متجري', 'https://a.sa/?q={q}'),
+    ]);
+    expect(old.map((s) => s.id), ['panda', 'u1']);
+    expect(old.first.url, 'https://panda.sa/ar/plp?search_key={q}');
+    expect(old.first.on, isFalse);
+  });
+
   const cream = [
     'Basbousa With Cream (بسبوسة قشطة) #Sponsored',
     'Puck Pure Natural Cream 5.6 Oz Pack Of 2 قشطة طبيعية و نقية',

@@ -46,16 +46,31 @@ class PriceSource {
     many: m['many'] == true,
   );
 
+  /// Stores whose search pages were tried and read right (2026-12-30): their
+  /// links are not learnt anew.
+  static const known = {'amazon', 'panda', 'tamimi', 'danube'};
+
+  /// Links of earlier versions that no longer work; Nana closed its web shop.
+  static const _old = {
+    'https://shop.tamimimarkets.com/ar/search?query={q}': 'tamimi',
+    'https://panda.sa/ar/search?q={q}': 'panda',
+    'https://www.panda.sa/ar/search?q={q}': 'panda',
+  };
+  static List<PriceSource> renewed(List<PriceSource> list) => [
+    for (final s in list)
+      if (!(s.id == 'nana' && s.url.contains('nana.sa')))
+        _old[s.url] == s.id ? s.copyWith(url: defaults.firstWhere((d) => d.id == s.id).url) : s,
+  ];
+
   static const defaults = [
     PriceSource('google', 'قوقل للتسوق', 'https://www.google.com/search?tbm=shop&gl=sa&hl=ar&q={q}', many: true),
     PriceSource('pricena', 'برايسنا', 'https://sa.pricena.com/ar/search?s={q}', many: true),
     PriceSource('amazon', 'أمازون', 'https://www.amazon.sa/s?k={q}&language=ar_AE'),
     PriceSource('noon', 'نون', 'https://www.noon.com/saudi-ar/search/?q={q}'),
     PriceSource('carrefour', 'كارفور', 'https://www.carrefourksa.com/mafsau/ar/search?keyword={q}'),
-    PriceSource('nana', 'نعناع', 'https://store.nana.sa/ar/search?q={q}', kind: 'grocery'),
-    PriceSource('tamimi', 'التميمي', 'https://shop.tamimimarkets.com/ar/search?query={q}', kind: 'grocery'),
+    PriceSource('tamimi', 'التميمي', 'https://www.tamimimarkets.com/search?q={q}', kind: 'grocery'),
     PriceSource('danube', 'الدانوب', 'https://danube.sa/ar/search?query={q}', kind: 'grocery'),
-    PriceSource('panda', 'بنده', 'https://panda.sa/ar/search?q={q}', kind: 'grocery'),
+    PriceSource('panda', 'بنده', 'https://panda.sa/ar/plp?search_key={q}', kind: 'grocery'),
     PriceSource('lulu', 'لولو', 'https://gcc.luluhypermarket.com/ar-sa/search/?q={q}'),
     PriceSource('jarir', 'جرير', 'https://www.jarir.com/sa-ar/catalogsearch/result?search={q}', kind: 'devices'),
     PriceSource('extra', 'إكسترا', 'https://www.extra.com/ar-sa/search/?text={q}', kind: 'devices'),
@@ -276,7 +291,7 @@ class PackSize {
 const _end = r'(?![a-z\u0621-\u064A])';
 const _start = r'(?<![a-z\u0621-\u064A])';
 const _gram = r'(?:جرامات|جرام|غرامات|غرام|جم|غم|ج|غ|grams?|gms?|gm|gr|g)';
-const _kilo = r'(?:كيلو\s?جرام|كيلو\s?غرام|كيلو|كجم|كغم|كغ|كج|ك|kgs?|kilo)';
+const _kilo = r'(?:كيلو\s?جرام|كجرام|كغرام|كيلو\s?غرام|كيلو|كجم|كغم|كغ|كج|ك|kgs?|kilo)';
 const _milli = r'(?:ملي\s?لتر|مللي|ملل|ملي|مل|ml)';
 const _litre = r'(?:لترات|لتر|ل|litres?|liters?|ltr|lt|l)';
 const _piece =
@@ -548,11 +563,9 @@ String _cleanTitle(String t) =>
 /// The page to open for a product: its own link, or, when the site gave none
 /// (Google Shopping often does not), a search for it at its store.
 String productPage(String url, String store, String title, {PriceSource Function(PriceSource)? linked}) {
-  final host = Uri.tryParse(url)?.host ?? '';
-  final help = RegExp(r'^(support|policies|accounts|myaccount)\.google\.').hasMatch(host);
-  if (host.isNotEmpty && !help) return url;
+  if (leadsToProduct(url)) return url;
   // Stores whose search link is known to work.
-  const sure = {'amazon', 'noon', 'carrefour', 'lulu'};
+  const sure = {'amazon', 'noon', 'carrefour', 'lulu', 'panda', 'tamimi', 'danube'};
   for (final s in PriceSource.defaults) {
     if (s.name == store && sure.contains(s.id)) return (linked?.call(s) ?? s).urlFor(title);
   }
@@ -560,6 +573,77 @@ String productPage(String url, String store, String title, {PriceSource Function
   final words = site ? 'site:${store.trim()} $title' : '$title $store';
   return 'https://www.google.com/search?hl=ar&gl=sa&q=${Uri.encodeQueryComponent(words)}';
 }
+
+/// Whether a link opens the product at the store itself: not a page of a site
+/// that only gathers prices, and none of Google's own pages.
+bool leadsToProduct(String url) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.host.isEmpty) return false;
+  if (RegExp(r'(^|\.)pricena\.').hasMatch(u.host)) return false;
+  // A Google ad goes straight to the store's page.
+  if (RegExp(r'(^|\.)google\.').hasMatch(u.host)) return u.path.startsWith('/aclk');
+  return u.pathSegments.any((p) => p.isNotEmpty);
+}
+
+/// Whether a site is the store called [store]: «www.noon.com» is «نون».
+bool siteOf(String host, String store) {
+  host = host.toLowerCase().replaceFirst(RegExp(r'^(www|m|shop|store|gcc|sa)\.'), '');
+  if (host.isEmpty) return false;
+  final name = store.trim().toLowerCase();
+  if (host == name || host.endsWith('.$name') || storeName(host) == store) return true;
+  final first = RegExp(r'[a-z0-9]{4,}').firstMatch(name)?.group(0);
+  return first != null && host.replaceAll('-', '').startsWith(first);
+}
+
+/// The page of the very product called [title] among [found], or null when
+/// none is surely it: the same words, and never another size.
+String? samePage(Iterable<PriceOffer> found, String title, int price) {
+  // Only the units: «لتر» in both titles says nothing.
+  Set<String> wordsOf(String t) => {
+    for (final w in titleWords(t))
+      if (sizeOf('1 $w') == null) rootOf(w),
+  };
+  final words = wordsOf(title);
+  final size = sizeOf(title);
+  String? best;
+  var top = 0.0;
+  for (final o in found) {
+    if (!leadsToProduct(o.url)) continue;
+    final other = wordsOf(o.title);
+    if (words.isEmpty || other.isEmpty) continue;
+    final z = sizeOf(o.title);
+    if (size != null && z != null && (z.unit != size.unit || (z.total - size.total).abs() > size.total * 0.02)) {
+      continue;
+    }
+    if (titlesClash(title, o.title)) continue;
+    final both = words.intersection(other).length;
+    if (both < min(2, words.length)) continue;
+    // Words only one of them has count against it.
+    var score = 2 * both / (words.length + other.length);
+    if (score < 0.55) continue;
+    if (o.price == price) score += 0.2;
+    if (score > top) {
+      top = score;
+      best = o.url;
+    }
+  }
+  return best;
+}
+
+/// Reads the results of an ordinary Google search: outside links and their titles.
+const webLinksJs = r'''
+(function(){
+  var out=[];
+  document.querySelectorAll('a[href]').forEach(function(a){
+    var h=a.href,m=/^https?:\/\/([a-z0-9-]+\.)*google\.[a-z.]+\/url\?.*?[?&](?:q|url)=(https?[^&]+)/i.exec(h);
+    if(m){try{h=decodeURIComponent(m[2]);}catch(x){}}
+    if(!/^https?:/.test(h)||/^https?:\/\/([a-z0-9-]+\.)*(google|gstatic|youtube)\./i.test(h))return;
+    var t=a.querySelector('h3,[role=heading]');t=((t||a).innerText||'').replace(/\s+/g,' ').trim();
+    if(t.length>5)out.push({t:t.slice(0,220),p:'1 SAR',u:h,src:'web',s:''});
+  });
+  return JSON.stringify(out.slice(0,60));
+})()
+''';
 
 /// One name for a store however a site writes it («noon.com - Online Shopping» → نون).
 String storeName(String seller) {
@@ -632,7 +716,9 @@ const priceExtractJs = r'''
   var cur='(?:SAR|SR|ر\\.?\\s?س\\.?|ريال|﷼|\u20C1)';
   var num='[0-9٠-٩][0-9٠-٩.,٫٬]*';
   var priceRe=new RegExp('(?:'+cur+'\\s*'+num+'|'+num+'\\s*'+cur+')','i');
-  var skipRe=/(شهري|بالشهر|\/\s*شهر|دفعات|أقساط|اقساط|tabby|tamara|تابي|تمارا|per month|\/\s*mo|لكل\s|\/\s*(كجم|كغ|kg|100))/i;
+  var skipRe=/(شهري|بالشهر|\/\s*شهر|دفعات|أقساط|اقساط|tabby|tamara|تابي|تمارا|per month|\/\s*mo|لكل\s|\/\s*(كجم|كغ|kg|100)|\bany\s*\d+\s*for|\d\s*for\s*\d|(أي|اي)\s*[0-9٠-٩]+\s*(ب|حب|قطع)|\bsave\b|وفّ?ر\s|[0-9٠-٩]\s*بسعر)/i;
+  // Lines of a card that are never the product's name.
+  var junkRe=/^(tamimi markets|تم شراء|شراء\s*\d|توصيل|التوصيل|احصل علي|يشحن|الشحن|شحن مجان|خيارات|يتوفر|متوفر|تبق|بقي|كوبون|وفّ?ر|خصم|إعلان|برعاية|ممول|أضف|اضف|الأكثر|اختيار|\d+\+? (bought|تقييم)|bought|free (delivery|shipping)|get it|delivery|ships|add to|sponsored|only \d|save |any \d|limited|best seller|overall pick)|على طلبك|في الشهر الماضي|نجوم|out of 5|past month/i;
   function add(t,p,u,src,s,given){
     t=(t||'').replace(/\s+/g,' ').trim().slice(0,220);
     if(t.length<3)return;
@@ -671,6 +757,36 @@ const priceExtractJs = r'''
     for(var k in o){if(o[k]&&typeof o[k]==='object')walk(o[k]);}
   }
   try{document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){try{walk(JSON.parse(s.textContent));}catch(e){}});}catch(e){}
+  // Danube shows nothing until a branch is chosen; its own search is asked for the names and prices.
+  if(/(^|\.)danube\.sa$/.test(location.hostname)){
+    if(!window.__maliDanube){
+      window.__maliDanube=[];
+      var src2=[].slice.call(document.scripts).map(function(x){return x.text||'';}).join('\n');
+      var app=/appId:\s*'([^']+)'/.exec(src2),key=/apiKey:\s*'([^']+)'/.exec(src2),words=/[?&](?:query|q)=([^&]*)/.exec(location.search);
+      if(app&&key&&words){
+        fetch('https://'+app[1].toLowerCase()+'-dsn.algolia.net/1/indexes/spree_products/query?x-algolia-application-id='+app[1]+'&x-algolia-api-key='+key[1],
+          {method:'POST',body:JSON.stringify({query:decodeURIComponent(words[1].replace(/\+/g,' ')),hitsPerPage:60,filters:'tenant_id = 1',attributesToRetrieve:['full_name_ar','full_name_en','price','url_ar','in_stock'],attributesToHighlight:[]})})
+          .then(function(r){return r.json();}).then(function(d){window.__maliDanube=d.hits||[];}).catch(function(){});
+      }
+    }
+    window.__maliDanube.forEach(function(h){
+      if(h.price>0&&h.in_stock!==false&&h.url_ar)add(h.full_name_ar||h.full_name_en,h.price+' SAR',location.origin+'/ar'+h.url_ar.replace(/^\/ar(?=\/)/,''),'dom','',true);
+    });
+    return JSON.stringify(out);
+  }
+  // Amazon marks each result with its product number: name, price and page are read exactly.
+  if(/(^|\.)amazon\./.test(location.hostname)){
+    document.querySelectorAll('[data-component-type="s-search-result"][data-asin]').forEach(function(c){
+      var id=c.getAttribute('data-asin'),t='',p='';
+      c.querySelectorAll('h2').forEach(function(h){var x=(h.getAttribute('aria-label')||h.innerText||'').replace(/^(إعلان مُ?مو[َّ]*ل|sponsored ad)\s*[-–:]\s*/i,'').trim();if(x.length>t.length&&!junkRe.test(x))t=x;});
+      if(!t){var im=c.querySelector('img.s-image[alt]');t=im?im.alt:'';}
+      var pr=[].slice.call(c.querySelectorAll('.a-price')).filter(function(x){return x.getAttribute('data-a-strike')!=='true'&&!x.closest('[data-a-strike=true]');})[0];
+      if(pr){var o=pr.querySelector('.a-offscreen');p=((o&&o.textContent)||pr.innerText||'').trim();}
+      if(id&&t&&p)add(t,p,location.origin+'/dp/'+id,'dom','',true);
+    });
+    if(out.length)return JSON.stringify(out.slice(0,120));
+  }
+  var panda=/(^|\.)panda\.sa$/.test(location.hostname);
   var els=document.querySelectorAll('body *'), n=0;
   // «12» beside a picture of the riyal sign (Panda, noon…): the page says it is a price only in its markup.
   var bareRe=/^[0-9٠-٩]{1,3}(?:[,٬]?[0-9٠-٩]{3})*(?:[.٫][0-9٠-٩]{1,2})?$/;
@@ -717,6 +833,8 @@ const priceExtractJs = r'''
     if(tx&&tx.length<12&&bareRe.test(tx.replace(/\s+/g,''))){
       var pic=el.offsetParent===null?null:pictured(el);
       if(!pic)continue;
+      // Panda's discount badge and quantity counter are numbers too.
+      if(panda&&(el.closest('.absolute')||(el.parentElement&&el.parentElement.querySelector('button'))))continue;
       el=pic; tx=flat(pic)+' SAR';
     }else if(!tx||tx.length>48||!priceRe.test(tx)||skipRe.test(tx))continue;
     if(el.closest('del,s,strike'))continue;
@@ -735,13 +853,24 @@ const priceExtractJs = r'''
       if(a&&txt.replace(priceRe,'').trim().length>18)break;
     }
     if(!a)continue;
-    var lines=(card.innerText||'').split('\n').map(function(x){return x.trim();}).filter(function(x){return x.length>2&&!priceRe.test(x)&&!bareRe.test(x.replace(/\s+/g,''));});
+    var lines=(card.innerText||'').split('\n').map(function(x){return x.trim();}).filter(function(x){return x.length>2&&!priceRe.test(x)&&!junkRe.test(x)&&!bareRe.test(x.replace(/\s+/g,''));});
     var title=lines.slice().sort(function(x,y){return y.length-x.length;})[0]||'';
     var img=card.querySelector('img[alt]');
-    if(img&&img.alt&&img.alt.length>title.length)title=img.alt;
+    if(img&&img.alt&&img.alt.length>title.length&&!junkRe.test(img.alt))title=img.alt;
+    var to=link(card,a);
+    if(to&&to.split(/[?#]/)[0]===location.href.split(/[?#]/)[0])continue; // a filter of the same page
+    // Panda: the name comes first, then its department, which may be longer.
+    if(panda)title=lines.filter(function(x){return !/%/.test(x)&&!/^[(]?\s*[0-9٠-٩.]+\s*\S+\s*[)]?$/.test(x);})[0]||title;
+    // Tamimi writes the brand on its own line and cuts long names; its link has them whole.
+    if(/tamimimarkets/.test(location.hostname)){
+      var at=lines.indexOf(title),slug=/\/products?\/([^\/?#]+)/.exec(to);
+      var brand=at>0?lines[at-1]:'';
+      if(/(…|\.\.\.)/.test(title)&&slug)title=decodeURIComponent(slug[1]).replace(/-\d+$/,'').replace(/-/g,' ');
+      if(brand&&brand.length<=24&&!/[0-9%]/.test(brand)&&title.toLowerCase().indexOf(brand.toLowerCase())<0)title=brand+' '+title;
+    }
     var seller='';
     for(var q=0;q<lines.length;q++){var l=lines[q];if(l!==title&&l.length<=32&&!/[0-9٠-٩]/.test(l)&&!/(والمزيد|سعر مخف|توصيل|شحن|مجان|and more|delivery|free|تقييم|reviews?)/i.test(l)){seller=l;}}
-    add(title,tx,link(card,a),'dom',seller,true);
+    add(title,tx,to,'dom',seller,true);
   }
   return JSON.stringify(out.slice(0,120));
 })()
@@ -978,7 +1107,28 @@ class PriceMemory extends ChangeNotifier {
   }
 
   /// The search link of [s]: the one learnt from its site when there is one.
-  PriceSource linked(PriceSource s) => _links[s.id] == null ? s : s.copyWith(url: _links[s.id]);
+  PriceSource linked(PriceSource s) =>
+      _links[s.id] == null || PriceSource.known.contains(s.id) ? s : s.copyWith(url: _links[s.id]);
+
+  /// Keeps the product's page found for a saved price.
+  Future<void> setPage(String key, String store, String title, String url) async {
+    final l = _all[key];
+    if (l == null) return;
+    var changed = false;
+    _all[key] = [
+      for (final r in l)
+        if (r.store == store && r.title == title && r.url != url)
+          () {
+            changed = true;
+            return PriceRecord(r.store, r.title, r.price, url, r.at, sure: r.sure);
+          }()
+        else
+          r,
+    ];
+    if (!changed) return;
+    notifyListeners();
+    await _save();
+  }
 
   /// Remembers [address], the page a search for [words] ended on.
   Future<void> learnLink(PriceSource s, String address, String words) async {
@@ -1022,7 +1172,9 @@ class PriceMemory extends ChangeNotifier {
   static List<PriceSource> decodeSources(String? raw) {
     if (raw == null || raw.isEmpty) return PriceSource.defaults;
     try {
-      return [for (final r in jsonDecode(raw) as List) PriceSource.fromJson(r as Map<String, dynamic>)];
+      return PriceSource.renewed([
+        for (final r in jsonDecode(raw) as List) PriceSource.fromJson(r as Map<String, dynamic>),
+      ]);
     } catch (_) {
       return PriceSource.defaults;
     }

@@ -151,6 +151,23 @@ class MainActivity : FlutterFragmentActivity() {
                 result.notImplemented()
             }
         }
+        // The price search goes on after the person leaves the app.
+        MethodChannel(messenger, "mali/search").setMethodCallHandler { call, result ->
+            val title = call.argument<String>("title") ?: ""
+            val text = call.argument<String>("text") ?: ""
+            when (call.method) {
+                "start" -> result.success(PriceSearchService.start(applicationContext, title, text))
+                "update" -> {
+                    PriceSearchService.update(applicationContext, title, text)
+                    result.success(null)
+                }
+                "stop" -> {
+                    PriceSearchService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         // Bank messages kept by BankSmsReceiver.
         MethodChannel(messenger, "mali/sms").setMethodCallHandler { call, result ->
             val prefs = getSharedPreferences(BankSmsReceiver.PREFS, Context.MODE_PRIVATE)

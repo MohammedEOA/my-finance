@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../i18n/widgets.dart';
@@ -46,7 +47,13 @@ class PriceHunter {
     final found = await _read(src, () => controller.loadRequest(Uri.parse(src.urlFor(query))));
     // A wrong link may still show products: the home page's, not what was asked for.
     bool good(List<PriceOffer> l) => fits == null ? l.isNotEmpty : l.any(fits);
-    if (good(found) || stopped || source.many || (_noBox[source.id] ?? 0) >= 2) return found;
+    if (good(found) ||
+        stopped ||
+        source.many ||
+        PriceSource.known.contains(source.id) ||
+        (_noBox[source.id] ?? 0) >= 2) {
+      return found;
+    }
     // The link may be wrong: search the way a person would, and learn the link.
     var typed = await _type(query);
     if (!typed && !stopped) {
@@ -61,6 +68,36 @@ class PriceHunter {
     final at = await controller.currentUrl();
     if (at != null) await mem.learnLink(source, at, query);
     return again;
+  }
+
+  /// Tests: the page to return instead of looking for it.
+  static Future<String?> Function(String store, String title)? fakePage;
+
+  /// The product's own page at [store]: looked for in the store's search when
+  /// it is one of the app's, else in Google. Null when none is surely it.
+  Future<String?> findPage(String store, String title, int price) async {
+    if (fakePage != null) return fakePage!(store, title);
+    stopped = false;
+    final mem = PriceMemory.instance;
+    // A long name finds nothing in many shops.
+    final short = titleWords(title).take(5).join(' ');
+    for (final s in {...mem.sources, ...PriceSource.defaults}) {
+      if (s.many || s.name != store) continue;
+      final found = await _read(s, () => controller.loadRequest(Uri.parse(mem.linked(s).urlFor(short))));
+      if (samePage(found, title, price) case final url?) return url;
+      break;
+    }
+    if (stopped) return null;
+    final words = Uri.encodeQueryComponent('$title $store');
+    await _load(() => controller.loadRequest(Uri.parse('https://www.google.com/search?hl=ar&gl=sa&q=$words')));
+    if (stopped) return null;
+    try {
+      const web = PriceSource('web', '', '');
+      final links = offersFromJs(web, await controller.runJavaScriptReturningResult(webLinksJs));
+      return samePage(links.where((o) => siteOf(Uri.tryParse(o.url)?.host ?? '', store)), title, 0);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// A store looked at by hand (a city picked) gets another chance.
@@ -136,6 +173,40 @@ class PriceRunner extends ChangeNotifier {
   static const pageSeconds = 7;
 
   final hunters = List.generate(workers, (_) => PriceHunter());
+
+  /// Finds a product's page when its result has no link to it.
+  final finder = PriceHunter();
+
+  void refresh() => notifyListeners();
+
+  /// Offers found earlier get the page found for them.
+  void setPage(String key, PriceOffer offer, String url) {
+    offers[key] = [
+      for (final o in offers[key] ?? const <PriceOffer>[])
+        identical(o, offer) ? PriceOffer(o.sourceId, o.store, o.title, o.price, url) : o,
+    ];
+    notifyListeners();
+  }
+
+  static const _service = MethodChannel('mali/search');
+  bool _awake = false;
+
+  /// Android stops an app soon after the person leaves it, unless it shows
+  /// that it is working: a quiet notification with how far the search is.
+  void _stayAwake() {
+    if (PriceHunter.fake != null) return;
+    final args = {'title': tr('أبحث عن الأسعار'), 'text': tr('تم $done من $total صفحة')};
+    final String call;
+    if (!busy) {
+      if (!_awake) return;
+      _awake = false;
+      call = 'stop';
+    } else {
+      call = _awake ? 'update' : 'start';
+      _awake = true;
+    }
+    unawaited(_service.invokeMethod<Object?>(call, args).catchError((Object _) => null));
+  }
 
   final _queue = <_Task>[];
   int _running = 0;
@@ -217,10 +288,17 @@ class PriceRunner extends ChangeNotifier {
   }
 
   void _start() {
+    // Every page is made now: none can be once the app is off the screen.
+    if (PriceHunter.fake == null) {
+      for (final h in hunters) {
+        h.controller;
+      }
+    }
     for (var i = 0; i < workers && _running < workers && _queue.isNotEmpty; i++) {
       if (_busyHunter.contains(i)) continue;
       _work(i);
     }
+    _stayAwake();
     notifyListeners();
   }
 
@@ -262,6 +340,7 @@ class PriceRunner extends ChangeNotifier {
       status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
       done++;
       if (!busyFor(key)) await _finish(key, more: !h.stopped);
+      _stayAwake();
       notifyListeners();
     }
     _running--;
@@ -277,6 +356,7 @@ class PriceRunner extends ChangeNotifier {
       _notify = false;
       basketKeys.clear();
       current = '';
+      _stayAwake();
       notifyListeners();
     }
   }
@@ -342,7 +422,7 @@ class PriceRunnerHost extends StatelessWidget {
       listenable: r,
       builder: (context, _) => Stack(
         children: [
-          for (final (i, h) in r.hunters.indexed)
+          for (final (i, h) in [...r.hunters, r.finder].indexed)
             if (h.hasView)
               Positioned.fill(
                 key: ValueKey('page$i'),

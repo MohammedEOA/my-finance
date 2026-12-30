@@ -14,6 +14,22 @@ import 'package:my_finance/ui/price_hunt_screen.dart';
 import 'package:my_finance/ui/shop_tab.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/link.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+class _Launcher extends UrlLauncherPlatform {
+  final List<String> opened;
+  _Launcher(this.opened);
+  @override
+  LinkDelegate? get linkDelegate => null;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return true;
+  }
+}
 
 /// «قارن الأسعار» and «سلة الأسبوع» with pages faked (no web view in tests).
 /// With SHOTS=1 and --update-goldens the pages are saved in test/shots/.
@@ -167,7 +183,7 @@ void main() {
     });
     final key = wantOfShop(s, s.shopItem('q')!).key;
     PriceHunter.fake = (src, q) async => switch (src.id) {
-      'google' => const [PriceOffer('google', 'سوق', 'Cooking cream 200ml', 900, '')],
+      'google' => const [PriceOffer('google', 'سوق', 'Whipped topping 200ml', 900, '')],
       'pricena' => const [
         PriceOffer('pricena', 'اي باي', 'قشطة بوك 80 جم', 146200, ''),
         PriceOffer('pricena', 'نون', 'بسبوسة قشطة 80 جم', 200, ''),
@@ -262,7 +278,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); // saving
     }
     expect(most, PriceRunner.workers);
-    expect(pages, 3 * 10);
+    expect(pages, 3 * 9);
     expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.price, 600);
     expect(told, ['انتهت مقارنة أسعار القائمة: 3 صنف، منها 2 تحتاج اختيارك']);
   });
@@ -329,6 +345,34 @@ void main() {
     expect(r.busy, isFalse);
     expect(r.busyFor('k1') || r.busyFor('k2'), isFalse);
     expect(told, 0);
+  });
+
+  testWidgets('a result with no link: its page is looked for at the store and kept', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened);
+    PriceHunter.fake = (src, q) async =>
+        src.id == 'google' ? const [PriceOffer('google', 'بنده', 'حليب المراعي 1 لتر', 600, '')] : const [];
+    final looked = <String>[];
+    PriceHunter.fakePage = (store, title) async {
+      looked.add('$store: $title');
+      return 'https://panda.sa/ar/p/7';
+    };
+    addTearDown(() => PriceHunter.fakePage = null);
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('a')!)));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    }
+    await tester.tap(find.widgetWithText(ListTile, 'حليب المراعي 1 لتر').last);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    }
+    expect(looked, ['بنده: حليب المراعي 1 لتر']);
+    expect(opened, ['https://panda.sa/ar/p/7']);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.url, 'https://panda.sa/ar/p/7');
   });
 
   testWidgets('store list', (tester) async {

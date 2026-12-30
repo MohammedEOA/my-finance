@@ -208,8 +208,55 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     _run.again(_want, src);
   }
 
-  Future<void> _open(String link, String store, String title) async {
-    final url = productPage(link, store, title, linked: _mem.linked);
+  /// Opens the product's own page; when the result has no link to it (Google
+  /// and Pricena show none), it is looked for at the store first.
+  Future<void> _open(String link, String store, String title, int price, {PriceOffer? offer}) async {
+    var url = productPage(link, store, title, linked: _mem.linked);
+    if (!leadsToProduct(link)) {
+      final finder = _run.finder;
+      var waiting = true;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            content: Row(
+              children: [
+                const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+                const SizedBox(width: 16),
+                Expanded(child: Text('أبحث عن صفحة المنتج في $store…')),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('افتح نتائج البحث بدلاً منها')),
+            ],
+          ),
+        ).then((_) {
+          waiting = false;
+          finder.stopped = true;
+        }),
+      );
+      // The finder's page is laid out with the others.
+      if (PriceHunter.fakePage == null) finder.controller;
+      _run.refresh();
+      final closed = Completer<String?>();
+      final poll = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (!waiting && !closed.isCompleted) closed.complete(null);
+      });
+      final page = await Future.any([
+        finder.findPage(store, title, price).catchError((Object _) => null),
+        closed.future,
+      ]).timeout(const Duration(seconds: 25), onTimeout: () => null);
+      poll.cancel();
+      finder.stopped = true;
+      if (!mounted) return;
+      if (waiting) Navigator.of(context, rootNavigator: true).pop();
+      if (page != null) {
+        url = page;
+        if (offer != null) _run.setPage(_key, offer, page);
+        await _mem.setPage(_key, store, title, page);
+      }
+    }
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
@@ -495,7 +542,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Text(
               'يفتح التطبيق صفحات البحث في المتاجر ويقرأ أسعارها، أربعة متاجر في كل مرة. '
-              'يمكنك الخروج من هذه الصفحة أثناء البحث.',
+              'يمكنك الخروج من التطبيق أثناء البحث.',
             ),
           ),
       ],
@@ -517,7 +564,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
         contentPadding: const EdgeInsetsDirectional.only(start: 12, end: 4),
-        onTap: () => _open(o.url, o.store, o.title),
+        onTap: () => _open(o.url, o.store, o.title, o.price, offer: o),
         title: Row(
           children: [
             Text(formatMoney(o.price), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -589,7 +636,7 @@ String bestLine(String key, PriceRecord best) {
 class _SavedCard extends StatelessWidget {
   final PriceWant want;
   final List<PriceRecord> saved;
-  final void Function(String url, String store, String title) onOpen;
+  final void Function(String url, String store, String title, int price) onOpen;
   const _SavedCard({required this.want, required this.saved, required this.onOpen});
 
   @override
@@ -608,7 +655,7 @@ class _SavedCard extends StatelessWidget {
           for (final r in saved)
             ListTile(
               dense: true,
-              onTap: () => onOpen(r.url, r.store, r.title),
+              onTap: () => onOpen(r.url, r.store, r.title, r.price),
               leading: Icon(r.sure ? Icons.bookmark : Icons.auto_awesome, size: 18),
               title: Text('${formatMoney(r.price)} · ${r.store}'),
               subtitle: Text(
@@ -817,7 +864,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
 
   List<PriceSource> get _sources {
     final all = _mem.sources.where((x) => x.on && x.forKind('grocery')).toList();
-    final quick = all.where((x) => x.many).toList();
+    final quick = all.where((x) => x.many || const {'panda', 'danube', 'tamimi'}.contains(x.id)).toList();
     return _wide || quick.isEmpty ? all : quick;
   }
 
@@ -869,7 +916,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
               Text(_run.current, style: theme.textTheme.bodySmall),
               const SizedBox(height: 4),
               Text(
-                'يمكنك استخدام بقية التطبيق، وسيصلك إشعار عند الانتهاء. إذا خرجت من التطبيق فقد يتوقف البحث حتى تعود.',
+                'يمكنك الخروج من التطبيق أو إطفاء الشاشة، وسيصلك إشعار عند الانتهاء. لا تغلق التطبيق من قائمة التطبيقات المفتوحة.',
                 style: theme.textTheme.bodySmall,
               ),
               Align(
@@ -891,9 +938,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                _wide
-                    ? 'يبحث في كل المتاجر المختارة ($sources).'
-                    : 'يبحث في المواقع التي تجمع أسعار متاجر كثيرة، وما لا يجده فيها يبحث عنه في المتاجر الكبيرة.',
+                _wide ? 'يبحث في كل المتاجر المختارة ($sources).' : 'يبحث في قوقل وبرايسنا وبنده والدانوب والتميمي، وما لا يجده فيها يبحث عنه في بقية المتاجر الكبيرة.',
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
