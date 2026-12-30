@@ -328,6 +328,7 @@ class PriceRunner extends ChangeNotifier {
       _open[t.source.id] = _open[t.source.id]! - 1;
       final local = found.where((o) => t.want.kind != 'grocery' || !sellsFromAbroad(o.store)).toList();
       final fitting = local.where((o) => matchOf(t.want.open, o.title) != null).toList();
+      final wanted = fitting.where((o) => !PriceMemory.instance.isBlocked(o.store)).length;
       // Named otherwise on a page of many shops: still shown, among the near ones.
       final shown = fitting.isEmpty && t.source.many ? local.take(20) : fitting;
       // A newer search of the same product replaced this one.
@@ -335,7 +336,7 @@ class PriceRunner extends ChangeNotifier {
       // The same offer read from two sites is shown once.
       final have = {for (final o in offers[key] ?? const <PriceOffer>[]) '${o.store}|${o.title}|${o.price}'};
       offers[key] = [...?offers[key], ...shown.where((o) => have.add('${o.store}|${o.title}|${o.price}'))];
-      counts[key]?[t.source.id] = fitting.length;
+      counts[key]?[t.source.id] = wanted;
       reads[key]?[t.source.id] = found.length;
       status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
       done++;

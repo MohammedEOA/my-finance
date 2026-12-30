@@ -2589,5 +2589,17 @@
 "للطبخ": "For cooking",
 "أبحث عن الأسعار": "Searching for prices",
 "أبحث عن صفحة المنتج في {}…": "Looking for the product's page at {}…",
-"افتح نتائج البحث بدلاً منها": "Open the search results instead"
+"افتح نتائج البحث بدلاً منها": "Open the search results instead",
+"لا أريد متجر {} في أي صنف": "Never show {} for any item",
+"أو اختر كلمة، وتختفي من هذا الصنف كل نتيجة فيها هذه الكلمة.": "Or pick a word: results with it are hidden for this item.",
+"لن يظهر {} بعد الآن. تجده في صفحة «المتاجر».": "{} will not appear again. You can find it on the Stores page.",
+"صحّح النوع والماركة": "Correct kind and brand",
+"احذف هذا السعر": "Delete this price",
+"لا أريد هذا المتجر": "Never show this store",
+"حدد لكل كلمة ما هي، ويتذكرها التطبيق في كل الأصناف.": "Say what each word is; the app remembers it for every item.",
+"نوع": "Kind",
+"لا شيء": "Neither",
+"أضف كلمة أخرى": "Add another word",
+"متاجر لا تريدها": "Stores you don't want",
+"أظهره من جديد": "Show again"
 }

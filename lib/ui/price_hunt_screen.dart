@@ -78,7 +78,8 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   PriceRunner get _run => PriceRunner.instance;
   String get _key => widget.want.key;
 
-  List<PriceSource> get _sources => _mem.sources.where((x) => x.on && x.forKind(_base.kind)).toList();
+  List<PriceSource> get _sources =>
+      _mem.sources.where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind(_base.kind)).toList();
 
   @override
   void initState() {
@@ -144,13 +145,15 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   /// «ليس ما أريده»: which of its words rule a result out.
   Future<void> _exclude(PriceOffer o) async {
     final words = wordsToExclude(_want, o.title);
-    if (words.isEmpty) {
+    // A page of many shops that did not name the seller: blocking it would hide them all.
+    final named = !_mem.sources.any((x) => x.many && x.name == o.store);
+    if (words.isEmpty && !named) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('لا توجد كلمة تميّز هذه النتيجة لاستبعادها.')));
       return;
     }
     final picked = <String>{};
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -163,7 +166,16 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('ما الذي لا تريده؟', style: Theme.of(c).textTheme.titleMedium),
-                const Text('اختر كلمة، وتختفي كل نتيجة فيها هذه الكلمة.'),
+                if (named) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.pop(c, 'store'),
+                    icon: const Icon(Icons.storefront_outlined),
+                    label: Text('لا أريد متجر ${o.store} في أي صنف'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (words.isNotEmpty) const Text('أو اختر كلمة، وتختفي من هذا الصنف كل نتيجة فيها هذه الكلمة.'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -176,18 +188,48 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: picked.isEmpty ? null : () => Navigator.pop(c, true),
-                  child: const Text('استبعد'),
-                ),
+                if (words.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: picked.isEmpty ? null : () => Navigator.pop(c, 'words'),
+                    child: const Text('استبعد'),
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
-    if (ok == true && mounted) await _narrow(not: {..._base.not, ...picked}.toList());
+    if (!mounted) return;
+    if (ok == 'words') await _narrow(not: {..._base.not, ...picked}.toList());
+    if (ok == 'store') await _block(o.store);
+  }
+
+  /// Hides a store for every product, until taken back.
+  Future<void> _block(String store) async {
+    await _mem.setBlocked(store, true);
+    await _mem.keep(_want, _run.offers[_key] ?? const []);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('لن يظهر $store بعد الآن. تجده في صفحة «المتاجر».'),
+        action: SnackBarAction(label: tr('تراجع'), onPressed: () => _mem.setBlocked(store, false)),
+      ),
+    );
+  }
+
+  /// Corrects by hand what the app took for a brand or a kind.
+  Future<void> _correct(List<String> brands, List<String> kinds, List<String> others) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _WordRoles(brands: brands, kinds: kinds, others: others),
+    );
+    if (!mounted) return;
+    final f = _mem.filterFor(_key);
+    await _narrow(types: f.types, brands: f.brands);
   }
 
   /// What the results shown were looked for as.
@@ -283,7 +325,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     final want = _want;
     final offers = [
       for (final o in _run.offers[_key] ?? const <PriceOffer>[])
-        if (!want.excludes(o.title)) o,
+        if (!want.excludes(o.title) && !_mem.isBlocked(o.store)) o,
     ];
     final status = _run.status[_key] ?? const <String, HuntState>{};
     final running = _run.busyFor(_key);
@@ -313,6 +355,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
         want: want,
       ).take(10),
     }.toList();
+    final kindNames = [for (final k in kinds) kindLabel(k)];
     final picked = want.sizes;
     final hasSize = picked.isNotEmpty;
     final found = sizesIn([
@@ -398,9 +441,25 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
               ),
             ),
         ],
-        if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open),
+        if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open, onBlock: _block),
         if (offers.isNotEmpty || (!running && status.isNotEmpty)) ...[
           const SizedBox(height: 12),
+          if (want.kind == 'grocery' && !running && titles.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => _correct(
+                  [
+                    for (final b in brands)
+                      if (b != want.ownBrand) b,
+                  ],
+                  kindNames,
+                  unknownWords(want, titles, [want.name, ...brands, ...kindNames]),
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('صحّح النوع والماركة'),
+              ),
+            ),
           if (kinds.isNotEmpty) ...[
             Text('أي نوع تريد؟', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
@@ -637,7 +696,8 @@ class _SavedCard extends StatelessWidget {
   final PriceWant want;
   final List<PriceRecord> saved;
   final void Function(String url, String store, String title, int price) onOpen;
-  const _SavedCard({required this.want, required this.saved, required this.onOpen});
+  final void Function(String store) onBlock;
+  const _SavedCard({required this.want, required this.saved, required this.onOpen, required this.onBlock});
 
   @override
   Widget build(BuildContext context) {
@@ -668,10 +728,14 @@ class _SavedCard extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: IconButton(
-                tooltip: tr('حذف'),
-                icon: const Icon(Icons.close, size: 18),
-                onPressed: () => mem.forget(want.key, r),
+              trailing: PopupMenuButton<int>(
+                icon: const Icon(Icons.more_vert, size: 18),
+                onSelected: (v) => v == 0 ? mem.forget(want.key, r) : onBlock(r.store),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 0, child: Text('احذف هذا السعر')),
+                  if (!mem.sources.any((x) => x.many && x.name == r.store))
+                    const PopupMenuItem(value: 1, child: Text('لا أريد هذا المتجر')),
+                ],
               ),
             ),
           Padding(
@@ -685,6 +749,108 @@ class _SavedCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Says of each word whether it is a brand, a kind, or neither. The app keeps
+/// it for every product.
+class _WordRoles extends StatefulWidget {
+  final List<String> brands, kinds, others;
+  const _WordRoles({required this.brands, required this.kinds, required this.others});
+
+  @override
+  State<_WordRoles> createState() => _WordRolesState();
+}
+
+class _WordRolesState extends State<_WordRoles> {
+  final _word = TextEditingController();
+  late final _roles = <String, String>{
+    for (final w in widget.others) w: 'x',
+    for (final w in widget.kinds) w: 'k',
+    for (final w in widget.brands) w: 'b',
+  };
+  late final _words = [...widget.brands, ...widget.kinds, ...widget.others];
+
+  @override
+  void dispose() {
+    _word.dispose();
+    super.dispose();
+  }
+
+  Future<void> _set(String w, String role) async {
+    setState(() => _roles[w] = role);
+    await PriceMemory.instance.setRole(w, role);
+  }
+
+  void _add() {
+    final w = _word.text.trim();
+    if (w.isEmpty) return;
+    _word.clear();
+    if (!_words.contains(w)) _words.insert(0, w);
+    _set(w, 'b');
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('صحّح النوع والماركة', style: Theme.of(context).textTheme.titleMedium),
+            const Text('حدد لكل كلمة ما هي، ويتذكرها التطبيق في كل الأصناف.'),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final w in _words)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(w, style: Theme.of(context).textTheme.bodyLarge)),
+                          SegmentedButton<String>(
+                            key: ValueKey('role-$w'),
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                            segments: const [
+                              ButtonSegment(value: 'b', label: Text('ماركة')),
+                              ButtonSegment(value: 'k', label: Text('نوع')),
+                              ButtonSegment(value: 'x', label: Text('لا شيء')),
+                            ],
+                            selected: {_roles[w]!},
+                            onSelectionChanged: (v) => _set(w, v.first),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _word,
+                    onSubmitted: (_) => _add(),
+                    decoration: const InputDecoration(labelText: 'أضف كلمة أخرى', isDense: true),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(onPressed: _add, child: const Text('أضف')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('تم')),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Short line for a product's card: the cheapest price kept.
@@ -766,6 +932,18 @@ class PriceSourcesScreen extends StatelessWidget {
                   secondary: IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(context, s)),
                   onChanged: (v) => mem.setSources([for (final x in list) x.id == s.id ? x.copyWith(on: v) : x]),
                 ),
+              if (mem.blocked.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Text('متاجر لا تريدها', style: Theme.of(context).textTheme.titleMedium),
+                ),
+                for (final b in mem.blocked)
+                  ListTile(
+                    leading: const Icon(Icons.block),
+                    title: Text(b),
+                    trailing: TextButton(onPressed: () => mem.setBlocked(b, false), child: const Text('أظهره من جديد')),
+                  ),
+              ],
             ],
           ),
         );
@@ -863,7 +1041,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
   List<(ShopItem, PriceWant)> _rows(AppState s) => [for (final r in s.shoppingList) (r, wantOfShop(s, r))];
 
   List<PriceSource> get _sources {
-    final all = _mem.sources.where((x) => x.on && x.forKind('grocery')).toList();
+    final all = _mem.sources.where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind('grocery')).toList();
     final quick = all.where((x) => x.many || const {'panda', 'danube', 'tamimi'}.contains(x.id)).toList();
     return _wide || quick.isEmpty ? all : quick;
   }
@@ -881,7 +1059,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
       first,
       // The big shops whose pages are known to work, for what the first sites do not have.
       more: _mem.sources
-          .where((x) => x.on && x.forKind('grocery') && !first.any((f) => f.id == x.id))
+          .where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind('grocery') && !first.any((f) => f.id == x.id))
           .where((x) => const {'amazon', 'noon', 'carrefour', 'lulu'}.contains(x.id) || x.id.startsWith('u'))
           .toList(),
     );

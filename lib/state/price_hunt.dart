@@ -453,7 +453,7 @@ Set<String> knownBrands = {};
 /// Brands named in [titles], the most frequent first.
 List<String> brandsIn(Iterable<String> titles, {Iterable<String> also = const [], PriceWant? want}) {
   final names = <String, String>{}; // folded → as written
-  for (final b in [...also, ...knownBrands, ..._brandAliases.keys]) {
+  for (final b in [...also, ...knownBrands, ...wordsAs('b'), ..._brandAliases.keys]) {
     if (foldAr(b.trim()).length > 2) names.putIfAbsent(foldAr(b.trim()), () => b.trim());
   }
   String line(String x) => ' ${titleWords(x).map(_stem).join(' ')} ';
@@ -485,6 +485,7 @@ List<String> brandsIn(Iterable<String> titles, {Iterable<String> also = const []
       found[e.key.split(' ').map((w) => asWritten(w, titles)).join(' ')] = e.value;
     }
   }
+  found.removeWhere((b, _) => {'k', 'x'}.contains(wordRoles[foldAr(b)]) && !also.contains(b));
   return found.keys.toList()..sort((a, b) => found[b]!.compareTo(found[a]!));
 }
 
@@ -499,6 +500,23 @@ List<String> kindsOf(PriceWant want, Iterable<String> titles) => want.kind != 'g
         for (final t in titles)
           if (want.sense.hasSome(t) && !want.sense.isOther(t)) t: sizeOf(t)?.unit == 'g' ? sizeOf(t)!.amount : null,
       });
+
+/// Words repeated in [titles] that are not known to be anything: he may say
+/// one is a brand or a kind.
+List<String> unknownWords(PriceWant want, Iterable<String> titles, Iterable<String> known) {
+  final has = {
+    for (final x in known)
+      for (final w in titleWords(x)) rootOf(w),
+  };
+  final seen = <String, int>{};
+  for (final t in titles) {
+    for (final w in wordsToExclude(want, t).toSet()) {
+      if (!has.contains(rootOf(foldAr(w)))) seen[foldAr(w)] = (seen[foldAr(w)] ?? 0) + 1;
+    }
+  }
+  final often = seen.keys.where((w) => seen[w]! >= 2).toList()..sort((a, b) => seen[b]!.compareTo(seen[a]!));
+  return [for (final w in often.take(15)) asWritten(w, titles)];
+}
 
 /// Words of [title] that can rule it out: not the product's name, its brands or sizes.
 List<String> wordsToExclude(PriceWant want, String title) {
@@ -984,6 +1002,8 @@ class PriceMemory extends ChangeNotifier {
   static const _sizeKey = 'price_sizes';
   static const _linkKey = 'price_links';
   static const _filterKey = 'price_filters';
+  static const _blockKey = 'price_blocked';
+  static const _roleKey = 'price_words';
 
   /// How long a price counts for comparing stores.
   static const fresh = Duration(days: 21);
@@ -1002,6 +1022,50 @@ class PriceMemory extends ChangeNotifier {
   /// Kinds, brands and words picked for a product (this phone only).
   Map<String, PriceFilter> _filters = {};
 
+  /// Stores he does not want to see again, for any product (this phone only).
+  List<String> _blocked = [];
+  List<String> get blocked => _blocked;
+
+  bool isBlocked(String store) => _blocked.any((b) => foldAr(b) == foldAr(store));
+
+  Future<void> setBlocked(String store, bool on) async {
+    _blocked = [
+      for (final b in _blocked)
+        if (foldAr(b) != foldAr(store)) b,
+      if (on) store,
+    ];
+    notifyListeners();
+    await _db?.setMeta(_blockKey, jsonEncode(_blocked));
+  }
+
+  /// Says what [word] is: «b» a brand, «k» a kind, «x» neither, null = as the app understands it.
+  Future<void> setRole(String word, String? role) async {
+    final w = foldAr(word.trim());
+    if (w.isEmpty) return;
+    wordRoles = {...wordRoles}..remove(w);
+    if (role != null) wordRoles[w] = role;
+    // What was picked as something it is not is picked no more.
+    for (final e in _filters.entries.toList()) {
+      final f = e.value;
+      final types = [
+        for (final t in f.types)
+          if (role == 'k' || role == null && !t.startsWith('w:') || foldAr(kindLabel(t)) != w) t,
+      ];
+      var brands = f.brands;
+      if (brands != null && {'k', 'x'}.contains(role) && brands.any((b) => foldAr(b) == w)) {
+        brands = [
+          for (final b in brands)
+            if (foldAr(b) != w) b,
+        ];
+      }
+      final next = PriceFilter(types, brands, f.not);
+      next.isEmpty ? _filters.remove(e.key) : _filters[e.key] = next;
+    }
+    notifyListeners();
+    await _db?.setMeta(_roleKey, jsonEncode(wordRoles));
+    await _db?.setMeta(_filterKey, jsonEncode({for (final e in _filters.entries) e.key: e.value.toJson()}));
+  }
+
   static String shopKey(String itemId, String? brandId) => 's:$itemId|${brandId ?? ''}';
   static String wishKey(String id) => 'w:$id';
 
@@ -1013,6 +1077,12 @@ class PriceMemory extends ChangeNotifier {
     final sizes = await db.getMeta(_sizeKey);
     _sizes = _strings(sizes);
     _links = _strings(await db.getMeta(_linkKey));
+    wordRoles = _strings(await db.getMeta(_roleKey));
+    try {
+      _blocked = [for (final b in jsonDecode(await db.getMeta(_blockKey) ?? '[]') as List) '$b'];
+    } catch (_) {
+      _blocked = [];
+    }
     try {
       _filters = {
         for (final e in (jsonDecode(await db.getMeta(_filterKey) ?? '{}') as Map<String, dynamic>).entries)
@@ -1153,6 +1223,8 @@ class PriceMemory extends ChangeNotifier {
     _sizes = {};
     _links = {};
     _filters = {};
+    _blocked = [];
+    wordRoles = {};
     _loaded = true;
   }
 
@@ -1210,7 +1282,7 @@ class PriceMemory extends ChangeNotifier {
     final wanted = sizesOf(sizeFor(key));
     final latest = <String, PriceRecord>{}; // of each store and size
     for (final r in history(key)) {
-      if (r.at.isBefore(limit)) continue;
+      if (r.at.isBefore(limit) || isBlocked(r.store)) continue;
       final z = sizeOf(r.title);
       if (wanted.isNotEmpty && z != null && !wanted.any(z.same)) continue;
       final id = wanted.isEmpty ? r.store : '${r.store}|${z?.label}';
@@ -1297,7 +1369,12 @@ class PriceMemory extends ChangeNotifier {
   Future<int> keep(PriceWant want, Iterable<PriceOffer> offers) async {
     final now = DateTime.now();
     await prune(want);
-    final recs = autoRecords(want, offers, now, value: _sizes['#price|${want.key}'] == null);
+    final recs = autoRecords(
+      want,
+      offers.where((o) => !isBlocked(o.store)),
+      now,
+      value: _sizes['#price|${want.key}'] == null,
+    );
     if (recs.isEmpty) return 0;
     if (want.sizes.isEmpty) {
       _all[want.key] = history(want.key).where((r) => r.sure || now.difference(r.at).inHours >= 24).toList();

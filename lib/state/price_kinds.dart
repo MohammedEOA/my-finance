@@ -220,6 +220,19 @@ enum PriceForm {
   String get id => 'f:$name';
 }
 
+/// What the person said a word is: folded word → «b» a brand, «k» a kind,
+/// «x» neither. It wins over what the app understood. Set by PriceMemory.
+Map<String, String> wordRoles = {};
+
+/// The words given [role].
+Iterable<String> wordsAs(String role) => [
+  for (final e in wordRoles.entries)
+    if (e.value == role) e.key,
+];
+
+/// Whether [token] is part of a brand he named.
+bool _saidBrand(String token) => wordsAs('b').any((b) => b.split(' ').map(rootOf).contains(rootOf(token)));
+
 /// Differences between products of the same name.
 const _variants = {
   'red': ('أحمر', 'احمر|حمراء|red'),
@@ -368,7 +381,7 @@ class ProductSense {
     final at = _start(tokens);
     if (at < 0) return false;
     final before = tokens.take(at).toList();
-    if (before.any((t) => _things.contains(rootOf(t)) && !_own(t))) return true;
+    if (before.any((t) => _things.contains(rootOf(t)) && !_own(t) && !_saidBrand(t))) return true;
     // «كرواسون لوزين بالقشطة»: with it, not it.
     if (before.isNotEmpty && RegExp(r'^(بال|بنكه)').hasMatch(tokens[at])) return true;
     for (final w in words) {
@@ -421,6 +434,7 @@ class ProductSense {
           t.length > 2 &&
           (latin || _arabic.hasMatch(t)) &&
           !_things.contains(rootOf(t)) &&
+          !{'k', 'x'}.contains(wordRoles[t]) &&
           !skip(t);
       if (plain) {
         out.add(t);
@@ -436,7 +450,7 @@ class ProductSense {
 /// Whether [title] fits the kinds picked: any of the forms, and any of the variants.
 bool fitsPicked(ProductSense sense, List<String> picked, String title, {double? grams}) {
   final forms = picked.where((p) => p.startsWith('f:')).toList();
-  final variants = picked.where((p) => p.startsWith('v:')).toList();
+  final variants = picked.where((p) => p.startsWith('v:') || p.startsWith('w:')).toList();
   final f = sense.formOf(title, grams: grams);
   final formOk = forms.isEmpty
       ? sense.usual(f)
@@ -444,13 +458,18 @@ bool fitsPicked(ProductSense sense, List<String> picked, String title, {double? 
   return formOk &&
       (variants.isEmpty ||
           variants.any(
-            (v) => _variants[v.substring(2)] != null && _hasPhrase(titleTokens(title), _variants[v.substring(2)]!.$2),
+            (v) => switch (v.startsWith('w:') ? v.substring(2) : _variants[v.substring(2)]?.$2) {
+              final words? => _hasPhrase(titleTokens(title), words),
+              null => false,
+            },
           ));
 }
 
 /// The name of a kind: «معلب», «أحمر».
 String kindLabel(String id) => id.startsWith('f:')
     ? PriceForm.values.firstWhere((f) => f.id == id, orElse: () => PriceForm.dry).label
+    : id.startsWith('w:')
+    ? id.substring(2)
     : _variants[id.substring(2)]?.$1 ?? id;
 
 /// Kinds worth choosing between among [titles] (title → grams): forms when there
@@ -469,11 +488,18 @@ List<String> kindsIn(ProductSense sense, Map<String, double?> titles) {
     for (final v in _variants.entries)
       if (sense.words.any((w) => _hasPhrase([w], v.value.$2))) v.key,
   };
+  // A kind he said is a brand, or nothing, is not offered.
+  bool offered(String label) => !{'b', 'x'}.contains(wordRoles[foldAr(label)]);
   return [
     if (forms.length > 1)
       for (final f in PriceForm.values)
-        if (forms.contains(f)) f.id,
+        if (forms.contains(f) && offered(f.label)) f.id,
     for (final v in _variants.keys)
-      if ((seen[v] ?? 0) >= 2 && !own.contains(v) && seen[v]! < titles.length) 'v:$v',
+      if ((seen[v] ?? 0) >= 2 && !own.contains(v) && seen[v]! < titles.length && offered(_variants[v]!.$1)) 'v:$v',
+    for (final w in wordsAs('k'))
+      if (!_variants.values.any((v) => foldAr(v.$1) == w) &&
+          !PriceForm.values.any((f) => foldAr(f.label) == w) &&
+          titles.keys.any((t) => _hasPhrase(titleTokens(t), w)))
+        'w:$w',
   ];
 }
