@@ -13,7 +13,7 @@ import 'geo.dart';
 import 'messages.dart';
 import 'models.dart';
 import 'smart.dart';
-import 'text.dart' show westernDigits;
+import 'text.dart' show westernDigits, withoutChatStamps;
 import 'parser.dart';
 
 /// The trips (المشاوير) part of the freelance section: specialists, districts,
@@ -540,6 +540,7 @@ class MishwarStore extends ChangeNotifier {
 
   // ---------- trips ----------
   ParsedOrder parse(String text, String loc) {
+    text = withoutChatStamps(text);
     final p = parseOrder(text, loc, specialists: specialists, services: services, districts: districts, rules: rules);
     for (final id in p.rulesUsed) {
       rules.where((x) => x.id == id).firstOrNull?.used++;

@@ -1,5 +1,6 @@
 // The specialists' WhatsApp messages are in English: the service, its length
 // and when they are picked up.
+import 'messages.dart' show customerLines;
 import 'models.dart';
 import 'parser.dart' show norm;
 import 'text.dart' show tripMoney, westernDigits;
@@ -228,7 +229,7 @@ String timeEn(String text, {DateTime? now}) {
 }
 
 String customerMessageEn(String template, Dest d, String districtName, {List<Service> services = const []}) {
-  var lines = template.split('\n');
+  var lines = customerLines(template, d);
   if (d.prepaid && d.collected > 0) {
     lines = [
       for (final l in lines)

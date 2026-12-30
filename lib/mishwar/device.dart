@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../plugins/location.dart';
 import 'geo.dart';
+import 'text.dart' show withoutChatStamps;
 
 export '../plugins/location.dart' show currentLocation;
 export 'text.dart' show clockText;
@@ -71,7 +72,8 @@ Future<void> shareText(String text) => SharePlus.instance.share(ShareParams(text
 
 Future<void> copyText(String text) => Clipboard.setData(ClipboardData(text: text));
 
-Future<String> pasteText() async => (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+Future<String> pasteText() async =>
+    withoutChatStamps((await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '');
 
 /// Follows a short link (maps.app.goo.gl …) to the full Google Maps link,
 /// which has the coordinates. Returns null when it can't be reached.

@@ -20,6 +20,7 @@ import 'package:my_finance/mishwar/ui/history_screen.dart';
 import 'package:my_finance/mishwar/ui/lessons_screen.dart';
 import 'package:my_finance/mishwar/ui/lists_screen.dart';
 import 'package:my_finance/mishwar/ui/report_screen.dart';
+import 'package:my_finance/mishwar/ui/widgets.dart';
 import 'package:my_finance/mishwar/ui/trip_screen.dart';
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/util/format.dart' show formatMoney;
@@ -494,7 +495,15 @@ void main() {
     // A message (not only a place) waits in the order fields.
     takeShared(ctx, 'رقم 0559876543\nبدكير ومنكير\n200 ريال');
     expect(OrderDraft.message.text, contains('بدكير'));
+    // Copied out of a WhatsApp chat: without who sent it and when, shared or pasted in any field.
+    takeShared(ctx, '[٣٠/١٢، ٢٠:٤٢] فلان: بدكير ومنكير\n[٣٠/١٢، ٢٠:٤٣] فلان: 200 ريال');
+    expect(OrderDraft.message.text.split(RegExp(r'\n+')), ['بدكير ومنكير', '200 ريال']);
     OrderDraft.message.clear();
+    var typed = '';
+    await show(tester, s, m, Scaffold(body: FieldText(value: '', label: 'العنوان', onChanged: (v) => typed = v)));
+    await tester.enterText(find.byType(TextField), '[٣٠/١٢، ٢٠:٤٣] فلان: فيلا 12');
+    expect(typed, 'فيلا 12');
+    expect(find.text('فيلا 12'), findsOneWidget);
   });
 
   testWidgets('a place shared while a trip is open opens a new trip with the link in it', (tester) async {

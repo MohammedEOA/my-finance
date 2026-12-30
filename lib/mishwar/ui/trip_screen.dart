@@ -98,6 +98,7 @@ enum SharedTo { here, trip, order }
 /// added stays on that page; one for the open trip's customer who has none
 /// yet goes straight there; anything else waits in the order fields.
 SharedTo takeShared(BuildContext context, String text) {
+  text = withoutChatStamps(text);
   final s = context.read<MishwarStore>();
   final t = s.active;
   final url = findUrl(text);
@@ -1138,6 +1139,7 @@ class NewOrderCard extends StatelessWidget {
         CaretAfterLetter(
           child: TextField(
             controller: OrderDraft.message,
+            inputFormatters: [noChatStamps],
             minLines: 4,
             maxLines: 10,
             decoration: const InputDecoration(labelText: 'رسالة الطلب', hintText: 'الصق رسالة الطلب هنا كما وصلتك'),
@@ -1146,6 +1148,7 @@ class NewOrderCard extends StatelessWidget {
         const SizedBox(height: 10),
         TextField(
           controller: OrderDraft.location,
+          inputFormatters: [noChatStamps],
           textDirection: TextDirection.ltr,
           keyboardType: TextInputType.url,
           decoration: InputDecoration(
@@ -1202,7 +1205,7 @@ class NewOrderCard extends StatelessWidget {
   }
 
   Future<void> _read(BuildContext context) async {
-    final m = OrderDraft.message.text.trim(), l = OrderDraft.location.text.trim();
+    final m = withoutChatStamps(OrderDraft.message.text).trim(), l = OrderDraft.location.text.trim();
     if (m.isEmpty && l.isEmpty) {
       toast(context, 'الصق رسالة الطلب أولاً');
       return;

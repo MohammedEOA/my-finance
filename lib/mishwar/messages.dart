@@ -23,9 +23,18 @@ const oldApproachTemplates = {
   "I'm {الدقائق} minutes away, please be ready 🚗",
 };
 
+/// The template's line asking for the house number or its photo.
+final _askHouse = RegExp(r'🏢|(?:رقم|صورة)\s+المنزل|house number|photo of the house', caseSensitive: false);
+
+/// The template's lines for [d]: the house is not asked for when its address is known.
+List<String> customerLines(String template, Dest d) => [
+  for (final l in template.split('\n'))
+    if (d.address.trim().isEmpty || !_askHouse.hasMatch(l)) l,
+];
+
 /// The appointment message for one customer, from the template.
 String customerMessage(String template, Dest d, String districtName, {List<Service> services = const []}) {
-  var lines = template.split('\n');
+  var lines = customerLines(template, d);
   if (d.prepaid && d.collected > 0) {
     lines = [
       for (final l in lines)

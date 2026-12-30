@@ -1,14 +1,27 @@
 // Small pieces shared by the trips pages (ported from the standalone app).
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
+import 'package:flutter/services.dart' show TextInputFormatter;
+
 import '../../i18n/widgets.dart';
 
 import '../../util/format.dart';
 import '../geo.dart' show LatLng;
 import '../models.dart' show District, Job, districtTiers, specialTier;
-import '../text.dart' show westernDigits;
+import '../text.dart' show westernDigits, withoutChatStamps;
 import '../../ui/unsaved_guard.dart';
 import '../../ui/search_box.dart';
+
+/// Drops «[التاريخ، الوقت] الاسم:» from what is pasted out of a WhatsApp chat.
+final noChatStamps = TextInputFormatter.withFunction((_, v) {
+  final clean = withoutChatStamps(v.text);
+  return clean == v.text
+      ? v
+      : TextEditingValue(
+          text: clean,
+          selection: TextSelection.collapsed(offset: clean.length),
+        );
+});
 
 /// A text field bound to a value in the model: edits go out through
 /// [onChanged]; a new [value] from elsewhere shows unless you're typing.
@@ -76,6 +89,7 @@ class _FieldTextState extends State<FieldText> {
       maxLines: widget.maxLines,
       minLines: widget.minLines,
       textDirection: widget.ltr ? TextDirection.ltr : null,
+      inputFormatters: [noChatStamps],
       decoration: InputDecoration(
         labelText: widget.label,
         hintText: widget.hint,

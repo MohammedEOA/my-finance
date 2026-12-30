@@ -10,6 +10,19 @@ String tripMoney(int halalas, {bool withCurrency = true}) {
   return withCurrency ? '$text ريال' : text;
 }
 
+/// What WhatsApp puts before each copied message: «[٣٠/١٢، ٢٠:٤٢] الاسم: »
+/// (with invisible direction marks, seconds or am/pm in some phones).
+final _chatStamp = RegExp(
+  '^[\\s\u200e\u200f\u202a-\u202e\u2066-\u2069]*'
+  r'\[[^\]\n]*[\d٠-٩]+\s*[/.\-][^\]\n]*[\d٠-٩]{1,2}:[\d٠-٩]{2}[^\]\n]*\]'
+  r'(?:[^:\n\[]{1,60}:(?=\s|$))?[^\S\n]*',
+  multiLine: true,
+);
+
+/// A pasted chat without who sent each message and when.
+String withoutChatStamps(String text) =>
+    text.contains('[') && _chatStamp.hasMatch(text) ? text.replaceAll(_chatStamp, '\n').trim() : text;
+
 /// Western digits for Arabic-Indic ones, so numbers can be read.
 String westernDigits(String s) {
   final b = StringBuffer();
