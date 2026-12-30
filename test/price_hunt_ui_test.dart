@@ -135,7 +135,8 @@ void main() {
             PriceOffer('google', 'نون', 'زبادي الصافي 170 جم، عبوة من 6', 863, 'https://f'),
           ];
     await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('z')!)), name: 'price_sizes');
-    expect(PriceMemory.instance.best(key), isNull);
+    // Best value by itself: a kilo at 8.25, not the small pot at 1.30.
+    expect(PriceMemory.instance.best(key)!.price, 825);
     await tester.tap(find.widgetWithText(FilterChip, '1 كجم'));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -228,9 +229,9 @@ void main() {
       ]);
     });
     await show(tester, s, const PriceBasketScreen(), name: 'price_basket');
-    expect(find.textContaining('الأرخص لكل صنف'), findsOneWidget);
+    expect(find.textContaining('الأفضل لكل صنف'), findsOneWidget);
     expect(find.textContaining('لا سعر بعد'), findsOneWidget);
-    await tester.tap(find.textContaining('الأرخص لكل صنف'));
+    await tester.tap(find.textContaining('الأفضل لكل صنف'));
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_open.png'));
   });
@@ -264,6 +265,56 @@ void main() {
     expect(pages, 3 * 10);
     expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.price, 600);
     expect(told, ['انتهت مقارنة أسعار القائمة: 3 صنف، منها 2 تحتاج اختيارك']);
+  });
+
+  testWidgets('the list: best value on its own, and big stores for what the first sites lack', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      for (final id in ['a', 'b', 'c']) {
+        await s.saveShopItem(s.shopItem(id)!.copyWith(needed: false));
+      }
+      await s.saveShopItem(const ShopItem(id: 'o', name: 'زيت الذرة', section: 'طعام', needed: true));
+      await s.saveShopItem(
+        const ShopItem(id: 'f', name: 'فاصوليا', section: 'طعام', subsection: 'الحبوب، البقوليات', needed: true),
+      );
+    });
+    final asked = <String>[];
+    PriceHunter.fake = (src, q) async {
+      asked.add('${src.id}:$q');
+      if (q.startsWith('فاصوليا')) {
+        return src.id != 'google'
+            ? const []
+            : const [
+                PriceOffer('google', 'أمازون', 'فاصوليا حمراء من هالي، 400 غرام', 199, ''),
+                PriceOffer('google', 'نون', 'المهباج فاصوليا بيضاء 1 كجم', 1100, ''),
+                PriceOffer('google', 'لولو', 'فاصوليا حمراء 500 جم', 700, ''),
+              ];
+      }
+      return src.id == 'lulu' ? const [PriceOffer('lulu', 'لولو', 'عافية زيت ذرة 1.5 لتر', 1895, '')] : const [];
+    };
+    final told = <String>[];
+    s.onAlert = (title, body, [payload]) => told.add(body);
+    await show(tester, s, const PriceBasketScreen());
+    await tester.tap(find.textContaining('بلا سعر (~'));
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    PriceRecord? best(String id) => PriceMemory.instance.best(PriceMemory.shopKey(id, null));
+    expect(best('f')!.price, 1100);
+    expect(best('o')!.store, 'لولو');
+    expect(asked, contains('google:فاصوليا حبوب'));
+    expect(asked, isNot(contains('lulu:فاصوليا')));
+    expect(told, ['وُجدت أسعار 2 صنف']);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_auto.png'));
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('f')!)), name: 'price_beans');
+    expect(find.widgetWithText(FilterChip, 'معلب'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'معلب'));
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(wantOfShop(s, s.shopItem('f')!).types.toSet(), {'f:dry', 'f:canned'});
   });
 
   test('stopping leaves nothing waiting and tells nothing', () async {

@@ -44,6 +44,7 @@ PriceWant wantOfShop(AppState s, ShopItem row) {
       size: PriceMemory.instance.sizeFor(key).isNotEmpty ? PriceMemory.instance.sizeFor(key) : size,
       ownSize: size,
       ownBrand: b?.brand ?? '',
+      place: '${row.section} ${row.subsection}',
     ),
   );
 }
@@ -117,7 +118,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     setState(() => _base = _base.withSize(text));
     final want = _want.withSize(text);
     _run.wants[_key] = want;
-    await _mem.addAll(_key, PriceMemory.autoRecords(want, _run.offers[_key] ?? const [], DateTime.now()));
+    await _mem.keep(want, _run.offers[_key] ?? const []);
   }
 
   static bool _rules(PriceWant w) =>
@@ -137,7 +138,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     _run.wants[_key] = want;
     await _mem.setFilter(_key, f);
     await _mem.prune(want);
-    await _mem.addAll(_key, PriceMemory.autoRecords(want, _run.offers[_key] ?? const [], DateTime.now()));
+    await _mem.keep(want, _run.offers[_key] ?? const []);
   }
 
   /// «ليس ما أريده»: which of its words rule a result out.
@@ -253,12 +254,17 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     final hasRules = _rules(want);
     // Kinds first, then the brands of those kinds, then their sizes.
     final titles = [for (final o in offers) o.title];
-    final kinds = {...want.types, ...kindsIn(want, titles).take(10)}.toList();
+    final kinds = {...want.types, ...kindsOf(want, titles)}.toList();
+    final usual = want.sense.form?.id;
     final anyBrand = want.copyWith(brand: '', size: '');
     final brands = {
       if (want.ownBrand.isNotEmpty) want.ownBrand,
       ...want.brands,
-      ...brandsIn(titles.where((t) => matchOf(anyBrand, t) == PriceMatch.exact), also: [want.ownBrand]).take(12),
+      ...brandsIn(
+        titles.where((t) => matchOf(anyBrand, t) == PriceMatch.exact),
+        also: [want.ownBrand],
+        want: want,
+      ).take(10),
     }.toList();
     final picked = want.sizes;
     final hasSize = picked.isNotEmpty;
@@ -273,6 +279,13 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
     int byRank(PriceOffer a, PriceOffer b) =>
         _mem.rank(_key, a.price, a.title).compareTo(_mem.rank(_key, b.price, b.title));
     exact.sort(byRank);
+    if (!hasSize) {
+      // What the best is chosen from comes first; giant packs and odd prices last.
+      final fit = sensibleOffers(exact).toSet();
+      final rest = exact.where((o) => !fit.contains(o)).toList();
+      exact.retainWhere(fit.contains);
+      exact.addAll(rest);
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
@@ -341,7 +354,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
         if (saved.isNotEmpty) _SavedCard(want: want, saved: saved, onOpen: _open),
         if (offers.isNotEmpty || (!running && status.isNotEmpty)) ...[
           const SizedBox(height: 12),
-          if (kinds.length > 1 || want.types.isNotEmpty) ...[
+          if (kinds.isNotEmpty) ...[
             Text('أي نوع تريد؟', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Wrap(
@@ -349,12 +362,14 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
               children: [
                 for (final k in kinds)
                   FilterChip(
-                    label: Text(k.isEmpty ? want.name : asWritten(k, titles)),
-                    selected: want.types.isEmpty ? k.isEmpty && want.rightKind(want.name) : want.types.contains(k),
+                    label: Text(kindLabel(k)),
+                    selected: want.types.contains(k) || k == usual && !want.types.any((t) => t.startsWith('f:')),
                     onSelected: (on) {
-                      final now = want.types.isEmpty ? {if (want.kind == 'grocery') ''} : {...want.types};
+                      final now = {...want.types};
+                      // The usual form is on until another is picked.
+                      if (usual != null && k.startsWith('f:') && !now.any((t) => t.startsWith('f:'))) now.add(usual);
                       on ? now.add(k) : now.remove(k);
-                      _narrow(types: now.length == 1 && now.first.isEmpty && want.brand.isEmpty ? [] : now.toList());
+                      _narrow(types: now.toList());
                     },
                   ),
               ],
@@ -402,7 +417,12 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
           ],
           if (sizes.isNotEmpty) ...[
             Text(hasSize ? 'الأحجام المناسبة لك' : 'أي حجم تشتري؟', style: theme.textTheme.titleMedium),
-            Text('اختر حجماً أو أكثر، والمقارنة تكون بينها فقط.', style: theme.textTheme.bodySmall),
+            Text(
+              hasSize
+                  ? 'اختر حجماً أو أكثر، والمقارنة تكون بينها فقط.'
+                  : 'إذا لم تختر، يأخذ التطبيق أفضل قيمة ويتجنب العبوات الكبيرة جداً.',
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
@@ -418,7 +438,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                   ),
               ],
             ),
-            if (_mem.sizeFor(_key).contains('|')) ...[
+            if (picked.length != 1) ...[
               const SizedBox(height: 8),
               SegmentedButton<bool>(
                 segments: const [
@@ -426,7 +446,10 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                   ButtonSegment(value: false, label: Text('الأقل سعراً')),
                 ],
                 selected: {value},
-                onSelectionChanged: (v) => _mem.setValueMode(_key, v.first),
+                onSelectionChanged: (v) async {
+                  await _mem.setValueMode(_key, v.first);
+                  await _mem.keep(_want, _run.offers[_key] ?? const []);
+                },
               ),
             ],
             const SizedBox(height: 12),
@@ -453,7 +476,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Text('لا توجد نتيجة تطابق اختيارك. وسّع النوع أو الماركة أو الحجم، أو افتح «قريبة منه».'),
               ),
-            for (final o in exact) _tile(o, PriceMatch.exact, unit: picked.length > 1),
+            for (final o in exact) _tile(o, PriceMatch.exact, unit: picked.length != 1),
             if (near.isNotEmpty)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -805,7 +828,16 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
     ];
     if (wants.isEmpty || _sources.isEmpty) return;
     _run.onFinished = (title, body) => s.onAlert?.call(title, body);
-    _run.huntAll(wants, _sources);
+    final first = _sources;
+    _run.huntAll(
+      wants,
+      first,
+      // The big shops whose pages are known to work, for what the first sites do not have.
+      more: _mem.sources
+          .where((x) => x.on && x.forKind('grocery') && !first.any((f) => f.id == x.id))
+          .where((x) => const {'amazon', 'noon', 'carrefour', 'lulu'}.contains(x.id) || x.id.startsWith('u'))
+          .toList(),
+    );
   }
 
   @override
@@ -861,7 +893,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
               Text(
                 _wide
                     ? 'يبحث في كل المتاجر المختارة ($sources).'
-                    : 'يبحث في المواقع التي تجمع أسعار متاجر كثيرة ($sources).',
+                    : 'يبحث في المواقع التي تجمع أسعار متاجر كثيرة، وما لا يجده فيها يبحث عنه في المتاجر الكبيرة.',
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
@@ -886,7 +918,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
             if (res.cheapest.picks.isNotEmpty) ...[
               const SizedBox(height: 16),
               _PlanCard(
-                title: 'الأرخص لكل صنف (${_storesOf(res.cheapest).length} متاجر)',
+                title: 'الأفضل لكل صنف (${_storesOf(res.cheapest).length} متاجر)',
                 plan: res.cheapest,
                 highlight: true,
               ),
@@ -914,7 +946,6 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
                 builder: (context) {
                   final best = _mem.best(r.$2.key);
                   final review = _run.review.contains(r.$2.key);
-                  final noSize = r.$2.sizes.isEmpty;
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
@@ -928,19 +959,14 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
                     title: Text('${r.$1.name}${r.$2.brand.isEmpty ? '' : ' · ${r.$2.brand}'} × ${r.$1.wantQty}'),
                     subtitle: Text(
                       best != null
-                          ? '${tr(bestLine(r.$2.key, best))} · ${tr(priceAgo(best.at))}'
-                          : review && noSize
-                          ? 'حجمه غير محدد: اضغط لتختار الحجم'
+                          ? '${tr(bestLine(r.$2.key, best))} · ${tr(priceAgo(best.at))}\n${best.title}'
                           : review
-                          ? 'لم يُعثر على نفس الماركة والحجم: اضغط لتختار بنفسك'
+                          ? 'لم يُعثر على سعر مناسب: اضغط لتعدّل النوع أو الماركة أو الحجم'
                           : 'لا سعر بعد',
                     ),
                     trailing: const Icon(Icons.chevron_left),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => PriceHuntScreen(want: r.$2, auto: best == null),
-                      ),
-                    ),
+                    onTap: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => PriceHuntScreen(want: r.$2))),
                   );
                 },
               ),
@@ -1013,7 +1039,7 @@ class _PlanCard extends StatelessWidget {
                 title: Text(
                   [
                         p.line.label,
-                        if (PriceMemory.instance.sizeFor(p.line.key).contains('|')) ?sizeOf(p.record.title)?.label,
+                        if (PriceMemory.instance.valueMode(p.line.key)) ?sizeOf(p.record.title)?.label,
                       ].join(' · ') +
                       (p.line.qty > 1 ? ' × ${p.line.qty}' : ''),
                 ),

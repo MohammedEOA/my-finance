@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_finance/state/price_hunt.dart';
+import 'package:my_finance/state/price_kinds.dart';
 
 void main() {
   test('prices in Arabic and English forms', () {
@@ -74,13 +75,13 @@ void main() {
     expect(want.typed(want.query), same(want));
   });
 
-  test('no size known: nothing is kept on its own', () {
+  test('no size known: the best value of each store is kept', () {
     const o = [
       PriceOffer('a', 'نون', 'زبادي الصافي 120 جم', 130, ''),
       PriceOffer('a', 'كارفور', 'زبادي الصافي 1 كجم', 850, ''),
     ];
     const want = PriceWant('k', 'زبادي', brand: 'الصافي');
-    expect(PriceMemory.autoRecords(want, o, DateTime(2026)), isEmpty);
+    expect(PriceMemory.autoRecords(want, o, DateTime(2026)).length, 2);
     expect(PriceMemory.autoRecords(want.withSize('1 كجم'), o, DateTime(2026)).single.store, 'كارفور');
   });
 
@@ -94,7 +95,7 @@ void main() {
   test('match: same brand and size only', () {
     const want = PriceWant('k', 'حليب', brand: 'المراعي', size: '1 لتر');
     expect(matchOf(want, 'حليب المراعي طازج كامل الدسم 1 لتر'), PriceMatch.exact);
-    expect(matchOf(want, 'Almarai Fresh Milk Full Fat 1L'), PriceMatch.brand);
+    expect(matchOf(want, 'Almarai Fresh Milk Full Fat 1L'), PriceMatch.exact);
     expect(matchOf(want, 'حليب المراعي 2 لتر'), PriceMatch.brand);
     expect(matchOf(want, 'حليب نادك 1 لتر'), PriceMatch.other);
     expect(matchOf(want, 'مناديل فاين'), isNull);
@@ -227,22 +228,118 @@ void main() {
     'كيك لوزين بالقشطة 80 جم',
   ];
 
-  test('kinds: the product itself, not what is made with it', () {
-    const want = PriceWant('k', 'قشطة', size: '80 جم');
-    expect([for (final t in cream) kindOf(want, t)], ['بسبوسه', '', 'بانافع', '', '', 'كيك']);
-    expect(kindsIn(want, cream).first, '');
-    expect(asWritten('بسبوسه', cream), 'بسبوسة');
-    expect(matchOf(want, cream[5]), PriceMatch.kind);
-    expect(matchOf(want, cream[3]), PriceMatch.exact);
-    // Another kind picked instead.
-    final cake = want.copyWith(filter: const PriceFilter(['كيك']));
-    expect(matchOf(cake, cream[5]), PriceMatch.exact);
-    expect(matchOf(cake, cream[3]), PriceMatch.kind);
-    // A known brand and size say enough: an unknown word before the name is no other kind.
-    const fine = PriceWant('k', 'مناديل', brand: 'فاين');
-    expect(matchOf(fine, 'فاين كلاسيك مناديل'), PriceMatch.exact);
+  const pulses = 'طعام الحبوب، البقوليات والمكرونة';
+
+  test('the product itself, not what is made with it or only shares its name', () {
+    PriceMatch? m(String name, String title, {String place = 'طعام'}) =>
+        matchOf(PriceWant('k', name, place: place), title);
+    expect(
+      [for (final t in cream) m('قشطة', t)],
+      [
+        PriceMatch.kind,
+        PriceMatch.exact,
+        PriceMatch.exact, // a maker not known
+        PriceMatch.exact,
+        PriceMatch.exact,
+        PriceMatch.kind,
+      ],
+    );
+    for (final (name, yes, no) in const [
+      ('زبدة', 'لورباك زبدة غير مملحة 200 جم', 'زبدة الفول السوداني كريمي 340 جم'),
+      ('فول', 'فول حب صغير 1 كجم', 'فول سوداني محمص 500 جم'),
+      ('الماء', 'مياه نوفا 330 مل 40 حبة', 'ماء ورد 250 مل'),
+      ('زيتون', 'زيتون أخضر شرائح 450 جم', 'زيت زيتون بكر 500 مل'),
+      ('زيت الذرة', 'عافية زيت ذرة نقي 1.5 لتر', 'ذرة حلوة معلبة 340 جم'),
+      ('زيت الذرة', 'Afia Corn Oil 1.5L', 'Sunflower Oil 1.5L'),
+      ('حليب طازج', 'المراعي حليب طازج كامل الدسم 2 لتر', 'حليب لوز طازج 1 لتر'),
+      ('حليب بودرة', 'نيدو حليب مجفف 2.25 كجم', 'حليب المراعي 1 لتر'),
+      ('دجاج', 'دجاج التنمية مبرد 1000 جم', 'مكعبات مرق دجاج ماجي 20 جم'),
+      ('طماطم', 'طماطم 1 كجم', 'معجون طماطم 135 جم'),
+      ('لبن', 'المراعي لبن كامل الدسم 2 لتر', 'لبنة المراعي 400 جم'),
+      ('معكرونة', 'مكرونة قودي اسباجتي 450 جم', 'صلصة مكرونة 350 جم'),
+      ('منقة مجمدة', 'مانجو مجمدة مكعبات 1 كجم', 'مانجو طازج 1 كجم'),
+      ('دقيق قمح أبيض', 'دقيق أبيض فوم 2 كجم', 'خبز دقيق أبيض 600 جم'),
+      ('تونة (معلبات)', 'تونة قودي لحم أبيض في زيت 185 جم', 'ساندويتش تونة'),
+      ('عدس', 'Red Lentils 1kg', 'شوربة عدس ماجي 80 جم'),
+    ]) {
+      expect(m(name, yes), PriceMatch.exact, reason: '$name: $yes');
+      expect(m(name, no), isNot(PriceMatch.exact), reason: '$name: $no');
+    }
     // Devices are named every which way.
     expect(matchOf(const PriceWant('w', 'ايفون 15', kind: 'devices'), 'هاتف ايفون 15'), PriceMatch.exact);
+  });
+
+  test('beans on the pulses shelf are dry; cans only when picked', () {
+    const beans = PriceWant('k', 'فاصوليا', place: pulses);
+    expect(beans.sense.form, PriceForm.dry);
+    expect(beans.wideQuery, 'فاصوليا حبوب');
+    expect(beans.query, 'فاصوليا');
+    const dry = 'فاصوليا بيضاء حب 900 جم', can = 'فاصوليا حمراء من هالي، 400 غرام', bag = 'فاصولياء حمراء الوزان 1 كجم';
+    const cans = 'حدائق كاليفورنيا فاصوليا مدمسة 450 جم',
+        green = 'فاصوليا فرنسية 250 جم',
+        ice = 'فاصوليا خضراء مجمدة 450 جم';
+    PriceMatch? m(PriceWant w, String t) => matchOf(w, t);
+    expect([
+      for (final t in [dry, bag]) m(beans, t),
+    ], everyElement(PriceMatch.exact));
+    expect([
+      for (final t in [can, cans, green, ice]) m(beans, t),
+    ], everyElement(PriceMatch.kind));
+    final canned = beans.copyWith(filter: const PriceFilter(['f:canned']));
+    expect([
+      for (final t in [can, cans]) m(canned, t),
+    ], everyElement(PriceMatch.exact));
+    expect(m(canned, dry), PriceMatch.kind);
+    expect(m(canned, bag), PriceMatch.kind);
+    final red = beans.copyWith(filter: const PriceFilter(['v:red']));
+    expect(m(red, bag), PriceMatch.exact);
+    expect(m(red, dry), PriceMatch.kind);
+    // Under «المعلبات» the same name is the can.
+    expect(const PriceWant('k', 'فاصوليا', place: 'طعام المعلبات').sense.form, PriceForm.canned);
+    // Kinds are known ones only; makers go with the brands.
+    const titles = [dry, can, bag, cans, 'المهباج عدس أحمر 1 كجم'];
+    expect(kindsOf(beans, titles), ['f:dry', 'f:canned', 'v:red']);
+    const lentils = PriceWant('k', 'عدس', place: pulses);
+    const l = [
+      'المهباج عدس أحمر 1 كجم',
+      'المهباج عدس أصفر 1 كجم',
+      'سيلينا عدس بني 800 جم',
+      'سيلينا عدس أحمر 800 جم',
+      'لنس عدس 1 كجم',
+    ];
+    expect(kindsOf(lentils, l), ['v:red']);
+    expect(brandsIn(l, want: lentils).toSet(), {'المهباج', 'سيلينا'});
+    // Kinds kept by 0.9.64 are forgotten.
+    expect(
+      PriceFilter.fromJson({
+        't': ['', 'حدائق'],
+        'n': [],
+      }).types,
+      isEmpty,
+    );
+  });
+
+  test('best value on its own: a fair size, no giant pack, no price too low to be true', () async {
+    const rice = PriceWant('r', 'أرز', place: pulses);
+    const offers = [
+      PriceOffer('a', 'كارفور', 'أرز بسمتي 5 كجم', 4000, ''),
+      PriceOffer('a', 'كارفور', 'أرز بسمتي 1 كجم', 1000, ''),
+      PriceOffer('a', 'لولو', 'أرز بسمتي 2 كجم', 1700, ''),
+      PriceOffer('a', 'نون', 'أرز بسمتي 40 كجم', 20000, ''),
+      PriceOffer('a', 'نون', 'أرز مصري 5 كجم', 4500, ''),
+      PriceOffer('a', 'سوق', 'أرز بسمتي 5 كجم', 500, ''),
+      PriceOffer('a', 'سوق', 'أرز بسمتي', 300, ''),
+    ];
+    final mem = PriceMemory.instance..reset();
+    expect(await mem.keep(rice, offers), 3);
+    expect(mem.latestByStore('r').map((r) => '${r.store}:${r.price}'), ['كارفور:4000', 'لولو:1700', 'نون:4500']);
+    // The lowest price instead.
+    await mem.setValueMode('r', false);
+    await mem.keep(rice, offers);
+    expect(mem.best('r')!.price, 1000);
+    // Nothing found later: what was kept stays.
+    expect(await mem.keep(rice, const []), 0);
+    expect(mem.best('r')!.price, 1000);
   });
 
   test('brands: one, some or all of them', () {
@@ -260,8 +357,8 @@ void main() {
     expect(matchOf(all, cream[3]), PriceMatch.exact);
     expect(all.typed('قشطة 80 جم').keep, isTrue);
     expect(own.copyWith(filter: const PriceFilter()).brand, 'نادك');
-    final f = PriceFilter.fromJson(const PriceFilter(['كيك'], [], ['ألما']).toJson());
-    expect((f.types, f.brands, f.not).toString(), '([كيك], [], [ألما])');
+    final f = PriceFilter.fromJson(const PriceFilter(['f:dry'], [], ['ألما']).toJson());
+    expect((f.types, f.brands, f.not).toString(), '([f:dry], [], [ألما])');
     expect(PriceFilter.fromJson(const PriceFilter().toJson()).brands, isNull);
   });
 

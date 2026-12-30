@@ -154,7 +154,9 @@ class PriceRunner extends ChangeNotifier {
   /// Products of the current basket search, and those where no store had the same brand and size.
   final basketKeys = <String>{};
   final review = <String>{};
-  final _exact = <String, int>{};
+
+  /// Stores to try next for a product of the list that the first ones did not have.
+  List<PriceSource> _more = const [];
   bool _notify = false;
   int total = 0, done = 0;
   String current = '';
@@ -175,14 +177,15 @@ class PriceRunner extends ChangeNotifier {
     counts[want.key] = {};
     reads[want.key] = {};
     status[want.key] = {for (final s in sources) s.id: HuntState.wait};
-    _exact[want.key] = 0;
     _queue.addAll([for (final s in sources) _Task(want, s)]);
     total += sources.length;
     _start();
   }
 
   /// Searches every product, then tells when it is over.
-  void huntAll(List<PriceWant> wants, List<PriceSource> sources) {
+  /// What is not found in [sources] is looked for in [more].
+  void huntAll(List<PriceWant> wants, List<PriceSource> sources, {List<PriceSource> more = const []}) {
+    _more = more;
     if (!busy) {
       total = 0;
       done = 0;
@@ -206,6 +209,10 @@ class PriceRunner extends ChangeNotifier {
       }
     }
     _notify = false;
+    // What was found until now is kept.
+    for (final key in offers.keys.toList()) {
+      if (offers[key]!.isNotEmpty && !busyFor(key)) unawaited(_finish(key, more: false));
+    }
     notifyListeners();
   }
 
@@ -219,18 +226,28 @@ class PriceRunner extends ChangeNotifier {
 
   final _busyHunter = <int>{};
 
+  /// Pages open now at each site.
+  final _open = <String, int>{};
+
   Future<void> _work(int i) async {
     _busyHunter.add(i);
     _running++;
     final h = hunters[i]..stopped = false;
-    final mem = PriceMemory.instance;
     while (_queue.isNotEmpty && !h.stopped) {
-      final t = _queue.removeAt(0);
+      // Not every page at one site at once: it may take that for a robot.
+      final next = _queue.indexWhere((t) => (_open[t.source.id] ?? 0) < 2);
+      final t = _queue.removeAt(next < 0 ? 0 : next);
+      _open[t.source.id] = (_open[t.source.id] ?? 0) + 1;
       final key = t.want.key;
       status[key]?[t.source.id] = HuntState.run;
       current = '${t.want.name} · ${t.source.name}';
       notifyListeners();
-      final found = await h.run(t.source, t.want.query, fits: (o) => matchOf(t.want.open, o.title) != null);
+      final found = await h.run(
+        t.source,
+        t.source.many ? t.want.wideQuery : t.want.query,
+        fits: (o) => matchOf(t.want.open, o.title) != null,
+      );
+      _open[t.source.id] = _open[t.source.id]! - 1;
       final local = found.where((o) => t.want.kind != 'grocery' || !sellsFromAbroad(o.store)).toList();
       final fitting = local.where((o) => matchOf(t.want.open, o.title) != null).toList();
       // Named otherwise on a page of many shops: still shown, among the near ones.
@@ -243,11 +260,8 @@ class PriceRunner extends ChangeNotifier {
       counts[key]?[t.source.id] = fitting.length;
       reads[key]?[t.source.id] = found.length;
       status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
-      final recs = PriceMemory.autoRecords(wants[key] ?? t.want, fitting, DateTime.now());
-      _exact[key] = (_exact[key] ?? 0) + recs.length;
       done++;
-      await mem.addAll(key, recs);
-      if (basketKeys.contains(key) && !busyFor(key) && _exact[key] == 0) review.add(key);
+      if (!busyFor(key)) await _finish(key, more: !h.stopped);
       notifyListeners();
     }
     _running--;
@@ -264,6 +278,23 @@ class PriceRunner extends ChangeNotifier {
       basketKeys.clear();
       current = '';
       notifyListeners();
+    }
+  }
+
+  /// Every store has answered for a product: its best is kept, or other stores are tried.
+  Future<void> _finish(String key, {bool more = true}) async {
+    final want = wants[key];
+    if (want == null) return;
+    final kept = await PriceMemory.instance.keep(want, offers[key] ?? const []);
+    if (!basketKeys.contains(key)) return;
+    final untried = _more.where((s) => status[key]?[s.id] == null).toList();
+    if (kept == 0 && more && untried.isNotEmpty) {
+      status[key]!.addAll({for (final s in untried) s.id: HuntState.wait});
+      _queue.addAll([for (final s in untried) _Task(want, s)]);
+      total += untried.length;
+      _start();
+    } else if (kept == 0) {
+      review.add(key);
     }
   }
 
@@ -291,7 +322,7 @@ class PriceRunner extends ChangeNotifier {
     reads.clear();
     basketKeys.clear();
     review.clear();
-    _exact.clear();
+    _more = const [];
     total = 0;
     done = 0;
     _notify = false;
