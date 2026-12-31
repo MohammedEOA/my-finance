@@ -2,31 +2,40 @@ import 'dart:convert';
 
 import '../data/models.dart';
 import 'app_state.dart';
+import 'freelance.dart';
 
 /// How far back a trend chart looks.
 enum TrendPeriod { month, year, all }
 
 /// Calculations behind the reports screen.
 extension Reports on AppState {
-  /// Payments made on debts I owe. Money that only passed through (a second
-  /// party paid in the same operation) is left out.
-  List<Txn> debtRepayments(Iterable<Txn> list) => [
-    for (final t in list)
-      if (t.kind == TxnKind.debtOut &&
-          debt(t.debtId)?.direction == DebtDirection.iOwe &&
-          debt(t.debtId)?.trust != true &&
-          !t.id.contains('-fl2-') &&
-          !t.id.contains('-flr') &&
-          !t.id.contains('-in2-'))
-        t,
-  ];
+  /// Payments made on debts I owe, each with what of it paid my own debt.
+  /// Left out: money that only passed through (a second party paid in the same
+  /// operation), and the freelance money handed to the weekly party (theirs).
+  List<(Txn, int)> debtRepayments(Iterable<Txn> list) {
+    final shares = freelanceShares();
+    return [
+      for (final t in list)
+        if (t.kind == TxnKind.debtOut &&
+            debt(t.debtId)?.direction == DebtDirection.iOwe &&
+            debt(t.debtId)?.trust != true &&
+            !t.id.contains('-fl2-') &&
+            !t.id.contains('-flr') &&
+            !t.id.contains('-in2-') &&
+            t.amount > (shares[t.id] ?? 0))
+          (t, t.amount - (shares[t.id] ?? 0)),
+    ];
+  }
+
+  /// The total of [debtRepayments].
+  int debtRepaid(Iterable<Txn> list) => debtRepayments(list).fold(0, (a, x) => a + x.$2);
 
   /// Repayments grouped by person, largest first.
   List<MapEntry<String, int>> repaymentsByPerson(Iterable<Txn> list) {
     final m = <String, int>{};
-    for (final t in debtRepayments(list)) {
+    for (final (t, amount) in debtRepayments(list)) {
       final who = debt(t.debtId)?.person ?? 'دين';
-      m[who] = (m[who] ?? 0) + t.amount;
+      m[who] = (m[who] ?? 0) + amount;
     }
     return m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   }
@@ -82,7 +91,9 @@ extension Reports on AppState {
   List<DateTime> trendDates(TrendPeriod p, {DateTime? month}) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final open = month == null || month.isAfter(today) ? DateTime(now.year, now.month) : DateTime(month.year, month.month);
+    final open = month == null || month.isAfter(today)
+        ? DateTime(now.year, now.month)
+        : DateTime(month.year, month.month);
     final lastDay = DateTime(open.year, open.month + 1, 0);
     final days = lastDay.isAfter(today) ? today.day : lastDay.day;
     DateTime monthEnd(DateTime m) {
@@ -152,7 +163,8 @@ extension Reports on AppState {
 
   /// The biggest expenses in [list].
   List<Txn> biggestExpenses(Iterable<Txn> list, [int n = 5]) =>
-      (list.where((t) => t.kind == TxnKind.expense && !isAdjustment(t)).toList()..sort((a, b) => b.amount.compareTo(a.amount)))
+      (list.where((t) => t.kind == TxnKind.expense && !isAdjustment(t)).toList()
+            ..sort((a, b) => b.amount.compareTo(a.amount)))
           .take(n)
           .toList();
 }

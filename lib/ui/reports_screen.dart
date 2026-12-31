@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -31,7 +32,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final list = s.txnsInMonth(_month);
     final income = s.sumOf(list, TxnKind.income);
     final expense = s.sumOf(list, TxnKind.expense);
-    final repaid = s.debtRepayments(list).fold(0, (a, t) => a + t.amount);
+    final repaid = s.debtRepaid(list);
     final byCat = s.byCategory(list, TxnKind.expense);
     // Slices: expense categories, then all debt repayments as one.
     final slices = <_Slice>[
@@ -62,7 +63,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
             onChanged: (m) => setState(() => _month = m),
             archive: {for (final t in s.txns) DateTime(t.date.year, t.date.month)},
           ),
-          _MonthSummary(income: income, expense: expense, repaid: repaid, days: days),
+          _MonthSummary(
+            income: income,
+            expense: expense,
+            repaid: repaid,
+            handed: s.freelanceVisible ? s.freelanceHanded(list) : 0,
+            days: days,
+          ),
           const SizedBox(height: 8),
           _Insights(month: _month),
           _Breakdown(title: 'المصروفات وسداد الديون', empty: 'لا توجد مصروفات في هذا الشهر', slices: slices),
@@ -220,15 +227,14 @@ class _FreelanceIncomeState extends State<_FreelanceIncome> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
-    final cat = s.freelanceIncomeCategory;
+    final all = s.freelanceIncome;
     final dates = s.trendDates(_p, month: widget.month);
-    bool mine(Txn t) => t.kind == TxnKind.income && t.categoryId == cat;
-    int sum(Iterable<Txn> l) => l.where(mine).fold(0, (a, t) => a + t.amount);
+    int sum(Iterable<Txn> l) => l.fold(0, (a, t) => a + t.amount);
     final values = [
       for (final d in dates)
         _p == TrendPeriod.month
-            ? sum(s.txns.where((t) => DateUtils.isSameDay(t.date, d)))
-            : sum(s.txnsInMonth(DateTime(d.year, d.month))),
+            ? sum(all.where((t) => DateUtils.isSameDay(t.date, d)))
+            : sum(all.where((t) => t.month.year == d.year && t.month.month == d.month)),
     ];
     final total = values.fold(0, (a, b) => a + b);
     final withData = values.where((v) => v > 0).length;
@@ -240,7 +246,7 @@ class _FreelanceIncomeState extends State<_FreelanceIncome> {
         const SizedBox(height: 8),
         _PeriodSwitch(value: _p, onChanged: (v) => setState(() => _p = v)),
         const SizedBox(height: 8),
-        if (cat == null || total == 0)
+        if (total == 0)
           const EmptyHint(icon: Icons.show_chart, text: 'لا يوجد دخل من العمل الحر في هذه الفترة')
         else ...[
           Text(
@@ -270,7 +276,7 @@ class _SixMonths extends StatelessWidget {
         (
           s.sumOf(s.txnsInMonth(m), TxnKind.income) / 100,
           s.sumOf(s.txnsInMonth(m), TxnKind.expense) / 100,
-          s.debtRepayments(s.txnsInMonth(m)).fold(0, (a, t) => a + t.amount) / 100,
+          s.debtRepaid(s.txnsInMonth(m)) / 100,
         ),
     ];
     final maxY = data.fold<double>(0, (mx, d) => [mx, d.$1, d.$2, d.$3].reduce((a, b) => a > b ? a : b));
@@ -686,18 +692,26 @@ AxisTitles _amountAxis(BuildContext context, double step) => AxisTitles(
 /// The month in plain words: what came in, what went out, and the difference.
 class _MonthSummary extends StatelessWidget {
   final int income, expense, repaid, days;
-  const _MonthSummary({required this.income, required this.expense, required this.repaid, required this.days});
+
+  /// The weekly party's own money handed to them: shown, not part of the difference.
+  final int handed;
+  const _MonthSummary({
+    required this.income,
+    required this.expense,
+    required this.repaid,
+    required this.handed,
+    required this.days,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final net = income - expense - repaid;
-    Widget row(String label, int v, {TxnKind? kind, String sign = '', bool bold = false}) => Padding(
+    Widget row(String label, int v, {TxnKind? kind, bool bold = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
           Expanded(child: Text(label, style: bold ? theme.textTheme.titleMedium : null)),
-          if (sign.isNotEmpty) Text(sign, style: TextStyle(color: kind == TxnKind.income ? incomeColor : expenseColor)),
           AmountText(v, kind: kind, style: bold ? theme.textTheme.titleMedium : null),
         ],
       ),
@@ -708,9 +722,9 @@ class _MonthSummary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            row('الدخل', income, kind: TxnKind.income, sign: '+ '),
-            row('المصروف', expense, kind: TxnKind.expense, sign: '− '),
-            row('سداد الديون', repaid, kind: TxnKind.expense, sign: '− '),
+            row('الدخل', income, kind: TxnKind.income),
+            row('المصروف', expense, kind: TxnKind.expense),
+            row('سداد الديون', repaid, kind: TxnKind.expense),
             const Divider(),
             Row(
               children: [
@@ -727,6 +741,11 @@ class _MonthSummary extends StatelessWidget {
               net >= 0 ? 'هذا ما زاد من مالك خلال الشهر.' : 'هذا ما نقص من مالك خلال الشهر.',
               style: theme.textTheme.bodySmall,
             ),
+            if (handed > 0) ...[
+              const SizedBox(height: 8),
+              row('سُلّم للعمل الحر', handed),
+              Text('مالهم الذي عندك: لا يُحسب من دخلك ولا يُخصم من الفرق.', style: theme.textTheme.bodySmall),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 16,

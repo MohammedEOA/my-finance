@@ -27,9 +27,11 @@ import 'package:my_finance/util/format.dart' show formatMoney;
 import 'package:my_finance/state/freelance.dart';
 import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/prefs.dart';
+import 'package:my_finance/state/reports.dart';
 import 'package:my_finance/ui/budgets_screen.dart';
 import 'package:my_finance/ui/feedback.dart';
 import 'package:my_finance/ui/freelance_screen.dart';
+import 'package:my_finance/ui/reports_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -163,7 +165,14 @@ void main() {
       dests: [Dest(id: 'd', locRaw: link, loc: const LatLng(21.4966, 39.2505, approx: true))],
     );
     m.trips.add(t);
-    await show(tester, s, m, Scaffold(body: SingleChildScrollView(child: SessionCard(trip: t))));
+    await show(
+      tester,
+      s,
+      m,
+      Scaffold(
+        body: SingleChildScrollView(child: SessionCard(trip: t)),
+      ),
+    );
     await tester.tap(find.byTooltip('الطريق إلى موقع الجلسة'));
     await settle(tester);
     expect(opened, [link]);
@@ -500,7 +509,14 @@ void main() {
     expect(OrderDraft.message.text.split(RegExp(r'\n+')), ['بدكير ومنكير', '200 ريال']);
     OrderDraft.message.clear();
     var typed = '';
-    await show(tester, s, m, Scaffold(body: FieldText(value: '', label: 'العنوان', onChanged: (v) => typed = v)));
+    await show(
+      tester,
+      s,
+      m,
+      Scaffold(
+        body: FieldText(value: '', label: 'العنوان', onChanged: (v) => typed = v),
+      ),
+    );
     await tester.enterText(find.byType(TextField), '[٣٠/١٢، ٢٠:٤٣] فلان: فيلا 12');
     expect(typed, 'فيلا 12');
     expect(find.text('فيلا 12'), findsOneWidget);
@@ -1512,6 +1528,75 @@ void main() {
     expect(find.textContaining('تمام الاسبوع: 160-(10×1)= 150'), findsOneWidget);
     expect(find.textContaining('150+200=350'), findsOneWidget);
     await shot(tester, 'week-card-2');
+  });
+
+  testWidgets('trip report: my income adds up to the freelance income of the app reports', (tester) async {
+    final (s, m) = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    final first = DateTime(now.year, now.month - 1); // last month
+    late final int recorded;
+    await tester.runAsync(() async {
+      final acc = s.accounts.first.id;
+      Future<void> add(String id, int no, int fee, DateTime at) async {
+        final t = Trip(
+          id: id,
+          no: no,
+          createdAt: at,
+          dests: [Dest(id: 'd$id', amount: 50000, fee: fee)],
+        );
+        t.fin = await s.recordTrip(t, acc, at: at);
+        t
+          ..done = true
+          ..doneAt = at;
+        m.trips.add(t);
+      }
+
+      await add('r1', 91, 10000, DateTime(first.year, first.month, 10, 20));
+      // One in the morning of the 1st: still the work day (and the month) before, in both.
+      await add('r2', 92, 7000, DateTime(first.year, first.month, 1, 1));
+      await add('r3', 93, 4000, DateTime(first.year, first.month + 1, 1, 1));
+      await s.saveFreelance(
+        total: 5000,
+        accountId: acc,
+        incomeCategoryId: s.categoriesOf(TxnKind.income).last.id, // not the usual category
+        date: DateTime(first.year, first.month, 12, 18),
+      );
+      recorded = s.freelanceIncome.where((t) => t.month == first).fold(0, (a, t) => a + t.amount);
+    });
+    expect(recorded, 19000);
+    await show(tester, s, m, const TripReportScreen());
+    await tester.tap(find.text('الشهر'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('الشهر السابق'));
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text('مجموع دخل العمل الحر (كما في التقارير)'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+    Finder row(String label, int v) => find.descendant(
+      of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+      matching: find.text(formatMoney(v)),
+    );
+    expect(row('دخلك من المشاوير (مندوب + الإضافي)', 14000), findsOneWidget);
+    expect(row('دخل عمل حر مسجّل بلا مشوار', 5000), findsOneWidget);
+    expect(row('مجموع دخل العمل الحر (كما في التقارير)', 19000), findsOneWidget);
+    expect(find.text('فرق المسجّل في العمل الحر'), findsNothing);
+    await shot(tester, 'trip-report-income');
+
+    // The app's reports: the same total, and the money handed to them apart from the debts.
+    final repaid = s.debtRepaid(s.txnsInMonth(now));
+    await tester.runAsync(() => s.payFreelanceWeek(20000, s.accounts.first.id, now));
+    await show(tester, s, m, const ReportsScreen());
+    expect(find.text('سُلّم للعمل الحر'), findsOneWidget);
+    expect(s.debtRepaid(s.txnsInMonth(now)), repaid, reason: 'their money is not a debt paid');
+    await shot(tester, 'reports-handed');
+    await tester.tap(find.byIcon(Icons.chevron_right).first);
+    await settle(tester);
+    await tester.scrollUntilVisible(find.textContaining('في يوم العمل'), 300, scrollable: vscroll);
+    expect(find.textContaining(formatMoney(19000)), findsWidgets);
+    await shot(tester, 'reports-freelance');
   });
 }
 

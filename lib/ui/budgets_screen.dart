@@ -109,8 +109,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       ),
     );
     // The freelance weekly party's money is apart from the debts: it is theirs, paid week by week.
-    final debtOut = p.debtsOut.where((x) => x.key != 'f').fold(0, (a, x) => a + x.actual);
-    final freelance = p.debtsOut.where((x) => x.key == 'f').fold(0, (a, x) => a + x.actual);
+    final debtOut = p.ownDebts.fold(0, (a, x) => a + x.actual);
+    final freelance = p.debtsOutLeft - p.ownDebts.fold<int>(0, (a, x) => a + x.left);
     final debtIn = p.debtsIn.fold(0, (a, x) => a + x.actual);
     final inc = p.income.fold(0, (a, x) => a + x.expected);
     final exp = p.expenses.fold(0, (a, x) => a + x.actual);
@@ -242,7 +242,6 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                                 if (debtIn > 0) row('ديون تُسدَّد لك', debtIn, color: incomeColor),
                                 row('المصروفات المتوقعة لكامل الشهر', exp, color: expenseColor),
                                 if (debtOut > 0) row('أقساط وديون عليك', debtOut, color: expenseColor),
-                                if (freelance > 0) row('مستحق العمل الحر (الأسبوعي)', freelance, color: expenseColor),
                                 const Divider(),
                                 row(
                                   p.net >= 0 ? 'يتبقى لك من هذا الشهر' : 'العجز في هذا الشهر',
@@ -261,12 +260,13 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                                   p.expensesLeft,
                                   color: expenseColor,
                                 ),
-                                if (p.debtsOutLeft > 0)
+                                if (p.debtsOutLeft - freelance > 0)
                                   row(
                                     current ? '− الأقساط القادمة المتوقعة' : '− الأقساط',
-                                    p.debtsOutLeft,
+                                    p.debtsOutLeft - freelance,
                                     color: expenseColor,
                                   ),
+                                if (freelance > 0) row('− مستحق العمل الحر (الأسبوعي)', freelance, color: expenseColor),
                                 const Divider(),
                                 row(
                                   '= الرصيد المتوقع في نهاية الشهر',

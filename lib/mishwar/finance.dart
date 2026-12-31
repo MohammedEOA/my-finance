@@ -227,6 +227,23 @@ extension TripMoney on AppState {
   }
 }
 
+/// The freelance income of a period, as the app's reports count it.
+/// [trips]: recorded from trips; [others]: receipts and incomes without a trip.
+typedef FreelanceIncomeSum = ({int trips, int others});
+
+extension TripIncome on AppState {
+  /// Income dated from the day of [from] to the day before [to].
+  FreelanceIncomeSum freelanceIncomeIn(DateTime from, DateTime to) {
+    final a = DateTime(from.year, from.month, from.day), b = DateTime(to.year, to.month, to.day);
+    var trips = 0, others = 0;
+    for (final t in freelanceIncome) {
+      if (t.date.isBefore(a) || !t.date.isBefore(b)) continue;
+      t.id.startsWith('fl-') && t.note.startsWith(tripNotePrefix) ? trips += t.amount : others += t.amount;
+    }
+    return (trips: trips, others: others);
+  }
+}
+
 /// Checks each finished trip against what is in the freelance records.
 extension TripCheck on AppState {
   /// Trips of [list] whose freelance record is gone or no longer matches, with why.

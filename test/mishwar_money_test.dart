@@ -15,7 +15,9 @@ import 'package:my_finance/mishwar/parser.dart';
 import 'package:my_finance/mishwar/smart.dart';
 import 'package:my_finance/mishwar/store.dart';
 import 'package:my_finance/state/app_state.dart';
+import 'package:my_finance/state/forecast.dart';
 import 'package:my_finance/state/freelance.dart';
+import 'package:my_finance/state/reports.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -992,5 +994,44 @@ void main() {
     expect(Specialist.fromJson(m.specialists.single.toJson()).cashParts, {'s2': 3000});
     await s.recordTrip(t, cash, at: t.createdAt);
     expect(s.freelanceReceipts.single.secondPart, 3000, reason: 'only the cash part is paid on the spot');
+  });
+
+  test('the freelance money handed over is not a debt paid, in the reports and the budget', () async {
+    final now = DateTime.now();
+    final t = trip();
+    t.fin = await s.recordTrip(t, cash);
+    t.done = true;
+    final who = s.freelanceWeekly;
+    final d = s.freelanceDebt()!;
+    final before = s.planFor(now);
+    await s.payFreelanceWeek(5000, cash, now);
+    await s.payFreelanceWeek(1000, cash, now, cost: 'مناديل');
+    expect(s.debtRepaid(s.txns), 0);
+    expect(s.freelanceHanded(s.txns), 6000);
+    expect(s.planFor(now).net, before.net);
+    expect(s.planFor(now).ownDebts.where((x) => x.done > 0), isEmpty);
+
+    // A debt of mine to the same person: what pays it is a debt paid, only what is above it isn't.
+    await s.addToDebt(d, 2000, cash, now, 'سلفة', id: 'add-${d.id}-loan');
+    await s.addPayment(s.debt(d.id)!, 3000, cash, now, '');
+    expect(s.debtRepaid(s.txns), 2000);
+    expect(s.repaymentsByPerson(s.txns).single.key, who);
+    expect(s.freelanceHanded(s.txns), 7000);
+    expect(s.freelanceWeeks().fold(0, (a, w) => a + w.paid), 7000);
+
+    // A finished month saved when the freelance money was still among the debts paid.
+    final m = DateTime(now.year, now.month);
+    final saved = {
+      '${m.year}-${m.month.toString().padLeft(2, '0')}': MonthPlan(
+        m,
+        const [],
+        const [],
+        [PlanLine(who, 9000, done: 9000, basis: 'دين', debtId: d.id, key: 'd:${d.id}')],
+        const [],
+        0,
+      ),
+    };
+    final x = s.pastBudget(m, saved).plan.debtsOut.single;
+    expect((x.expected, x.done), (2000, 2000));
   });
 }

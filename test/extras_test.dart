@@ -1179,7 +1179,7 @@ void main() {
     );
     await s.addPayment(s.debt('d1')!, 30000, acc, DateTime(now.year, now.month - 1, 10), '');
     await s.addPayment(s.debt('d1')!, 20000, acc, now, '');
-    expect(s.debtRepayments(s.txnsInMonth(now)).single.amount, 20000);
+    expect(s.debtRepayments(s.txnsInMonth(now)).single.$2, 20000);
     expect(s.repaymentsByPerson(s.txns).single.value, 50000);
     expect(s.debtsAt(DateTime(now.year, now.month - 2, 4)).$1, 0);
     expect(s.debtsAt(DateTime(now.year, now.month - 2, 20)).$1, 90000);

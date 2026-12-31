@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../../i18n/widgets.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../state/app_state.dart';
@@ -77,8 +78,16 @@ class _TripReportScreenState extends State<TripReportScreen> {
           ? now.add(const Duration(days: 1))
           : TripMoney.weekOfMoment(now).add(Duration(days: 7 * (_back + 1), hours: 4)),
     ),
-    _Period.month => (DateTime(now.year, now.month + _back), DateTime(now.year, now.month + _back + 1)),
-    _Period.custom => (_custom!.start, DateTime(_custom!.end.year, _custom!.end.month, _custom!.end.day + 1)),
+    // A work day ends at 4 am, as in the freelance records: a trip after
+    // midnight on the 1st belongs to the month before in both.
+    _Period.month => (
+      DateTime(freelanceWorkDay(now).year, freelanceWorkDay(now).month + _back, 1, 4),
+      DateTime(freelanceWorkDay(now).year, freelanceWorkDay(now).month + _back + 1, 1, 4),
+    ),
+    _Period.custom => (
+      DateTime(_custom!.start.year, _custom!.start.month, _custom!.start.day, 4),
+      DateTime(_custom!.end.year, _custom!.end.month, _custom!.end.day + 1, 4),
+    ),
     _Period.all => (DateTime(2000), now.add(const Duration(days: 1))),
   };
 
@@ -103,6 +112,8 @@ class _TripReportScreenState extends State<TripReportScreen> {
     double km(double Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
     String kmText(double v) => '${v.toStringAsFixed(1)} كم';
     int sum(int Function(Trip) f) => list.fold(0, (a, t) => a + f(t));
+    final mine = sum((t) => t.fees + t.rates.bonus);
+    final income = app.freelanceIncomeIn(from, to);
     final theme = Theme.of(context);
     // A week shows all its seven days, even the ones still to come.
     final buckets = tripBuckets(
@@ -229,7 +240,14 @@ class _TripReportScreenState extends State<TripReportScreen> {
                     _row('عدد المشاوير', '${list.length}'),
                     _row('عدد الجلسات', '${list.fold(0, (a, t) => a + t.dests.length)}'),
                     _row('الكاش المستلم', formatMoney(sum((t) => t.collected))),
-                    _row('دخلك (مندوب + الإضافي)', formatMoney(sum((t) => t.fees + t.rates.bonus)), bold: true),
+                    _row('دخلك من المشاوير (مندوب + الإضافي)', formatMoney(mine), bold: true),
+                    if (income.trips != mine) _row('فرق المسجّل في العمل الحر', formatMoney(income.trips - mine)),
+                    if (income.others != 0) _row('دخل عمل حر مسجّل بلا مشوار', formatMoney(income.others)),
+                    _row(
+                      'مجموع دخل العمل الحر (كما في التقارير)',
+                      formatMoney(income.trips + income.others),
+                      bold: true,
+                    ),
                     _row('للمختصين', formatMoney(sum((t) => t.allSpecs))),
                   ],
                 ),

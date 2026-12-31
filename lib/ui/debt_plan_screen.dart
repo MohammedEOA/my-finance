@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
@@ -126,7 +127,8 @@ class _DebtPlanScreenState extends State<DebtPlanScreen> {
                         children: [
                           Text(
                             DateFormat(
-                              months[k].year == DateTime.now().year ? 'MMMM' : 'MMMM y', uiLocale,
+                              months[k].year == DateTime.now().year ? 'MMMM' : 'MMMM y',
+                              uiLocale,
                             ).format(months[k]),
                           ),
                           Text(
@@ -448,7 +450,8 @@ class _BudgetCard extends StatelessWidget {
     int sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.actual);
     final income = p.incomeTotal;
     final spend = sum(p.expenses);
-    final debts = sum(p.debtsOut);
+    final debts = sum(p.ownDebts);
+    final freelance = sum(p.debtsOut) - debts;
     final end = p.endBalance;
     final share = income > 0 ? (debts * 100 / income).round() : null;
     Widget row(String label, int v, {Color? color, bool bold = false}) => Padding(
@@ -476,6 +479,7 @@ class _BudgetCard extends StatelessWidget {
             row('الدخل المتوقع', income, color: incomeColor),
             row('المصروفات والفواتير', spend, color: expenseColor),
             row('سداد الديون', debts, color: expenseColor),
+            if (freelance > 0) row('مستحق العمل الحر (الأسبوعي)', freelance, color: expenseColor),
             const Divider(height: 12),
             row(
               index == 0 ? 'يتبقى في نهاية الشهر' : 'يتبقى في نهاية الشهر (مع ما قبله)',

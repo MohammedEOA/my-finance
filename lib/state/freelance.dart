@@ -322,6 +322,36 @@ extension Freelance on AppState {
     return out;
   }
 
+  /// What of each payment to the weekly party handed them their own money
+  /// (transaction id → amount): not a debt of mine, and never my income when
+  /// it came. Payments tagged by week or for a freelance expense count whole;
+  /// others first pay the part of the debt that is not from freelance, and
+  /// what is above it counts here.
+  Map<String, int> freelanceShares() {
+    final who = freelanceWeekly;
+    final out = <String, int>{};
+    if (who.isEmpty) return out;
+    for (final d in debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who)) {
+      final list = txnsOfDebt(d.id);
+      final held = list.where((t) => isFreelanceHeld(d, t)).fold<int>(0, (a, t) => a + t.amount);
+      var otherLeft = d.amount - held < 0 ? 0 : d.amount - held;
+      final pays = list.where((t) => t.kind == d.paymentKind && !t.id.contains('-flr')).toList()
+        ..sort((a, b) => a.date.compareTo(b.date));
+      for (final t in pays) {
+        final take = isFreelancePayment(t) ? 0 : (t.amount < otherLeft ? t.amount : otherLeft);
+        otherLeft -= take;
+        if (t.amount > take) out[t.id] = t.amount - take;
+      }
+    }
+    return out;
+  }
+
+  /// Handed to the weekly party in [list] (their own money, weekly).
+  int freelanceHanded(Iterable<Txn> list) {
+    final shares = freelanceShares();
+    return list.fold(0, (a, t) => a + (shares[t.id] ?? 0));
+  }
+
   /// The weekly party's account week by week (Saturday to Thursday), oldest
   /// first. A week's [FreelanceWeek.left] is what is still owed for it.
   List<FreelanceWeek> freelanceWeeks() {
@@ -332,17 +362,12 @@ extension Freelance on AppState {
     final targeted = <(Txn, DateTime)>[];
     final arrears = <(Txn, DateTime)>[];
     final loose = <(Txn, int)>[];
+    final shares = freelanceShares();
     for (final d in debts.where((d) => d.direction == DebtDirection.iOwe && d.person == who)) {
       final list = txnsOfDebt(d.id);
-      var base = d.amount;
       for (final t in list) {
-        if (isFreelanceHeld(d, t)) {
-          at(t.date).held += t.amount;
-          base -= t.amount;
-        }
+        if (isFreelanceHeld(d, t)) at(t.date).held += t.amount;
       }
-      // Payments that are not freelance first pay the rest of the debt; what is above that counts here.
-      var otherLeft = base < 0 ? 0 : base;
       final pays = list.where((t) => t.kind == d.paymentKind).toList()..sort((a, b) => a.date.compareTo(b.date));
       for (final t in pays) {
         if (t.id.contains('-flr')) {
@@ -350,12 +375,8 @@ extension Freelance on AppState {
         } else if (_weekTag.firstMatch(t.id) case final m?) {
           final day = DateTime.parse(m.group(2)!);
           (m.group(1) == 'wk' ? targeted : arrears).add((t, freelanceWeekOf(day)));
-        } else if (isFreelancePayment(t)) {
-          loose.add((t, t.amount));
-        } else {
-          final take = t.amount < otherLeft ? t.amount : otherLeft;
-          otherLeft -= take;
-          if (t.amount > take) loose.add((t, t.amount - take));
+        } else if (shares[t.id] case final share?) {
+          loose.add((t, share));
         }
       }
     }
@@ -569,6 +590,17 @@ extension Freelance on AppState {
       if (d != null) return d;
     }
     return null;
+  }
+
+  /// Every income of mine from the freelance work: a receipt's or a trip's
+  /// whatever category it was saved in, and what was added in its category.
+  /// The app's reports and the trips' report both count these.
+  List<Txn> get freelanceIncome {
+    final cat = freelanceIncomeCategory;
+    return [
+      for (final t in txns)
+        if (t.kind == TxnKind.income && (t.id.startsWith('fl-') || cat != null && t.categoryId == cat)) t,
+    ];
   }
 
   String? get freelanceIncomeCategory {

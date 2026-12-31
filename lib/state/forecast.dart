@@ -112,8 +112,15 @@ class MonthPlan {
   int get incomeTotal => _sum(income) + _sum(debtsIn);
   int get outTotal => _sum(expenses) + _sum(debtsOut);
 
+  /// Debts of mine only: the freelance money (`f`) is the weekly party's own,
+  /// never counted in the income, so handing it over takes nothing from the month.
+  List<PlanLine> get ownDebts => [
+    for (final x in debtsOut)
+      if (x.key != 'f') x,
+  ];
+
   /// The month's whole income less all its spending and debt payments.
-  int get net => incomeTotal - outTotal;
+  int get net => incomeTotal - _sum(expenses) - _sum(ownDebts);
 
   int get endBalance => startBalance + _left(income) + _left(debtsIn) - _left(expenses) - _left(debtsOut);
 
@@ -251,7 +258,7 @@ extension Forecast on AppState {
           m,
           fix(kept.income, TxnKind.income),
           fix(kept.expenses, TxnKind.expense),
-          kept.debtsOut,
+          _ownDebtsOf(kept, m),
           kept.debtsIn,
           kept.startBalance,
         ),
@@ -282,6 +289,25 @@ extension Forecast on AppState {
       ),
       saved: false,
     );
+  }
+
+  /// A saved month's debts without the freelance money: months saved before
+  /// it was apart had it among the debts paid.
+  List<PlanLine> _ownDebtsOf(MonthPlan kept, DateTime m) {
+    final who = freelanceWeekly;
+    final parts = debtRepayments(txnsInMonth(m));
+    final out = <PlanLine>[];
+    for (final x in kept.ownDebts) {
+      if (who.isEmpty || debt(x.debtId)?.person != who) {
+        out.add(x);
+        continue;
+      }
+      final done = parts.where((p) => p.$1.debtId == x.debtId).fold(0, (a, p) => a + p.$2);
+      final expected = x.done > done ? x.expected - (x.done - done) : x.expected;
+      if (expected <= 0 && done == 0) continue;
+      out.add(PlanLine(x.name, expected, done: done, basis: x.basis, debtId: x.debtId, key: x.key));
+    }
+    return out;
   }
 
   static bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month;
@@ -701,11 +727,13 @@ extension Forecast on AppState {
     // This month: what was already paid (or received) on each debt.
     final paid = <String, int>{};
     if (current) {
+      final shares = freelanceShares();
       for (final t in txnsInMonth(m)) {
         final d = debt(t.debtId);
         if (d == null || d.trust || t.id.contains('-fl2-') || t.id.contains('-flr') || t.id.contains('-in2-')) continue;
         if (t.kind != (d.direction == DebtDirection.iOwe ? TxnKind.debtOut : TxnKind.debtIn)) continue;
-        paid[d.id] = (paid[d.id] ?? 0) + t.amount;
+        // The freelance money handed to the weekly party is theirs, not a debt paid.
+        paid[d.id] = (paid[d.id] ?? 0) + t.amount - (shares[t.id] ?? 0);
       }
     }
     for (final d in debts) {
