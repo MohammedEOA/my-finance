@@ -304,6 +304,9 @@ class PriceRunner extends ChangeNotifier {
   final _over = <String>{};
   int get doneItems => _over.length;
 
+  /// The space whose list was searched last.
+  String spaceId = '';
+
   /// Says the basket search is over (a notification when the app is in the background).
   void Function(String title, String body)? onFinished;
 

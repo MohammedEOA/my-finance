@@ -3,14 +3,15 @@ package com.mohammedeoa.my_finance
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import es.antonborri.home_widget.HomeWidgetLaunchIntent
 
 // Keeps the app working while it compares prices, so the search goes on after
 // the person leaves the app or turns the screen off. The search itself runs in
@@ -67,9 +68,8 @@ class PriceSearchService : Service() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(c)
             }
-            c.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
-                b.setContentIntent(PendingIntent.getActivity(c, ID, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            }
+            // Opens the page of the prices, where the search shows how far it is.
+            b.setContentIntent(HomeWidgetLaunchIntent.getActivity(c, MainActivity::class.java, Uri.parse("mali://prices")))
             return b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle(title).setContentText(text)
                 .setOngoing(true).setOnlyAlertOnce(true).build()
         }

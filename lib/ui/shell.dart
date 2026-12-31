@@ -24,6 +24,7 @@ import 'budgets_screen.dart';
 import 'debts_screen.dart';
 import 'home_screen.dart';
 import 'more_screen.dart';
+import 'price_hunt_screen.dart';
 import 'purchases_screen.dart';
 import 'reports_screen.dart';
 import 'freelance_screen.dart';
@@ -181,6 +182,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (p == null || !mounted) return;
     Reminders.tapped.value = null;
     Navigator.of(context).popUntil((r) => r.isFirst);
+    if (p.startsWith('prices')) return _openPrices(p.contains(':') ? p.substring(p.indexOf(':') + 1) : '');
     if (p.startsWith('shop:')) {
       // A family request: show that space's shopping list.
       final space = p.substring(5);
@@ -212,6 +214,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
+  /// The prices found for the shopping list of [space].
+  void _openPrices(String space) {
+    final s = context.read<AppState>();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    if (space.isNotEmpty && space != s.listSpaceId && s.listSpaces.any((x) => x.id == space)) s.selectListSpace(space);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PriceBasketScreen()));
+  }
+
   static Widget _screen(NavTab t) => switch (t) {
     NavTab.txns => const TxnsScreen(),
     NavTab.debts => const DebtsScreen(),
@@ -239,6 +249,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _openSms(uri.queryParameters['id']);
       return;
     }
+    if (uri.host == 'prices') return _openPrices(PriceRunner.instance.spaceId);
     if (uri.host == 'shop') {
       Navigator.of(context).popUntil((r) => r.isFirst);
       purchasesTab.value = 0;

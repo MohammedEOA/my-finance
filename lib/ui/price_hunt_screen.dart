@@ -1156,7 +1156,9 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
         if (all || _mem.best(r.$2.key) == null) r.$2,
     ];
     if (wants.isEmpty || first.isEmpty) return;
-    _run.onFinished = (title, body) => s.onAlert?.call(title, body);
+    // Tapping the notification opens this page, on the list that was searched.
+    final space = _run.spaceId = s.listSpaceId;
+    _run.onFinished = (title, body) => s.onAlert?.call(title, body, 'prices:$space');
     _run.huntAll(
       wants,
       first,
