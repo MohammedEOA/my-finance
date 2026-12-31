@@ -821,13 +821,21 @@ class AppState extends ChangeNotifier with FinanceQueries {
           .where((t) => t.kind == TxnKind.expense && t.categoryId == categoryId && !isAdjustment(t))
           .fold(0, (s, t) => s + t.amount);
 
-  /// A category's limit in [month]: the one set for every month, unless an
-  /// amount was written for that month only, higher or lower (null: no limit).
+  /// A category's limit in [month] (null: no limit): the one set for every
+  /// month, unless the month has an amount of its own. Everything that
+  /// compares spending with a limit asks here.
   int? limitIn(String? categoryId, DateTime month) {
     final limit = budgetFor(categoryId)?.amount;
-    if (limit == null) return null;
-    final key = 'c:$categoryId';
-    return planFixedMonthOnly(key, month) ? planFixed(key, month) ?? limit : limit;
+    return limit == null ? null : limitOver(limit, 'c:$categoryId', month);
+  }
+
+  /// [limit] as it stands in [month]: an amount written for that month only
+  /// wins, higher or lower. One written «from a month on» wins only when
+  /// higher (a lower one is what is expected to be spent, not the ceiling).
+  int limitOver(int limit, String key, DateTime month) {
+    final v = planFixed(key, month);
+    if (v == null) return limit;
+    return planFixedMonthOnly(key, month) || v > limit ? v : limit;
   }
 
   /// Budgets at or above 80% this month, most used first.
@@ -2021,7 +2029,10 @@ class AppState extends ChangeNotifier with FinanceQueries {
       if (have.contains(p.name.trim())) continue;
       final wish = wishlist.where((w) => w.name.trim() == p.name.trim() && !specs.any((x) => x.wishId == w.id));
       final id = newId();
-      await _db.setMeta('spec:$id', SpecProduct.fromJson({...p.toJson(), 'id': id, 'wishId': ?wish.firstOrNull?.id}).encode());
+      await _db.setMeta(
+        'spec:$id',
+        SpecProduct.fromJson({...p.toJson(), 'id': id, 'wishId': ?wish.firstOrNull?.id}).encode(),
+      );
       n++;
     }
     await _afterLocalChange();

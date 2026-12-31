@@ -557,6 +557,47 @@ void main() {
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/budget_lines.png'));
   });
 
+  testWidgets('budget: within the month own amount nothing shows red, though above the usual limit', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    final cat = s.categoriesOf(TxnKind.expense).first;
+    await tester.runAsync(() async {
+      await s.saveBudget(Budget(id: 'b', categoryId: cat.id, amount: 100000));
+      await s.saveTxn(
+        Txn(
+          id: 'big',
+          kind: TxnKind.expense,
+          amount: 150000,
+          accountId: s.accounts.first.id,
+          categoryId: cat.id,
+          date: now,
+        ),
+      );
+    });
+    Future<void> open(int? amount, String shot) async {
+      await tester.runAsync(() => s.setPlanFixed('c:${cat.id}', amount, month: now, onlyThis: true));
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, s, const BudgetsScreen());
+      await tester.scrollUntilVisible(
+        find.text('المصروفات حسب التصنيف'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('المصروفات حسب التصنيف'));
+      await tester.pumpAndSettle();
+      if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$shot.png'));
+    }
+
+    final red = find.byWidgetPredicate((w) => w is Container && w.color == expenseColor);
+    await open(null, 'budget_over');
+    expect(red, findsWidgets);
+    expect(find.textContaining('تجاوزت الحد'), findsWidgets);
+    await open(200000, 'budget_exception');
+    expect(red, findsNothing);
+    expect(find.textContaining('تجاوزت'), findsNothing);
+  });
+
   testWidgets('expected page: each expense category has its limit beside the expected, saved together', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     final cats = s.categoriesOf(TxnKind.expense);

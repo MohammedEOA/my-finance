@@ -226,21 +226,25 @@ extension Forecast on AppState {
     if (kept != null) {
       // What each category really took, to the month's last operation (the
       // budget was saved when the app was last opened in the month).
+      PlanLine really(PlanLine x, TxnKind kind) {
+        // The limit then, or the month's own amount over it.
+        final limit = x.limit == null ? null : limitOver(x.limit!, x.key, m);
+        final own = limit != null && limit == planFixed(x.key, m);
+        return PlanLine(
+          x.name,
+          own ? limit : x.expected,
+          done: _doneIn(x.categoryId!, kind, m),
+          basis: x.basis,
+          categoryId: x.categoryId,
+          debtId: x.debtId,
+          limit: limit,
+          average: x.average,
+          key: x.key,
+        );
+      }
+
       List<PlanLine> fix(List<PlanLine> l, TxnKind kind) => [
-        for (final x in l)
-          x.categoryId == null || !x.key.startsWith('c:')
-              ? x
-              : PlanLine(
-                  x.name,
-                  x.expected,
-                  done: _doneIn(x.categoryId!, kind, m),
-                  basis: x.basis,
-                  categoryId: x.categoryId,
-                  debtId: x.debtId,
-                  limit: x.limit,
-                  average: x.average,
-                  key: x.key,
-                ),
+        for (final x in l) x.categoryId == null || !x.key.startsWith('c:') ? x : really(x, kind),
       ];
       return PastBudget(
         MonthPlan(
@@ -723,7 +727,8 @@ extension Forecast on AppState {
     // Amounts set by hand win over what was worked out.
     List<PlanLine> fixed(List<PlanLine> l, {bool keepBaseline = false}) => [
       for (final x in l)
-        if (planFixed(x.key, m) case final v?) x.withExpected(v, keepBaseline: keepBaseline) else x,
+        // An amount that is the month's limit stays as written when spending passes it.
+        if (planFixed(x.key, m) case final v?) x.withExpected(v, keepBaseline: keepBaseline || v == x.limit) else x,
     ];
     return MonthPlan(
       m,

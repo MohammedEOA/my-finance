@@ -445,7 +445,7 @@ class _BudgetCard extends StatelessWidget {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
     final p = s.plans(count: index + 1).last;
-    int sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.expected);
+    int sum(List<PlanLine> l) => l.fold(0, (a, x) => a + x.actual);
     final income = p.incomeTotal;
     final spend = sum(p.expenses);
     final debts = sum(p.debtsOut);

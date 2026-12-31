@@ -103,10 +103,49 @@ void main() {
     expect(s.limitIn(cat, now), 0);
     expect(s.budgetsNearLimit(), hasLength(1));
 
-    // An expected amount for every coming month is not an exception: the limit stays.
+    // Written from this month on: counts when higher; a lower one is only what is expected.
     await s.setPlanFixed('c:$cat', null, month: now, onlyThis: true);
     await s.setPlanFixed('c:$cat', 300000, month: now);
+    expect(s.limitIn(cat, now), 300000);
+    expect(s.limitIn(cat, DateTime(now.year, now.month - 1)), 100000);
+    await s.setPlanFixed('c:$cat', 60000, month: now);
     expect(s.limitIn(cat, now), 100000);
+  });
+
+  test('the month own amount drives the plan line, the hints and the finished month', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final now = DateTime.now();
+    await s.saveBudget(Budget(id: newId(), categoryId: cat, amount: 100000));
+    await s.saveTxn(expense(150000, cat));
+    PlanLine line() => s.planFor(now).expenses.firstWhere((l) => l.key == 'c:$cat');
+    bool warned() => s.budgetHints([s.planFor(now)]).any((h) => h.text.contains('تجاوزت حد'));
+    expect(line().over, 50000);
+    for (final only in [true, false]) {
+      await s.setPlanFixed('c:$cat', 200000, month: now, onlyThis: only);
+      expect((line().expected, line().limit, line().over), (200000, 200000, 0), reason: 'only: $only');
+      expect(warned(), isFalse);
+      if (only) await s.setPlanFixed('c:$cat', null, month: now, onlyThis: true);
+    }
+    // Over the month's own amount: it stays as written, so the bars show the excess.
+    await s.setPlanFixed('c:$cat', 120000, month: now, onlyThis: true);
+    expect((line().expected, line().over, line().actual), (120000, 30000, 150000));
+    expect(warned(), isTrue);
+
+    // A finished month saved with the fixed limit reads its own amount too.
+    final last = DateTime(now.year, now.month - 1);
+    final saved = {
+      '${last.year}-${last.month.toString().padLeft(2, '0')}': MonthPlan(
+        last,
+        const [],
+        [PlanLine('x', 100000, basis: 'حد', categoryId: cat, limit: 100000, key: 'c:$cat')],
+        const [],
+        const [],
+        0,
+      ),
+    };
+    await s.setPlanFixed('c:$cat', 170000, month: last, onlyThis: true);
+    final x = s.pastBudget(last, saved).plan.expenses.single;
+    expect((x.expected, x.limit), (170000, 170000));
   });
 
   test('a lower amount for the month alerts before the limit', () async {
@@ -756,7 +795,14 @@ void main() {
     for (final id in ['a', 'b']) {
       await s.saveAccount(Account(id: id, name: id, type: AccountType.bank, openingBalance: 100000, color: 0));
     }
-    final transfer = Txn(id: 'future-fee', kind: TxnKind.transfer, amount: 5000, accountId: 'a', toAccountId: 'b', date: date);
+    final transfer = Txn(
+      id: 'future-fee',
+      kind: TxnKind.transfer,
+      amount: 5000,
+      accountId: 'a',
+      toAccountId: 'b',
+      date: date,
+    );
     await s.saveTxn(transfer.withMonth(DateTime(2026, 12)));
     expect(s.sumOf(s.txnsInMonth(DateTime(2026, 11)), TxnKind.expense), 0);
     expect(s.sumOf(s.txnsInMonth(DateTime(2026, 12)), TxnKind.expense), 58);
@@ -772,9 +818,14 @@ void main() {
   test('deleting a debt restores the linked balance including its bank fee', () async {
     final date = DateTime(2026, 11, 28);
     const id = 'debt-with-fee';
-    await s.saveAccount(const Account(id: 'bank', name: 'بنك', type: AccountType.bank, openingBalance: 10000, color: 0));
-    await s.saveDebt(Debt(id: id, direction: DebtDirection.iOwe, person: 'أحمد', amount: 3000,
-      mode: DebtMode.lump, startDate: date), const [], accountId: 'bank');
+    await s.saveAccount(
+      const Account(id: 'bank', name: 'بنك', type: AccountType.bank, openingBalance: 10000, color: 0),
+    );
+    await s.saveDebt(
+      Debt(id: id, direction: DebtDirection.iOwe, person: 'أحمد', amount: 3000, mode: DebtMode.lump, startDate: date),
+      const [],
+      accountId: 'bank',
+    );
     await s.addPayment(s.debt(id)!, 1000, 'bank', date, '', fee: true);
     expect(s.balanceOf('bank'), 11942);
     await s.deleteDebt(id);
@@ -1020,14 +1071,25 @@ void main() {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final now = DateTime.now();
     final due = DateTime(now.year, now.month, 1);
-    await s.saveRecurring(Recurring(
-      id: 'partial-excess', kind: TxnKind.expense, amount: 100000, accountId: acc, categoryId: cat,
-      frequency: Frequency.monthly, startDate: due, nextDate: due, endDate: due,
-      confirm: true, fromCategory: true,
-    ));
+    await s.saveRecurring(
+      Recurring(
+        id: 'partial-excess',
+        kind: TxnKind.expense,
+        amount: 100000,
+        accountId: acc,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        endDate: due,
+        confirm: true,
+        fromCategory: true,
+      ),
+    );
     await s.payBillPartly(s.recurring.single, 40000, paidOn: due);
-    await s.saveTxn(Txn(id: 'category-expense', kind: TxnKind.expense, amount: 70000,
-      accountId: acc, categoryId: cat, date: due));
+    await s.saveTxn(
+      Txn(id: 'category-expense', kind: TxnKind.expense, amount: 70000, accountId: acc, categoryId: cat, date: due),
+    );
     expect(s.billExtra(s.recurring.single), 10000);
     await s.markBillPaid(s.recurring.single);
     expect(s.recurring.single.active, isFalse);
