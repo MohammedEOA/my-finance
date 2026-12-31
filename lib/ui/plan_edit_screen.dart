@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
@@ -75,7 +76,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
     _income = rows(p.income, TxnKind.income);
     _expense = rows(p.expenses, TxnKind.expense);
     for (final c in s.categoriesOf(TxnKind.expense)) {
-      final v = s.budgetFor(c.id)?.amount ?? 0;
+      final v = s.standingLimit(c.id, widget.month) ?? 0;
       _limitStart[c.id] = v;
       _limits[c.id] = TextEditingController(text: v == 0 ? '' : formatMoney(v, withCurrency: false, mask: false));
     }
@@ -108,9 +109,6 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
 
   Future<void> _save() async {
     final s = context.read<AppState>();
-    for (final k in _changed.toList()) {
-      await s.setPlanFixed(k, _value(k), month: widget.month, onlyThis: _onlyThis);
-    }
     for (final c in _limitsChanged.toList()) {
       final old = s.budgetFor(c);
       final v = _limit(c);
@@ -119,6 +117,10 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
       } else {
         await s.saveBudget(Budget(id: old?.id ?? newId(), categoryId: c, amount: v));
       }
+    }
+    // After the limits: a new limit clears an amount written before it, not one written now.
+    for (final k in _changed.toList()) {
+      await s.setPlanFixed(k, _value(k), month: widget.month, onlyThis: _onlyThis);
     }
     if (mounted) Navigator.of(context).pop();
   }
@@ -294,7 +296,7 @@ class _PlanEditScreenState extends State<PlanEditScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'اكتب المتوقع لكل بند بالريال، أو اضغط أحد المبلغين تحته ليُكتب: «المتوسط» منذ أول إدخال إلى اليوم، و«الشهر السابق». يُحفظ ما غيّرته فقط.\n«الحد» للمصروفات سقف ثابت لكل الأشهر (التنبيه عند 80% و100%)، واتركه فارغاً بلا حد. وإذا كتبت مبلغاً لشهر معين صار هو حدّه. و«المتوقع» لهذا الشهر أو القادمة حسب اختيارك أعلاه.',
+              'اكتب المتوقع لكل بند بالريال، أو اضغط أحد المبلغين تحته ليُكتب: «المتوسط» منذ أول إدخال إلى اليوم، و«الشهر السابق». يُحفظ ما غيّرته فقط.\n«الحد» للمصروفات سقف ثابت لكل الأشهر (التنبيه عند 80% و100%)، واتركه فارغاً بلا حد. وإذا كتبت لتصنيف له حد مبلغاً متوقعاً صار هو حدّه، لهذا الشهر أو القادمة حسب اختيارك. و«المتوقع» لهذا الشهر أو القادمة حسب اختيارك أعلاه.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),

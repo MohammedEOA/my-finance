@@ -491,7 +491,12 @@ extension Forecast on AppState {
   /// the latest «from this month on» at or before it (null: worked out).
   int? planFixed(String key, DateTime month) {
     final only = prefs['plan_${key}_${_monthKey(month)}'];
-    if (only != null) return int.tryParse(only);
+    return only != null ? int.tryParse(only) : planFixedFrom(key, month);
+  }
+
+  /// The amount set by hand «from a month on» as it stands in [month], a
+  /// single month's own amount aside.
+  int? planFixedFrom(String key, DateTime month) {
     final at = _monthKey(month);
     String? best, value = prefs['plan_$key']; // from before «from this month on» existed: every month
     final prefix = 'plan_${key}_from_';
@@ -520,6 +525,21 @@ extension Forecast on AppState {
     final before = planFixed(key, DateTime(month.year, month.month - 1)) != null;
     if (amount != null || before) await setPref('plan_${key}_from_$at', amount?.toString() ?? 'auto');
     if (amount == null && !before) await setPref('plan_$key', null);
+  }
+
+  /// Drops a line's amount written «from a month on», for [month] and after it
+  /// (the months before keep theirs, and so does an amount for one month only).
+  Future<void> clearPlanFrom(String key, DateTime month) async {
+    final at = _monthKey(month), prefix = 'plan_${key}_from_';
+    final from = [
+      for (final k in prefs.keys)
+        if (k.startsWith(prefix)) k,
+    ];
+    if (from.isEmpty && !prefs.containsKey('plan_$key')) return;
+    for (final k in from) {
+      if (k.substring(prefix.length).compareTo(at) >= 0) await setPref(k, null);
+    }
+    await setPref('$prefix$at', 'auto');
   }
 
   /// Whether a line's amount is set for [month] only.
@@ -820,7 +840,7 @@ extension Forecast on AppState {
     }
     // A limit far above what is really spent.
     for (final l in cur.expenses.where((l) => l.limit != null && l.average > 0)) {
-      final limit = budgetFor(l.categoryId)?.amount ?? 0; // the every-month one, which the tap changes
+      final limit = standingLimit(l.categoryId, cur.month) ?? 0; // the every-month one, which the tap changes
       if (limit <= l.average * 1.5) continue;
       final target = ((l.average * 1.1) / 5000).ceil() * 5000;
       out.add(

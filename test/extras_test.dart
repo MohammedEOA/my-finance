@@ -103,13 +103,24 @@ void main() {
     expect(s.limitIn(cat, now), 0);
     expect(s.budgetsNearLimit(), hasLength(1));
 
-    // Written from this month on: counts when higher; a lower one is only what is expected.
+    // Written from this month on: the limit of those months, higher or lower.
     await s.setPlanFixed('c:$cat', null, month: now, onlyThis: true);
     await s.setPlanFixed('c:$cat', 300000, month: now);
     expect(s.limitIn(cat, now), 300000);
     expect(s.limitIn(cat, DateTime(now.year, now.month - 1)), 100000);
     await s.setPlanFixed('c:$cat', 60000, month: now);
-    expect(s.limitIn(cat, now), 100000);
+    expect(s.limitIn(cat, now), 60000);
+    expect(s.limitIn(cat, DateTime(now.year, now.month + 3)), 60000);
+    expect(s.standingLimit(cat, now), 60000);
+    expect(s.limitIn(cat, DateTime(now.year, now.month - 1)), 100000);
+
+    // A limit changed after it takes its place; a month's own amount stays.
+    final next = DateTime(now.year, now.month + 1);
+    await s.setPlanFixed('c:$cat', 70000, month: next, onlyThis: true);
+    await s.saveBudget(Budget(id: s.budgetFor(cat)!.id, categoryId: cat, amount: 90000));
+    expect(s.limitIn(cat, now), 90000);
+    expect(s.limitIn(cat, next), 70000);
+    expect(s.limitIn(cat, DateTime(now.year, now.month + 3)), 90000);
   });
 
   test('the month own amount drives the plan line, the hints and the finished month', () async {

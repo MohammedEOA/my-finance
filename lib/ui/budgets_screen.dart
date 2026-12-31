@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -152,7 +153,10 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            DateFormat(past[i].year == DateTime.now().year ? 'MMMM' : 'MMMM y', uiLocale).format(past[i]),
+                            DateFormat(
+                              past[i].year == DateTime.now().year ? 'MMMM' : 'MMMM y',
+                              uiLocale,
+                            ).format(past[i]),
                           ),
                           Text('منتهٍ', style: theme.textTheme.bodySmall),
                         ],
@@ -176,7 +180,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                             i == 0
                                 ? 'هذا الشهر'
                                 : DateFormat(
-                                    months[i].month.year == DateTime.now().year ? 'MMMM' : 'MMMM y', uiLocale,
+                                    months[i].month.year == DateTime.now().year ? 'MMMM' : 'MMMM y',
+                                    uiLocale,
                                   ).format(months[i].month),
                           ),
                           Text(
@@ -737,7 +742,11 @@ class _BudgetFormState extends State<_BudgetForm> {
   late String? _categoryId = widget.existing?.categoryId ?? widget.categoryId;
   late final _amount = TextEditingController(
     text: widget.existing != null
-        ? formatMoney(widget.existing!.amount, withCurrency: false)
+        ? formatMoney(
+            context.read<AppState>().standingLimit(widget.existing!.categoryId, DateTime.now()) ??
+                widget.existing!.amount,
+            withCurrency: false,
+          )
         : (widget.amount ?? 0) > 0
         ? formatMoney(widget.amount!, withCurrency: false)
         : '',

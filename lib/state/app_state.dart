@@ -829,13 +829,15 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return limit == null ? null : limitOver(limit, 'c:$categoryId', month);
   }
 
-  /// [limit] as it stands in [month]: an amount written for that month only
-  /// wins, higher or lower. One written «from a month on» wins only when
-  /// higher (a lower one is what is expected to be spent, not the ceiling).
-  int limitOver(int limit, String key, DateTime month) {
-    final v = planFixed(key, month);
-    if (v == null) return limit;
-    return planFixedMonthOnly(key, month) || v > limit ? v : limit;
+  /// [limit] as it stands in [month]: an amount written by hand, for the month
+  /// or from a month on, is the limit there, higher or lower.
+  int limitOver(int limit, String key, DateTime month) => planFixed(key, month) ?? limit;
+
+  /// The limit of every month from [month] on, a single month's own amount
+  /// aside: what the limit's own fields show and change.
+  int? standingLimit(String? categoryId, DateTime month) {
+    final limit = budgetFor(categoryId)?.amount;
+    return limit == null ? null : planFixedFrom('c:$categoryId', month) ?? limit;
   }
 
   /// Budgets at or above 80% this month, most used first.
@@ -874,6 +876,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
   }
 
   Future<void> saveBudget(Budget b) async {
+    // A new limit takes the place of an amount written for the coming months
+    // (the last one written counts); a single month's own amount stays.
+    if (standingLimit(b.categoryId, DateTime.now()) != b.amount) {
+      await clearPlanFrom('c:${b.categoryId}', DateTime.now());
+    }
     await _db.saveBudget(b, currentSpaceId);
     await _afterLocalChange();
   }
