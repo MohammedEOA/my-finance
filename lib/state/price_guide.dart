@@ -28,6 +28,10 @@ class PriceGuide {
   /// f:dry, f:frozen… or empty.
   final String form;
 
+  /// What was written as a brand of it, and how shops write that:
+  /// «سمراء» is «سمراء|بر|brown», «فارلين» is «فارلين|farlin».
+  final Map<String, String> brands;
+
   const PriceGuide(
     this.name, {
     this.ar = '',
@@ -40,6 +44,7 @@ class PriceGuide {
     this.from,
     this.to,
     this.form = '',
+    this.brands = const {},
   });
 
   factory PriceGuide.fromJson(Map<String, dynamic> m) {
@@ -56,6 +61,10 @@ class PriceGuide {
       from: n('from'),
       to: n('to'),
       form: '${m['form'] ?? ''}',
+      brands: {
+        if (m['brands'] case final Map<String, dynamic> b)
+          for (final e in b.entries) keyOf(e.key): '${e.value}',
+      },
     );
   }
 
@@ -71,6 +80,7 @@ class PriceGuide {
     'from': ?from,
     'to': ?to,
     if (form.isNotEmpty) 'form': form,
+    if (brands.isNotEmpty) 'brands': brands,
   };
 
   static const kind = 'mali-price-guide';
@@ -98,6 +108,18 @@ class PriceGuide {
     'items': [for (final i in items) i.toJson()],
   });
 
+  /// Whether [title] has [brand] in one of the ways shops write it.
+  bool hasBrand(String title, String brand) {
+    final w = brands[keyOf(brand)];
+    return w != null && hasPhrase(titleTokens(title), w);
+  }
+
+  /// [brand] as an Arabic or an English shop is asked for it.
+  String? brandWord(String brand, {bool latin = false}) => brands[keyOf(brand)]
+      ?.split('|')
+      .where((w) => RegExp('[a-z]', caseSensitive: false).hasMatch(w) == latin)
+      .firstOrNull;
+
   bool means(String title) {
     final t = titleTokens(title);
     return must.every((g) => hasPhrase(t, g));
@@ -112,14 +134,14 @@ class PriceGuide {
     return words.isNotEmpty && hasPhrase(t, words);
   }
 
-  static bool _measures(String unit, String of) =>
-      unit == 'pc' ? of == 'pc' : unit != 'any' && (of == 'g' || of == 'ml');
+  /// Whether a size in [of] (g, ml, pc) is what this product is priced by.
+  bool measures(String of) => unit == 'pc' ? of == 'pc' : unit != 'any' && (of == 'g' || of == 'ml');
 
   /// A pack he would buy, at a price it can have.
   bool sensible(String title, int price) {
     final z = sizeOf(title);
     if (unit == 'any') return _within(price / 100, low, high);
-    if (z == null || !_measures(unit, z.unit)) {
+    if (z == null || !measures(z.unit)) {
       // Not said: at least the whole price is possible.
       final k = unit == 'pc' ? 1 : 1000;
       return _within(

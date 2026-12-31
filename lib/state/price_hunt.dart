@@ -267,7 +267,9 @@ class PriceWant {
   /// The words for a shop whose products are written in English.
   String get latinQuery {
     if (words != null || guide == null || guide!.en.isEmpty) return query;
-    final b = brand.contains('|') || brand.trim().isEmpty ? '' : _aliasOf(brand) ?? brand;
+    final b = brand.contains('|') || brand.trim().isEmpty
+        ? ''
+        : guide!.brandWord(brand, latin: true) ?? _aliasOf(brand) ?? brand;
     return [guide!.en, b].where((x) => x.isNotEmpty).join(' ');
   }
 
@@ -275,7 +277,7 @@ class PriceWant {
       words ??
       [
         guide?.ar.isNotEmpty == true ? guide!.ar : name.replaceAll(RegExp(r'\s*\([^)]*\)?'), ''),
-        if (!brand.contains('|')) brand,
+        if (!brand.contains('|')) guide?.brandWord(brand) ?? brand,
         if (!size.contains('|')) size,
       ].where((x) => x.trim().isNotEmpty).join(' ');
 }
@@ -488,13 +490,14 @@ final _foldedAliases = {for (final e in _brandAliases.entries) foldAr(e.key): e.
 List<String> brandsOfText(String brand) => brand.split('|').map((b) => b.trim()).where((b) => b.isNotEmpty).toList();
 
 /// Whether [title] names any of the brands in [brand].
-bool _hasBrand(String title, String brand) {
+bool _hasBrand(String title, String brand, {PriceGuide? guide}) {
   final t = foldAr(title);
   final all = brandsOfText(brand);
   if (all.isEmpty) return true;
   return all.any((b) {
     final words = _words(b);
     if (words.isEmpty || words.every(t.contains)) return true;
+    if (guide?.hasBrand(title, b) ?? false) return true;
     final alias = _aliasOf(b);
     return alias != null && t.contains(alias);
   });
@@ -618,7 +621,7 @@ PriceMatch? matchOf(PriceWant want, String title) {
     all = name.every(has);
   }
   final hasBrand = want.brand.trim().isNotEmpty;
-  final branded = hasBrand && _hasBrand(title, want.brand);
+  final branded = hasBrand && _hasBrand(title, want.brand, guide: want.guide);
   if (!some && !branded) return null;
   if (!want.rightKind(title)) return PriceMatch.kind;
   if (hasBrand && !branded) return PriceMatch.other;
@@ -1273,7 +1276,7 @@ class PriceMemory extends ChangeNotifier {
         if (r.sure ||
             !want.excludes(r.title) &&
                 want.rightKind(r.title) &&
-                _hasBrand(r.title, want.brand) &&
+                _hasBrand(r.title, want.brand, guide: want.guide) &&
                 (want.guide == null ||
                     want.guide!.means(r.title) && (want.sizes.isNotEmpty || want.guide!.sensible(r.title, r.price))) &&
                 !(want.kind == 'grocery' && sellsFromAbroad(storeName(r.store))))
@@ -1578,9 +1581,14 @@ List<PriceOffer> sensibleOffers(Iterable<PriceOffer> all, {PriceGuide? guide}) {
   }
 
   if (sized.isEmpty) return believable(offers.toList(), (o) => o.price.toDouble());
-  final most = sized.values.reduce((a, b) => b.length > a.length ? b : a);
+  // Nappies «for 9–14 kg» are counted in pieces when the guide says so.
+  final told = [
+    for (final e in sized.entries)
+      if (guide != null && guide.measures(e.key)) e.value,
+  ];
+  final most = (told.isEmpty ? sized.values : told).reduce((a, b) => b.length > a.length ? b : a);
   final usual = _median([for (final o in most) sizeOf(o.title)!.total]);
-  final top = guide?.to ?? max(usual * 2.5, min(1000.0, usual * 6));
+  final top = (told.isEmpty ? null : guide?.to) ?? max(usual * 2.5, min(1000.0, usual * 6));
   return believable(most.where((o) => sizeOf(o.title)!.total <= top).toList(), (o) => unitCost(o)!);
 }
 

@@ -140,6 +140,30 @@ void main() {
       expect(kept.map((r) => r.store).toSet(), {'أ', 'د'});
     });
 
+    test('a brand he wrote his way is found the way shops write it', () {
+      const g = PriceGuide(
+        'شابورة',
+        ar: 'شابورة',
+        en: 'rusk',
+        must: ['شابوره|rusk'],
+        brands: {'سمراء': 'بر|سمراء|brown', 'فارلين': 'فارلين|farlin'},
+      );
+      final w = PriceWant('k', 'شابورة', brand: 'سمراء', guide: PriceGuide.read(PriceGuide.write(const [g]))['شابوره']);
+      expect((w.query, w.latinQuery), ('شابورة بر', 'rusk brown'));
+      expect(matchOf(w, 'قراميش شابورة بر 375 جم'), PriceMatch.exact);
+      expect(matchOf(w, 'شابورة بيضاء 375 جم'), PriceMatch.other);
+    });
+
+    test('nappies are counted in pieces, whatever weight they are for', () {
+      const g = PriceGuide('حفاظات', must: ['حفاضات'], unit: 'pc', low: 0.3, high: 2.2, from: 18, to: 300);
+      final kept = PriceMemory.autoRecords(const PriceWant('k', 'حفاظات', guide: g), const [
+        PriceOffer('p', 'أ', 'حفاضات مقاس 4 84 قطعة', 8399, ''),
+        PriceOffer('p', 'ب', 'حفاضات 9 كجم', 8000, ''),
+        PriceOffer('p', 'ج', 'حفاضات 14 كجم', 9000, ''),
+      ], DateTime(2026));
+      expect(kept.map((r) => r.store), ['أ']);
+    });
+
     test('a kind picked by hand is not ruled out by it', () {
       const can = 'لونا فاصوليا معلب 400 جم';
       expect(matchOf(want, can), PriceMatch.kind);
