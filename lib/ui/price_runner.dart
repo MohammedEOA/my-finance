@@ -367,7 +367,14 @@ class PriceRunner extends ChangeNotifier {
     _notify = true;
     PriceMemory.instance.hold();
     for (final w in wants) {
-      _put(w, sources, more.isNotEmpty);
+      var at = sources.where(w.searchedAt).toList();
+      if (at.isEmpty) at = more.where(w.searchedAt).toList();
+      _put(w, at, more.isNotEmpty);
+      // Every shop that has it is turned off.
+      if (at.isEmpty) {
+        _over.add(w.key);
+        review.add(w.key);
+      }
     }
     _start();
   }
@@ -511,6 +518,7 @@ class PriceRunner extends ChangeNotifier {
     final inList = basketKeys.contains(key);
     if (inList && kept == 0 && more) {
       final untried = _more
+          .where(want.searchedAt)
           .where(
             (s) => status[key]?[s.id] == null || status[key]?[s.id] == HuntState.fail && PriceFetch.ids.contains(s.id),
           )

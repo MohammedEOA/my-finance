@@ -2602,5 +2602,8 @@
 "أضف كلمة أخرى": "Add another word",
 "متاجر لا تريدها": "Stores you don't want",
 "أظهره من جديد": "Show again",
-  "لا يُبحث عنها حسب دليلك: {}": "Not searched, by your guide: {}"
+  "لا يُبحث عنها حسب دليلك: {}": "Not searched, by your guide: {}",
+  "يبحث في بنده والدانوب والتميمي وأمازون، وفي النهدي للأدوية والعناية، وما لا يجده فيها يبحث عنه في بقية المتاجر.": "Searches Panda, Danube, Tamimi and Amazon, and Nahdi for medicines and care products. What they do not have is looked for in the other stores.",
+  "صيدليات": "Pharmacies",
+  "عناية وتجميل": "Beauty and care"
 }

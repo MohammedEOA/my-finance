@@ -76,6 +76,47 @@ void main() {
     expect((t.single.title, t.single.price), ('Al Safi Yoghurt Full Fat 6 x 120g', 895));
   });
 
+  test('Nahdi: the answer in its page, as data or inside a script', () {
+    final hits = jsonEncode([
+      {
+        'name': 'فيدروب فيتامين د  15 مل نقط',
+        'price': {
+          'SAR': {'default': 9.3},
+        },
+        'sku': '100033758',
+        'url': 'https://ecombe.nahdionline.com/ar/vidrop-oral-drop',
+        'image_url': 'https://i/v.jpg',
+        '_x': 'a ] "b" [',
+      },
+    ]);
+    final plain = '<script>window[1]={"results":[{"hits":$hits,"nbHits":1}]}</script>';
+    final pushed = '<script>self.__next_f.push([1,${jsonEncode('{"results":[{"hits":$hits,"nbHits":1}]}')}])</script>';
+    for (final html in [plain, pushed]) {
+      final o = PriceFetch.nahdi(src('nahdi'), html)!.single;
+      expect((o.title, o.price), ('فيدروب فيتامين د 15 مل نقط', 930));
+      expect(o.url, 'https://www.nahdionline.com/ar-sa/vidrop-oral-drop/pdp/100033758');
+    }
+    expect(PriceFetch.nahdi(src('nahdi'), '<html></html>'), isNull);
+  });
+
+  test('medicines go to pharmacies, care products to beauty shops as well', () {
+    Set<String> at(String place) => {
+      for (final s in PriceSource.defaults)
+        if (PriceWant('k', 'x', place: place).searchedAt(s)) s.id,
+    };
+    final medicine = at('صيدلية يحيى'), care = at('العناية بالجسم العناية بالشعر'), food = at('طعام الألبان');
+    expect(medicine, containsAll(['nahdi', 'dawaa', 'whites', 'google', 'amazon']));
+    expect(medicine.intersection({'panda', 'danube', 'tamimi', 'carrefour', 'goldenscent'}), isEmpty);
+    expect(care, containsAll(['nahdi', 'goldenscent', 'niceone', 'panda']));
+    expect(food.intersection({'nahdi', 'goldenscent'}), isEmpty);
+    expect(at('الأدوات المنزلية العناية بالأرضيات'), food);
+    // Added once to a list saved before they were known.
+    final old = PriceSource.defaults.where((s) => s.kind != 'pharmacy' && s.kind != 'care').toList();
+    expect(PriceSource.renewed(old).length, PriceSource.defaults.length);
+    final less = PriceSource.defaults.where((s) => s.id != 'dawaa').toList();
+    expect(PriceSource.renewed(less).length, less.length);
+  });
+
   test('Amazon: name without «ممول», the price now and not the old one', () {
     const html =
         '<div data-asin="B0BNC2N3J7" data-component-type="s-search-result" class="x">'

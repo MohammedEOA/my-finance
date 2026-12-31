@@ -21,7 +21,8 @@ class PriceSource {
   final String name;
   final String url;
 
-  /// grocery, devices or all: which products it is searched for.
+  /// grocery, devices, pharmacy, care (beauty shops) or all: which products it
+  /// is searched for, see [PriceWant.searchedAt].
   final String kind;
   final bool on;
 
@@ -50,7 +51,7 @@ class PriceSource {
 
   /// Stores whose search pages were tried and read right (2026-12-30): their
   /// links are not learnt anew.
-  static const known = {'amazon', 'panda', 'tamimi', 'danube'};
+  static const known = {'amazon', 'panda', 'tamimi', 'danube', 'nahdi', 'goldenscent'};
 
   /// Links of earlier versions that no longer work; Nana closed its web shop.
   static const _old = {
@@ -62,7 +63,10 @@ class PriceSource {
     for (final s in list)
       if (!(s.id == 'nana' && s.url.contains('nana.sa')))
         _old[s.url] == s.id ? s.copyWith(url: defaults.firstWhere((d) => d.id == s.id).url) : s,
+    // Pharmacies and beauty shops came later than the list he has saved.
+    if (!list.any((s) => _health.contains(s.kind))) ...defaults.where((d) => _health.contains(d.kind)),
   ];
+  static const _health = {'pharmacy', 'care'};
 
   static const defaults = [
     PriceSource('google', 'قوقل للتسوق', 'https://www.google.com/search?tbm=shop&gl=sa&hl=ar&q={q}', many: true),
@@ -76,6 +80,11 @@ class PriceSource {
     PriceSource('lulu', 'لولو', 'https://gcc.luluhypermarket.com/ar-sa/search/?q={q}'),
     PriceSource('jarir', 'جرير', 'https://www.jarir.com/sa-ar/catalogsearch/result?search={q}', kind: 'devices'),
     PriceSource('extra', 'إكسترا', 'https://www.extra.com/ar-sa/search/?text={q}', kind: 'devices'),
+    PriceSource('nahdi', 'النهدي', 'https://www.nahdionline.com/ar-sa/search?query={q}', kind: 'pharmacy'),
+    PriceSource('dawaa', 'الدواء', 'https://www.al-dawaa.com/ar/search?text={q}', kind: 'pharmacy'),
+    PriceSource('whites', 'وايتس', 'https://www.whites.sa/ar-sa/search?q={q}', kind: 'pharmacy'),
+    PriceSource('goldenscent', 'قولدن سنت', 'https://www.goldenscent.com/ar/search?q={q}', kind: 'care'),
+    PriceSource('niceone', 'نايس ون', 'https://niceonesa.com/ar/search?q={q}', kind: 'care'),
   ];
 }
 
@@ -169,6 +178,20 @@ class PriceWant {
     this.place = '',
     this.guide,
   });
+
+  static final _pharmacy = RegExp(r'^(?:ال)?(?:صيدلي|ادويه|دواء|علاج)');
+  static final _care = RegExp(r'^(?:ال)?(?:عنايه (?:بالجسم|بالبشره|بالشعر|شخصيه|الشخصيه)|تجميل|مكياج|عطور)');
+
+  /// Medicines are looked for in pharmacies, not at the grocer's; what cares for
+  /// the body in beauty shops and pharmacies too.
+  bool searchedAt(PriceSource s) {
+    if (kind != 'grocery') return s.forKind(kind);
+    final at = foldAr(place).trim();
+    if (_pharmacy.hasMatch(at)) {
+      return s.kind == 'pharmacy' || s.kind == 'all' && !const {'carrefour', 'lulu'}.contains(s.id);
+    }
+    return s.forKind('grocery') || PriceSource._health.contains(s.kind) && _care.hasMatch(at);
+  }
 
   /// With what his guide file says of it.
   PriceWant guided(PriceGuide? g) => copyWith(guide: g);
@@ -680,7 +703,7 @@ String cleanTitle(String t) => t
 String productPage(String url, String store, String title, {PriceSource Function(PriceSource)? linked}) {
   if (leadsToProduct(url)) return url;
   // Stores whose search link is known to work.
-  const sure = {'amazon', 'noon', 'carrefour', 'lulu', 'panda', 'tamimi', 'danube'};
+  const sure = {'amazon', 'noon', 'carrefour', 'lulu', 'panda', 'tamimi', 'danube', 'nahdi', 'goldenscent'};
   for (final s in PriceSource.defaults) {
     if (s.name == store && sure.contains(s.id)) return (linked?.call(s) ?? s).urlFor(title);
   }
@@ -782,6 +805,11 @@ final _storeNames = {
   'نعناع': RegExp(r'^(nana($|\.|\s)|نعناع)'),
   'جرير': RegExp(r'^(jarir|جرير|مكتبه جرير)'),
   'إكسترا': RegExp(r'^(extra($|\.|\s)|اكسترا)'),
+  'النهدي': RegExp(r'^(nahdi|al nahdi|النهدي|صيدليه النهدي|صيدليات النهدي)'),
+  'الدواء': RegExp(r'^(al[- ]?dawaa|صيدليات الدواء|الدواء($|\s))'),
+  'وايتس': RegExp(r'^(whites\b|وايتس)'),
+  'قولدن سنت': RegExp(r'^(golden ?scent|قولدن سنت|جولدن سنت)'),
+  'نايس ون': RegExp(r'^(nice ?one|نايس ون)'),
 };
 
 /// Offers read by [priceExtractJs] from a page of [source].
