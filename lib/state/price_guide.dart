@@ -32,6 +32,9 @@ class PriceGuide {
   /// «سمراء» is «سمراء|بر|brown», «فارلين» is «فارلين|farlin».
   final Map<String, String> brands;
 
+  /// Not bought from shops that sell online (a restaurant's beans): not searched with the list.
+  final bool skip;
+
   const PriceGuide(
     this.name, {
     this.ar = '',
@@ -45,6 +48,7 @@ class PriceGuide {
     this.to,
     this.form = '',
     this.brands = const {},
+    this.skip = false,
   });
 
   factory PriceGuide.fromJson(Map<String, dynamic> m) {
@@ -65,6 +69,7 @@ class PriceGuide {
         if (m['brands'] case final Map<String, dynamic> b)
           for (final e in b.entries) keyOf(e.key): '${e.value}',
       },
+      skip: m['skip'] == true,
     );
   }
 
@@ -81,6 +86,7 @@ class PriceGuide {
     'to': ?to,
     if (form.isNotEmpty) 'form': form,
     if (brands.isNotEmpty) 'brands': brands,
+    if (skip) 'skip': true,
   };
 
   static const kind = 'mali-price-guide';

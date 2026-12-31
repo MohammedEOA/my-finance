@@ -164,6 +164,31 @@ void main() {
       expect(kept.map((r) => r.store), ['أ']);
     });
 
+    test('the size worn: only nappies of that size', () {
+      expect(
+        [
+          for (final t in [
+            'بامبي حفاضات أطفال مقاس ٤ كبير (٨-١٦ كيلو) ٦٢حفاضة',
+            'بيبي جوي مقاس +٤ كبير بلس (١٢-٢١ كيلو) ٤٤حفاضة',
+            'ميجا مقاس كبير (4+) 70 حفاضة',
+            'Baby joy | Size 5 | Weight 14 - 25 Kg 66 diapers',
+            'مقاس كبير 8-16 كيلو',
+            'قفازات مقاس L كبير 100 حبة',
+          ])
+            fitOf(t),
+        ],
+        ['4', '4+', '4+', '5', null, null],
+      );
+      const g = PriceGuide('حفاظات', ar: 'حفاضات', en: 'diapers', must: ['حفاضات|diapers'], unit: 'pc');
+      for (final size in ['مقاس 4', '4', '٤']) {
+        final w = PriceWant('k', 'حفاظات', size: size, ownSize: size, guide: g);
+        expect(w.query, startsWith('حفاضات مقاس'));
+        expect(w.latinQuery, 'diapers size 4');
+        expect(matchOf(w, 'حفاضات مقاس 4 84 قطعة'), PriceMatch.exact);
+        expect(matchOf(w, 'حفاضات مقاس 1 124 قطعة'), isNot(PriceMatch.exact));
+      }
+    });
+
     test('a kind picked by hand is not ruled out by it', () {
       const can = 'لونا فاصوليا معلب 400 جم';
       expect(matchOf(want, can), PriceMatch.kind);

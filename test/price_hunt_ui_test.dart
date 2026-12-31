@@ -266,6 +266,17 @@ void main() {
     await tester.tap(find.textContaining('الأفضل لكل صنف'));
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_open.png'));
+    // What the guide says is not bought online is not searched.
+    await tester.runAsync(
+      () => PriceMemory.instance.importGuide('{"kind":"mali-price-guide","items":[{"name":"مناديل","skip":true}]}'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('بلا سعر'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('لا يُبحث عنها حسب دليلك: مناديل'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
   });
 
   testWidgets('the list search: several shops at once, goes on after leaving the page, tells at the end', (

@@ -245,6 +245,18 @@ class PriceWant {
   /// The sizes wanted: one, or several that suit him («1 كجم|2 كجم»).
   List<PackSize> get sizes => sizesOf(size);
 
+  /// The size worn, when one is written: «مقاس 4», or «4» alone where the size goes.
+  String? get fit {
+    for (final x in [size, ownSize, words ?? '']) {
+      if (fitOf(x) ?? (x == words ? null : fitOf(_bareFit.hasMatch(latinDigits(x)) ? 'size $x' : '')) case final f?) {
+        return f;
+      }
+    }
+    return null;
+  }
+
+  static final _bareFit = RegExp(r'^\s*\+?\d\+?\s*$');
+
   /// The same product looked for with the words [typed]: each word must be in a
   /// result («كامل الدسم» leaves low-fat out), and a size typed is the size wanted.
   PriceWant typed(String typed) {
@@ -253,8 +265,12 @@ class PriceWant {
     final branded = brand.trim().isNotEmpty && _hasBrand(typed, brand);
     final own = {for (final b in brands) ..._words(b)};
     final alias = {for (final b in brands) ?_aliasOf(b)};
-    final rest = _words(typed)
-        .where((w) => !(branded && (own.contains(w) || alias.contains(w))) && !_sizeWord.hasMatch(w));
+    final rest = _words(typed).where(
+      (w) =>
+          !(branded && (own.contains(w) || alias.contains(w))) &&
+          !_sizeWord.hasMatch(w) &&
+          !(fitOf(typed) != null && w == 'مقاس'),
+    );
     return copyWith(
       name: rest.join(' '),
       brand: branded || brandPicked ? brand : '',
@@ -270,7 +286,7 @@ class PriceWant {
     final b = brand.contains('|') || brand.trim().isEmpty
         ? ''
         : guide!.brandWord(brand, latin: true) ?? _aliasOf(brand) ?? brand;
-    return [guide!.en, b].where((x) => x.isNotEmpty).join(' ');
+    return [guide!.en, b, if (fit case final f?) 'size $f'].where((x) => x.isNotEmpty).join(' ');
   }
 
   String get query =>
@@ -278,7 +294,8 @@ class PriceWant {
       [
         guide?.ar.isNotEmpty == true ? guide!.ar : name.replaceAll(RegExp(r'\s*\([^)]*\)?'), ''),
         if (!brand.contains('|')) guide?.brandWord(brand) ?? brand,
-        if (!size.contains('|')) size,
+        if (!size.contains('|') && !_bareFit.hasMatch(latinDigits(size))) size,
+        if (fit case final f? when fitOf(size) == null) 'مقاس $f',
       ].where((x) => x.trim().isNotEmpty).join(' ');
 }
 
@@ -393,6 +410,17 @@ int? _packCount(String before, String after) =>
     int.tryParse(_packOf.firstMatch(after)?.group(1) ?? '') ?? int.tryParse(_packOf.firstMatch(before)?.group(1) ?? '');
 
 /// Sizes kept as one text, their labels parted by «|».
+final _fitRe = RegExp(
+  r'(?:مقاس|قياس|المرحله|\bsize|\bstage)[^\d+|]{0,14}(\+?)(\d)(\+?)(?!\d|\.\d|\s*[-–]\s*\d)',
+  caseSensitive: false,
+);
+
+/// The size worn that [text] names, as nappies have: «مقاس ٤ كبير» is 4, «Size 4+» is 4+.
+String? fitOf(String text) {
+  final m = _fitRe.firstMatch(foldAr(latinDigits(text)));
+  return m == null ? null : '${m[2]}${m[1]!.isEmpty && m[3]!.isEmpty ? '' : '+'}';
+}
+
 List<PackSize> sizesOf(String text) => [for (final p in text.split('|')) ?sizeOf(p)];
 
 String sizesText(Iterable<PackSize> sizes) => sizes.map((z) => z.label).join('|');
@@ -626,6 +654,7 @@ PriceMatch? matchOf(PriceWant want, String title) {
   if (!want.rightKind(title)) return PriceMatch.kind;
   if (hasBrand && !branded) return PriceMatch.other;
   if (!all) return branded ? PriceMatch.brand : PriceMatch.other;
+  if (want.fit case final f? when fitOf(title) != f) return hasBrand ? PriceMatch.brand : PriceMatch.other;
   final ws = want.sizes;
   if (ws.isEmpty) return PriceMatch.exact;
   final os = sizeOf(title);
@@ -1277,6 +1306,7 @@ class PriceMemory extends ChangeNotifier {
             !want.excludes(r.title) &&
                 want.rightKind(r.title) &&
                 _hasBrand(r.title, want.brand, guide: want.guide) &&
+                (want.fit == null || fitOf(r.title) == want.fit) &&
                 (want.guide == null ||
                     want.guide!.means(r.title) && (want.sizes.isNotEmpty || want.guide!.sensible(r.title, r.price))) &&
                 !(want.kind == 'grocery' && sellsFromAbroad(storeName(r.store))))

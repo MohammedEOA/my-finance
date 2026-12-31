@@ -1129,7 +1129,9 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
     _mem.load(context.read<AppState>().db);
   }
 
-  List<(ShopItem, PriceWant)> _rows(AppState s) => [for (final r in s.shoppingList) (r, wantOfShop(s, r))];
+  List<(ShopItem, PriceWant)> _all(AppState s) => [for (final r in s.shoppingList) (r, wantOfShop(s, r))];
+
+  List<(ShopItem, PriceWant)> _rows(AppState s) => [..._all(s).where((r) => r.$2.guide?.skip != true)];
 
   List<PriceSource> get _sources {
     final all = _mem.sources.where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind('grocery')).toList();
@@ -1280,6 +1282,9 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
             ],
             const SizedBox(height: 16),
             Text('الأصناف', style: theme.textTheme.titleMedium),
+            if (_all(s).where((r) => r.$2.guide?.skip == true).map((r) => r.$1.name).join('، ') case final left
+                when left.isNotEmpty)
+              Text('لا يُبحث عنها حسب دليلك: $left', style: theme.textTheme.bodySmall),
             for (final r in rows)
               if (prices[r.$2.key]!.isNotEmpty)
                 PriceCompareCard(
