@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -5,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/db.dart';
 import '../util/format.dart';
+import 'price_guide.dart';
 import 'price_kinds.dart';
 
 export 'price_kinds.dart' show kindLabel, titleWords;
@@ -84,7 +86,20 @@ class PriceOffer {
   final String title;
   final int price; // halalas
   final String url;
-  const PriceOffer(this.sourceId, this.store, this.title, this.price, this.url);
+  final String image;
+  const PriceOffer(this.sourceId, this.store, this.title, this.price, this.url, {this.image = ''});
+
+  Map<String, Object?> toJson() => {
+    'i': sourceId,
+    's': store,
+    't': title,
+    'p': price,
+    'u': url,
+    if (image.isNotEmpty) 'g': image,
+  };
+
+  factory PriceOffer.fromJson(Map<String, dynamic> m) =>
+      PriceOffer('${m['i']}', '${m['s']}', '${m['t']}', m['p'] as int, '${m['u'] ?? ''}', image: '${m['g'] ?? ''}');
 }
 
 /// How well an offer fits the product looked for.
@@ -135,6 +150,9 @@ class PriceWant {
 
   /// Where it is on the shopping list, which tells dry beans from canned.
   final String place;
+
+  /// What he means by this product, when his guide file says it.
+  final PriceGuide? guide;
   const PriceWant(
     this.key,
     this.name, {
@@ -149,9 +167,21 @@ class PriceWant {
     this.ownBrand = '',
     this.brandPicked = false,
     this.place = '',
+    this.guide,
   });
 
-  PriceWant copyWith({String? name, String? brand, String? size, String? words, bool? keep, PriceFilter? filter}) {
+  /// With what his guide file says of it.
+  PriceWant guided(PriceGuide? g) => copyWith(guide: g);
+
+  PriceWant copyWith({
+    String? name,
+    String? brand,
+    String? size,
+    String? words,
+    bool? keep,
+    PriceFilter? filter,
+    PriceGuide? guide,
+  }) {
     final f = filter;
     return PriceWant(
       key,
@@ -167,6 +197,8 @@ class PriceWant {
       ownBrand: ownBrand,
       brandPicked: f == null ? brandPicked : f.brands != null,
       place: place,
+      // Other words were typed: the guide speaks of the product, not of them.
+      guide: words == null ? guide ?? this.guide : null,
     );
   }
 
@@ -183,20 +215,25 @@ class PriceWant {
     return not.any((w) => t.contains(_stem(foldAr(w))));
   }
 
-  ProductSense get sense => ProductSense(name, place);
+  ProductSense get sense => ProductSense(name, place, form: guide?.form ?? '');
 
   /// Whether [title] is of a kind wanted: the product itself, in the forms and
   /// variants picked, or else in the form it is usually bought in.
   bool rightKind(String title) {
     if (kind != 'grocery') return true;
     final z = sizeOf(title);
+    if (guide case final g?) {
+      // A kind picked by hand is not ruled out by the guide.
+      final but = [for (final t in types) kindWords(t)];
+      return !g.rulesOut(title, but: but) && fitsPicked(sense, types, title, grams: z?.unit == 'g' ? z!.amount : null);
+    }
     return !sense.isOther(title) && fitsPicked(sense, types, title, grams: z?.unit == 'g' ? z!.amount : null);
   }
 
   /// The search words for a site that gathers many shops: the form is said too,
   /// so that it does not answer with cans when dry beans are wanted.
   String get wideQuery {
-    if (words != null || kind != 'grocery') return query;
+    if (words != null || kind != 'grocery' || guide != null) return query;
     final forms = types.where((t) => t.startsWith('f:')).toList();
     final f = forms.isEmpty ? (sense.legume ? sense.form?.id : null) : (forms.length == 1 ? forms.first : null);
     final plain = query.replaceAll(RegExp(r'\([^)]*\)?'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -227,10 +264,17 @@ class PriceWant {
     );
   }
 
+  /// The words for a shop whose products are written in English.
+  String get latinQuery {
+    if (words != null || guide == null || guide!.en.isEmpty) return query;
+    final b = brand.contains('|') || brand.trim().isEmpty ? '' : _aliasOf(brand) ?? brand;
+    return [guide!.en, b].where((x) => x.isNotEmpty).join(' ');
+  }
+
   String get query =>
       words ??
       [
-        name.replaceAll(RegExp(r'\s*\([^)]*\)?'), ''),
+        guide?.ar.isNotEmpty == true ? guide!.ar : name.replaceAll(RegExp(r'\s*\([^)]*\)?'), ''),
         if (!brand.contains('|')) brand,
         if (!size.contains('|')) size,
       ].where((x) => x.trim().isNotEmpty).join(' ');
@@ -309,13 +353,24 @@ final _packOf = RegExp(
 
 /// The size written in [text]: «1.5 لتر», «6*170جرام», «150 جم، عبوة من 6», «كجم».
 PackSize? sizeOf(String text) {
+  if (_sizeCache.containsKey(text)) return _sizeCache[text];
+  if (_sizeCache.length > 4000) _sizeCache.clear();
+  return _sizeCache[text] = _readSize(text);
+}
+
+final _sizeCache = <String, PackSize?>{};
+
+PackSize? _readSize(String text) {
   final t = foldAr(latinDigits(text));
   final m = _amountRe.firstMatch(t);
   if (m == null) {
     if (_oneKiloRe.hasMatch(t)) return const PackSize(1000, 'g');
     if (_oneLitreRe.hasMatch(t)) return const PackSize(1000, 'ml');
     final p = _pieceRe.firstMatch(t);
-    return p == null ? null : PackSize(double.parse(p.group(1)!), 'pc');
+    if (p == null) return null;
+    // «10 × 150 منديل» is 1500.
+    final n = int.tryParse(_countBefore.firstMatch(t.substring(0, p.start))?.group(1) ?? '') ?? 1;
+    return PackSize(double.parse(p.group(1)!), 'pc', n < 1 || n > 200 ? 1 : n);
   }
   var v = double.parse(m.group(1)!);
   if (m.group(3) != null || m.group(4) != null) v *= 1000;
@@ -553,8 +608,8 @@ PriceMatch? matchOf(PriceWant want, String title) {
   if (want.excludes(title)) return null;
   final bool some, all;
   if (want.kind == 'grocery') {
-    some = want.sense.hasSome(title);
-    all = want.sense.hasAll(title);
+    all = want.guide?.means(title) ?? want.sense.hasAll(title);
+    some = all || want.guide == null && want.sense.hasSome(title);
   } else {
     final t = foldAr(title);
     bool has(String w) => t.contains(w.length > 3 && w.startsWith('ال') ? w.substring(2) : w);
@@ -575,8 +630,18 @@ PriceMatch? matchOf(PriceWant want, String title) {
   return hasBrand ? PriceMatch.brand : (os == null ? PriceMatch.brand : PriceMatch.other);
 }
 
-String _cleanTitle(String t) =>
-    t.replaceAll(RegExp(r'[.،\s]*سعر مخف[\u064B-\u0652]*ض.*$'), '').replaceAll(RegExp(r'[.\s]+$'), '').trim();
+String cleanTitle(String t) => t
+    // «إعلان ممول», «الإعلان المدعوم», «Sponsored Ad» before a name.
+    .replaceFirst(
+      RegExp(
+        r'^\s*(?:(?:ال)?إ?ا?علان[\s\u064B-\u0652]*(?:ال)?(?:مُ?مو[\u064B-\u0652]*ل|مدعوم)|sponsored(?:\s+ad)?)\s*[-–—:|،]?\s*',
+        caseSensitive: false,
+      ),
+      '',
+    )
+    .replaceAll(RegExp(r'[.،\s]*سعر مخف[\u064B-\u0652]*ض.*$'), '')
+    .replaceAll(RegExp(r'[.\s]+$'), '')
+    .trim();
 
 /// The page to open for a product: its own link, or, when the site gave none
 /// (Google Shopping often does not), a search for it at its store.
@@ -702,7 +767,7 @@ List<PriceOffer> offersFromJs(PriceSource source, Object? result) {
   final out = <PriceOffer>[];
   final seen = <String>{};
   for (final r in data.whereType<Map>()) {
-    final title = _cleanTitle(r['t'] as String? ?? '');
+    final title = cleanTitle(r['t'] as String? ?? '');
     final price = parsePrice(r['p'] as String? ?? '', bare: r['src'] == 'ld');
     if (title.isEmpty || price == null) continue;
     var store = source.name;
@@ -945,7 +1010,8 @@ class PriceRecord {
   final String url;
   final DateTime at;
   final bool sure;
-  const PriceRecord(this.store, this.title, this.price, this.url, this.at, {this.sure = false});
+  final String image;
+  const PriceRecord(this.store, this.title, this.price, this.url, this.at, {this.sure = false, this.image = ''});
 
   Map<String, Object?> toJson() => {
     's': store,
@@ -954,6 +1020,7 @@ class PriceRecord {
     'u': url,
     'a': at.toIso8601String(),
     if (sure) 'k': 1,
+    if (image.isNotEmpty) 'g': image,
   };
 
   factory PriceRecord.fromJson(Map<String, dynamic> m) => PriceRecord(
@@ -963,6 +1030,7 @@ class PriceRecord {
     m['u'] as String? ?? '',
     DateTime.parse(m['a'] as String),
     sure: m['k'] == 1,
+    image: '${m['g'] ?? ''}',
   );
 }
 
@@ -1004,8 +1072,78 @@ class PriceMemory extends ChangeNotifier {
   static const _filterKey = 'price_filters';
   static const _blockKey = 'price_blocked';
   static const _roleKey = 'price_words';
+  static const _guideKey = 'price_guide';
+  static const _foundKey = 'price_found';
 
-  /// How long a price counts for comparing stores.
+  /// What he means by each product, from his own file (this phone only).
+  Map<String, PriceGuide> _guides = {};
+  int get guideCount => _guides.length;
+  PriceGuide? guideFor(String name) => _guides[PriceGuide.keyOf(name)];
+
+  /// Takes a guide file in: its products replace those of the same name.
+  Future<int> importGuide(String text) async {
+    final read = PriceGuide.read(text);
+    _guides = {..._guides, ...read};
+    notifyListeners();
+    await _db?.setMeta(_guideKey, PriceGuide.write(_guides.values));
+    return read.length;
+  }
+
+  Future<void> removeGuide() async {
+    _guides = {};
+    notifyListeners();
+    await _db?.setMeta(_guideKey, null);
+  }
+
+  /// All that was found for a product the last time, and when.
+  Future<(DateTime, List<PriceOffer>)?> found(String key) async {
+    try {
+      final m = jsonDecode(await _db?.getMeta('$_foundKey|$key') ?? '') as Map<String, dynamic>;
+      final list = [for (final o in m['o'] as List) PriceOffer.fromJson(o as Map<String, dynamic>)];
+      return list.isEmpty ? null : (DateTime.parse('${m['a']}'), list);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keeps what a search found, those that fit first; an empty search leaves the last one.
+  Future<void> setFound(PriceWant want, List<PriceOffer> offers) async {
+    if (offers.isEmpty || _db == null) return;
+    final fit = <PriceOffer>[], near = <PriceOffer>[];
+    for (final o in offers) {
+      (matchOf(want, o.title) == PriceMatch.exact ? fit : near).add(o);
+    }
+    await _db!.setMeta(
+      '$_foundKey|${want.key}',
+      jsonEncode({
+        'a': DateTime.now().toIso8601String(),
+        'o': [
+          for (final o in [...fit, ...near].take(80)) o.toJson(),
+        ],
+      }),
+    );
+  }
+
+  bool _held = false, _dirty = false;
+
+  /// While a whole list is searched, prices are written now and then, not at each one.
+  void hold() => _held = true;
+
+  void release() {
+    _held = false;
+    flush();
+  }
+
+  void flush() {
+    if (!_dirty) return;
+    final held = _held;
+    _held = false;
+    unawaited(_save());
+    _held = held;
+    _dirty = false;
+  }
+
+  /// How long a price counts as today's: an older one is still shown, with its date.
   static const fresh = Duration(days: 21);
 
   AppDatabase? _db;
@@ -1074,6 +1212,11 @@ class PriceMemory extends ChangeNotifier {
     _db = db;
     _all = decode(await db.getMeta(_key));
     _sources = decodeSources(await db.getMeta(_srcKey));
+    try {
+      _guides = PriceGuide.read(await db.getMeta(_guideKey) ?? '');
+    } catch (_) {
+      _guides = {};
+    }
     final sizes = await db.getMeta(_sizeKey);
     _sizes = _strings(sizes);
     _links = _strings(await db.getMeta(_linkKey));
@@ -1131,6 +1274,8 @@ class PriceMemory extends ChangeNotifier {
             !want.excludes(r.title) &&
                 want.rightKind(r.title) &&
                 _hasBrand(r.title, want.brand) &&
+                (want.guide == null ||
+                    want.guide!.means(r.title) && (want.sizes.isNotEmpty || want.guide!.sensible(r.title, r.price))) &&
                 !(want.kind == 'grocery' && sellsFromAbroad(storeName(r.store))))
           r,
     ];
@@ -1149,6 +1294,17 @@ class PriceMemory extends ChangeNotifier {
     on ? _sizes.remove('#price|$key') : _sizes['#price|$key'] = '1';
     notifyListeners();
     await _db?.setMeta(_sizeKey, jsonEncode(_sizes));
+  }
+
+  /// Brands he added by hand for a product: offered even when no result has them.
+  List<String> addedBrands(String key) =>
+      (_sizes['#brand|$key'] ?? '').split('|').where((b) => b.isNotEmpty && wordRoles[foldAr(b)] == 'b').toList();
+
+  Future<void> addBrand(String key, String brand) async {
+    final all = {...addedBrands(key), brand.replaceAll('|', ' ').trim()};
+    _sizes['#brand|$key'] = all.join('|');
+    await _db?.setMeta(_sizeKey, jsonEncode(_sizes));
+    await setRole(brand, 'b');
   }
 
   /// Compares only [sizes] of this product from now on. Without any, prices
@@ -1190,7 +1346,7 @@ class PriceMemory extends ChangeNotifier {
         if (r.store == store && r.title == title && r.url != url)
           () {
             changed = true;
-            return PriceRecord(r.store, r.title, r.price, url, r.at, sure: r.sure);
+            return PriceRecord(r.store, r.title, r.price, url, r.at, sure: r.sure, image: r.image);
           }()
         else
           r,
@@ -1223,6 +1379,9 @@ class PriceMemory extends ChangeNotifier {
     _sizes = {};
     _links = {};
     _filters = {};
+    _guides = {};
+    _held = false;
+    _dirty = false;
     _blocked = [];
     wordRoles = {};
     _loaded = true;
@@ -1253,6 +1412,10 @@ class PriceMemory extends ChangeNotifier {
   }
 
   Future<void> _save() async {
+    if (_held) {
+      _dirty = true;
+      return;
+    }
     notifyListeners();
     await _db?.setMeta(
       _key,
@@ -1276,13 +1439,14 @@ class PriceMemory extends ChangeNotifier {
 
   List<PriceRecord> history(String key) => _all[key] ?? const [];
 
-  /// The latest price of each store, recent ones only, cheapest first.
+  bool isOld(PriceRecord r, {DateTime? now}) => r.at.isBefore((now ?? DateTime.now()).subtract(fresh));
+
+  /// The latest price of each store, cheapest first; those older than [fresh] come last.
   List<PriceRecord> latestByStore(String key, {DateTime? now}) {
-    final limit = (now ?? DateTime.now()).subtract(fresh);
     final wanted = sizesOf(sizeFor(key));
     final latest = <String, PriceRecord>{}; // of each store and size
     for (final r in history(key)) {
-      if (r.at.isBefore(limit) || isBlocked(r.store)) continue;
+      if (isBlocked(r.store)) continue;
       final z = sizeOf(r.title);
       if (wanted.isNotEmpty && z != null && !wanted.any(z.same)) continue;
       final id = wanted.isEmpty ? r.store : '${r.store}|${z?.label}';
@@ -1294,12 +1458,18 @@ class PriceMemory extends ChangeNotifier {
         latest[id] = r;
       }
     }
+    int order(PriceRecord a, PriceRecord b) {
+      final x = isOld(a, now: now), y = isOld(b, now: now);
+      if (x != y) return x ? 1 : -1;
+      return rank(key, a.price, a.title).compareTo(rank(key, b.price, b.title));
+    }
+
     final byStore = <String, PriceRecord>{};
     for (final r in latest.values) {
       final old = byStore[r.store];
-      if (old == null || rank(key, r.price, r.title) < rank(key, old.price, old.title)) byStore[r.store] = r;
+      if (old == null || order(r, old) < 0) byStore[r.store] = r;
     }
-    return byStore.values.toList()..sort((a, b) => rank(key, a.price, a.title).compareTo(rank(key, b.price, b.title)));
+    return byStore.values.toList()..sort(order);
   }
 
   PriceRecord? best(String key, {DateTime? now}) => latestByStore(key, now: now).firstOrNull;
@@ -1333,7 +1503,7 @@ class PriceMemory extends ChangeNotifier {
       list.add(r);
     }
     list.sort((a, b) => a.at.compareTo(b.at));
-    _all[key] = list.length > 200 ? list.sublist(list.length - 200) : list;
+    _all[key] = list.length > 80 ? list.sublist(list.length - 80) : list;
     await _save();
   }
 
@@ -1356,12 +1526,12 @@ class PriceMemory extends ChangeNotifier {
     final exact = offers.where((o) => matchOf(want, o.title) == PriceMatch.exact);
     num cost(PriceOffer o) => open && value ? unitCost(o) ?? o.price : o.price;
     final byStore = <String, PriceOffer>{};
-    for (final o in open ? sensibleOffers(exact) : exact) {
+    for (final o in open ? sensibleOffers(exact, guide: want.guide) : exact) {
       final id = open ? o.store : '${o.store}|${sizeOf(o.title)?.label}';
       final old = byStore[id];
       if (old == null || cost(o) < cost(old)) byStore[id] = o;
     }
-    return [for (final o in byStore.values) PriceRecord(o.store, o.title, o.price, o.url, at)];
+    return [for (final o in byStore.values) PriceRecord(o.store, o.title, o.price, o.url, at, image: o.image)];
   }
 
   /// Keeps what a finished search found: in place of what was kept on its own
@@ -1395,7 +1565,8 @@ double _median(List<double> l) => (l..sort())[l.length ~/ 2];
 /// Offers fit to choose the best value from when no size is picked: measured
 /// the same way as most, no giant packs, and no price too low to be true.
 /// When none says its size, all but the prices far too low.
-List<PriceOffer> sensibleOffers(Iterable<PriceOffer> offers) {
+List<PriceOffer> sensibleOffers(Iterable<PriceOffer> all, {PriceGuide? guide}) {
+  final offers = guide == null ? all : all.where((o) => guide.sensible(o.title, o.price));
   final sized = <String, List<PriceOffer>>{};
   for (final o in offers) {
     if (sizeOf(o.title) case final z? when z.total > 0) sized.putIfAbsent(z.unit, () => []).add(o);
@@ -1409,7 +1580,7 @@ List<PriceOffer> sensibleOffers(Iterable<PriceOffer> offers) {
   if (sized.isEmpty) return believable(offers.toList(), (o) => o.price.toDouble());
   final most = sized.values.reduce((a, b) => b.length > a.length ? b : a);
   final usual = _median([for (final o in most) sizeOf(o.title)!.total]);
-  final top = max(usual * 2.5, min(1000.0, usual * 6));
+  final top = guide?.to ?? max(usual * 2.5, min(1000.0, usual * 6));
   return believable(most.where((o) => sizeOf(o.title)!.total <= top).toList(), (o) => unitCost(o)!);
 }
 
@@ -1445,6 +1616,11 @@ class BasketPlan {
   const BasketPlan(this.stores, this.picks, this.missing);
   int get total => picks.fold(0, (s, p) => s + p.total);
   int get fair => picks.fold(0, (s, p) => s + p.fair);
+
+  /// The whole list: what is here, and what is missing from where [cheapest] has
+  /// it, so stores that lack different things can be compared.
+  int whole(BasketPlan cheapest) =>
+      total + cheapest.picks.where((p) => missing.any((m) => m.key == p.line.key)).fold(0, (s, p) => s + p.total);
 }
 
 /// Ways to buy the list with the prices known.
@@ -1464,10 +1640,14 @@ BasketResult priceBasket(
   List<BasketLine> lines,
   List<PriceRecord> Function(String key) prices, {
   int Function(String key, int price, String title)? rank,
+  bool Function(PriceRecord r)? old,
 }) {
   int cost(BasketLine l, PriceRecord r) => rank == null ? r.price : rank(l.key, r.price, r.title);
   final known = {for (final l in lines) l.key: prices(l.key)};
   final stores = {for (final v in known.values) ...v.map((r) => r.store)}.toList();
+
+  // Where there is a newer price, one of long ago does not make a store look cheap.
+  bool stale(BasketLine l, PriceRecord r) => old != null && old(r) && known[l.key]!.any((x) => !old(x));
 
   BasketPlan plan(List<String> at) {
     final picks = <BasketPick>[];
@@ -1475,7 +1655,8 @@ BasketResult priceBasket(
     for (final l in lines) {
       PriceRecord? best;
       for (final r in known[l.key]!) {
-        if ((at.isEmpty || at.contains(r.store)) && (best == null || cost(l, r) < cost(l, best))) best = r;
+        if (at.isNotEmpty && !at.contains(r.store) || stale(l, r)) continue;
+        if (best == null || cost(l, r) < cost(l, best)) best = r;
       }
       best == null ? missing.add(l) : picks.add(BasketPick(l, best, cost(l, best) * l.qty));
     }
@@ -1489,9 +1670,11 @@ BasketResult priceBasket(
     for (final s in stores) plan([s]),
   ]..sort(better);
   BasketPlan? pair;
-  for (var i = 0; i < stores.length; i++) {
-    for (var j = i + 1; j < stores.length; j++) {
-      final p = plan([stores[i], stores[j]]);
+  // The small sellers have one thing or two: two of them never make a list.
+  final big = [for (final p in singles.take(10)) p.stores.first];
+  for (var i = 0; i < big.length; i++) {
+    for (var j = i + 1; j < big.length; j++) {
+      final p = plan([big[i], big[j]]);
       if (pair == null || better(p, pair) < 0) pair = p;
     }
   }

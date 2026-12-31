@@ -1897,6 +1897,27 @@ class AppState extends ChangeNotifier with FinanceQueries {
     return buf.toString().trim();
   }
 
+  /// Every product of the inventory, needed or not, with its brands and sizes.
+  String inventoryText() {
+    final buf = StringBuffer('الجرد كاملاً\n');
+    final byPlace = <String, List<ShopItem>>{};
+    for (final i in shopItems) {
+      final place = [i.section, i.subsection].where((x) => x.isNotEmpty).join(' ← ');
+      byPlace.putIfAbsent(place.isEmpty ? 'أخرى' : place, () => []).add(i);
+    }
+    byPlace.forEach((place, items) {
+      buf.writeln('\n$place:');
+      for (final i in items) {
+        final brands = [
+          for (final b in shopBrands)
+            if (b.itemId == i.id) [b.brand, b.size].where((x) => x.isNotEmpty).join(' '),
+        ].where((x) => x.isNotEmpty).join('، ');
+        buf.writeln('- ${i.name}${brands.isEmpty ? '' : ' ($brands)'}');
+      }
+    });
+    return buf.toString().trim();
+  }
+
   String? categoryIdNamed(List<String> names) {
     for (final n in names) {
       final c = categories.where((c) => c.kind == TxnKind.expense && c.name == n).firstOrNull;

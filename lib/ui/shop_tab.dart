@@ -109,6 +109,7 @@ class _ShopTabState extends State<ShopTab> {
                   tooltip: tr('المزيد'),
                   onSelected: (v) {
                     if (v == 0) SharePlus.instance.share(ShareParams(text: s.shoppingListText()));
+                    if (v == 5) SharePlus.instance.share(ShareParams(text: s.inventoryText()));
                     if (v == 1) {
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopHistoryScreen()));
                     }
@@ -124,6 +125,7 @@ class _ShopTabState extends State<ShopTab> {
                     if (list.isNotEmpty) const PopupMenuItem(value: 4, child: Text('سلة الأسبوع: أرخص متجر')),
                     const PopupMenuItem(value: 3, child: Text('لصق قائمة مشتريات')),
                     if (list.isNotEmpty) const PopupMenuItem(value: 0, child: Text('مشاركة القائمة')),
+                    if (s.shopItems.isNotEmpty) const PopupMenuItem(value: 5, child: Text('مشاركة الجرد كاملاً')),
                     const PopupMenuItem(value: 1, child: Text('سجل المشتريات')),
                     const PopupMenuItem(value: 2, child: Text('خلفية القائمة')),
                   ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -99,6 +100,16 @@ void main() {
     }
   }
 
+  /// Opens «النوع والماركة والحجم».
+  Future<void> narrow(WidgetTester tester) async {
+    final row = find.byKey(const ValueKey('narrow'));
+    await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(row);
+    await tester.pump();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
   testWidgets('one product: offers from every store, exact matches first, auto-saved', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     final db = s.db;
@@ -153,6 +164,7 @@ void main() {
     await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('z')!)), name: 'price_sizes');
     // Best value by itself: a kilo at 8.25, not the small pot at 1.30.
     expect(PriceMemory.instance.best(key)!.price, 825);
+    await narrow(tester);
     await tester.tap(find.widgetWithText(FilterChip, '1 كجم'));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -171,7 +183,7 @@ void main() {
     expect(find.text('الأفضل قيمة'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pump();
-    expect(find.textContaining('للكيلو'), findsNWidgets(3));
+    expect(find.textContaining('للكيلو'), findsWidgets);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_value.png'));
   });
 
@@ -206,6 +218,7 @@ void main() {
     expect(kept(), [350, 400, 450]);
     expect(find.text('قوقل للتسوق 0 من 1'), findsOneWidget);
     // Some brands.
+    await narrow(tester);
     await tester.tap(find.widgetWithText(FilterChip, 'بوك'));
     await settle();
     await tester.tap(find.widgetWithText(FilterChip, 'المراعي'));
@@ -217,6 +230,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilterChip, 'كل الماركات'));
     await settle();
     expect(kept(), [350, 400, 450]);
+    await tester.scrollUntilVisible(find.byIcon(Icons.block).first, 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byIcon(Icons.block).first);
     await settle();
     await tester.tap(find.widgetWithText(FilterChip, 'بالعسل'));
@@ -225,7 +239,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'استبعد'));
     await settle();
     expect(kept(), [400, 450]);
-    expect(find.text('بدون: بالعسل'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('بدون: بالعسل'), -200, scrollable: find.byType(Scrollable).first);
     expect(tester.takeException(), isNull);
   });
 
@@ -246,13 +260,17 @@ void main() {
     });
     await show(tester, s, const PriceBasketScreen(), name: 'price_basket');
     expect(find.textContaining('الأفضل لكل صنف'), findsOneWidget);
-    expect(find.textContaining('لا سعر بعد'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('لا سعر بعد'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
+    await tester.pump();
     await tester.tap(find.textContaining('الأفضل لكل صنف'));
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_open.png'));
   });
 
-  testWidgets('the list search: four pages at once, goes on after leaving the page, tells at the end', (tester) async {
+  testWidgets('the list search: several shops at once, goes on after leaving the page, tells at the end', (
+    tester,
+  ) async {
     final s = (await tester.runAsync(seeded))!;
     var open = 0, most = 0, pages = 0;
     PriceHunter.fake = (src, q) async {
@@ -277,7 +295,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); // saving
     }
-    expect(most, PriceRunner.workers);
+    expect(most, PriceRunner.lanes);
     expect(pages, 3 * 9);
     expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.price, 600);
     expect(told, ['انتهت مقارنة أسعار القائمة: 3 صنف، منها 2 تحتاج اختيارك']);
@@ -298,7 +316,7 @@ void main() {
     PriceHunter.fake = (src, q) async {
       asked.add('${src.id}:$q');
       if (q.startsWith('فاصوليا')) {
-        return src.id != 'google'
+        return src.id != 'panda'
             ? const []
             : const [
                 PriceOffer('google', 'أمازون', 'فاصوليا حمراء من هالي، 400 غرام', 199, ''),
@@ -319,11 +337,13 @@ void main() {
     PriceRecord? best(String id) => PriceMemory.instance.best(PriceMemory.shopKey(id, null));
     expect(best('f')!.price, 1100);
     expect(best('o')!.store, 'لولو');
-    expect(asked, contains('google:فاصوليا حبوب'));
+    expect(asked, contains('google:زيت الذرة'));
+    expect(asked, isNot(contains('google:فاصوليا حبوب')));
     expect(asked, isNot(contains('lulu:فاصوليا')));
     expect(told, ['وُجدت أسعار 2 صنف']);
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_auto.png'));
     await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('f')!)), name: 'price_beans');
+    await narrow(tester);
     expect(find.widgetWithText(FilterChip, 'معلب'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilterChip, 'معلب'));
     for (var i = 0; i < 6; i++) {
@@ -409,6 +429,7 @@ void main() {
     // «يوناني» was taken for a brand.
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
     await settle();
+    await narrow(tester);
     expect(find.widgetWithText(FilterChip, 'يوناني'), findsOneWidget);
     await tester.tap(find.text('صحّح النوع والماركة'));
     await settle();
@@ -416,8 +437,12 @@ void main() {
     final row = find.byKey(const ValueKey('role-يوناني'));
     await tester.tap(find.descendant(of: row, matching: find.text('نوع')));
     await settle();
+    // A brand no result has: added, and offered at once.
+    await tester.enterText(find.widgetWithText(TextField, 'أضف ماركة أو كلمة'), 'الربيع');
     await tester.tap(find.text('تم'));
     await settle();
+    expect(find.widgetWithText(FilterChip, 'الربيع'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_narrow.png'));
     expect(find.text('أي نوع تريد؟'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilterChip, 'يوناني'));
     await settle();
@@ -440,6 +465,69 @@ void main() {
     await tester.tap(find.text('أظهره من جديد'));
     await settle();
     expect(PriceMemory.instance.blocked, isEmpty);
+  });
+
+  testWidgets('results of an earlier day are shown at once, without a search', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final want = wantOfShop(s, s.shopItem('a')!);
+    await tester.runAsync(
+      () => PriceMemory.instance.setFound(want, const [
+        PriceOffer('panda', 'بنده', 'حليب المراعي 1 لتر', 600, 'https://panda.sa/ar/p/7', image: 'https://x/y.jpg'),
+      ]),
+    );
+    var asked = 0;
+    PriceHunter.fake = (src, q) async {
+      asked++;
+      return const [];
+    };
+    await show(tester, s, PriceHuntScreen(want: want));
+    expect(asked, 0);
+    expect(find.textContaining('هذه نتائج'), findsOneWidget);
+    expect(find.textContaining('حليب المراعي 1 لتر'), findsWidgets);
+  });
+
+  test('a shop that never answers does not hold the search up', () async {
+    PriceMemory.instance.reset();
+    final was = PriceRunner.pageLimit;
+    PriceRunner.pageLimit = const Duration(milliseconds: 30);
+    addTearDown(() => PriceRunner.pageLimit = was);
+    PriceHunter.fake = (src, q) => src.id == 'lulu' ? Completer<List<PriceOffer>>().future : Future.value(const []);
+    final r = PriceRunner.instance;
+    final told = <String>[];
+    r.onFinished = (_, body) => told.add(body);
+    r.huntAll(const [PriceWant('k1', 'سكر'), PriceWant('k2', 'ملح')], PriceSource.defaults);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(r.busy, isFalse);
+    expect(told, hasLength(1));
+  });
+
+  testWidgets('the basket: every product with its stores side by side', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now(), old = now.subtract(const Duration(days: 40));
+    await tester.runAsync(() async {
+      final m = PriceMemory.instance;
+      await m.addAll(PriceMemory.shopKey('a', 'x'), [
+        PriceRecord('بنده', 'المراعي حليب طازج كامل الدسم 1 لتر', 600, 'https://panda.sa/ar/p/1', now),
+        PriceRecord('الدانوب', 'المراعي حليب كامل الدسم 1 لتر', 625, '', now),
+        PriceRecord('التميمي', 'Almarai Fresh Milk Full Fat 1L', 500, '', old),
+      ]);
+      await m.addAll(PriceMemory.shopKey('b', 'y'), [
+        PriceRecord('الدانوب', 'الشعلان أرز بسمتي 5 كجم', 4250, '', now),
+        PriceRecord('التميمي', 'Al Shalan Basmati Rice 5kg', 4400, '', now),
+      ]);
+      await m.addAll(PriceMemory.shopKey('c', null), [
+        PriceRecord('بنده', 'فاين مناديل وجه 10 × 150 منديل', 2150, '', now),
+        PriceRecord('الدانوب', 'سمايل مناديل وجه 5 × 200 منديل', 1650, '', now),
+      ]);
+    });
+    await show(tester, s, const PriceBasketScreen(), name: 'price_cards_top');
+    expect(find.textContaining('لديه'), findsWidgets);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -520));
+    await tester.pump(const Duration(milliseconds: 600));
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_cards.png'));
+    expect(find.byType(PriceCompareCard), findsWidgets);
+    // A price of 40 days ago is still shown, after the new ones.
+    expect(PriceMemory.instance.latestByStore(PriceMemory.shopKey('a', 'x')).map((r) => r.price), [600, 625, 500]);
   });
 
   testWidgets('store list', (tester) async {

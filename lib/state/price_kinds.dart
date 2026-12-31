@@ -198,7 +198,7 @@ int _whereIs(String word, List<String> tokens) {
   return first;
 }
 
-bool _hasPhrase(List<String> tokens, String phrases) {
+bool hasPhrase(List<String> tokens, String phrases) {
   final line = _line(tokens);
   return phrases.split('|').any((p) => line.contains(_line(foldAr(p).split(' '))));
 }
@@ -260,7 +260,7 @@ bool titlesClash(String a, String b) {
   ]) {
     Set<String> of(List<String> t) => {
       for (final g in group)
-        if (_hasPhrase(t, _variants[g]!.$2)) g,
+        if (hasPhrase(t, _variants[g]!.$2)) g,
     };
     final x = of(ta), y = of(tb);
     if (x.isNotEmpty && y.isNotEmpty && x.intersection(y).isEmpty) return true;
@@ -294,7 +294,13 @@ const _butNot = {
   'ماء': 'ورد|زهر|غريب|جوز|بديل|لقاح|rose|coconut|gripe',
   'ملح': 'ليمون|حمام|انجليزي|bath',
   'سكر': 'نبات|ستيفيا|بديل|فانيليا|stevia',
-  'دجاج': 'مرق|مرقه|نكهه|بنكهه|ناجت|flavour|flavor|stock',
+  'طماطم': 'معجون|مقشر|مقشره|كاتشب|paste|peeled|ketchup',
+  'بطاطس': 'حلوه|sweet',
+  'موز': 'بودنج|حليب|pudding|milk|wafer',
+  'برتقال': 'عصير|نكتار|شراب|juice|nectar|drink',
+  'بطيخ': 'علكه|gum|cigarette|cigarettes|liquid|vape|nicotine',
+  'عنب': 'ورق|عصير|leaves|juice',
+  'دجاج': 'قوانص|كبده|gizzard|gizzards|liver|مرق|مرقه|نكهه|بنكهه|ناجت|flavour|flavor|stock',
   'بيض': 'شوكولاته|لعبه|مفاجات|chocolate',
   'ليمون': 'ملح|عصير|نكهه|بنكهه|juice',
   'ارز': 'خل|نودلز|vinegar|noodles',
@@ -330,36 +336,38 @@ class ProductSense {
 
   /// From its name and where it is on the list: «فاصوليا» under «الحبوب
   /// والبقوليات» is dry, «تونة (معلبات)» is canned, a vegetable is fresh.
-  factory ProductSense(String name, String place) {
-    final id = '$name|$place';
+  factory ProductSense(String name, String place, {String form = ''}) {
+    final id = '$name|$place|$form';
     final had = _cache[id];
     if (had != null) return had;
     if (_cache.length > 500) _cache.clear();
     final main = name.replaceAll(RegExp(r'\([^)]*\)?'), ' ').trim();
     final tokens = titleWords(main.isEmpty ? name : main);
-    bool says(PriceForm f) => _hasPhrase(titleTokens(name), f.words);
+    bool says(PriceForm f) => hasPhrase(titleTokens(name), f.words);
     final legume = tokens.any((t) => _legumes.contains(rootOf(t)));
     final where = foldAr(place);
-    final PriceForm? form;
-    if (says(PriceForm.frozen)) {
-      form = PriceForm.frozen;
-    } else if (_hasPhrase(titleTokens(name), 'معلب|معلبه|معلبات|canned')) {
-      form = PriceForm.canned;
+    final PriceForm? said;
+    if (form.isNotEmpty) {
+      said = PriceForm.values.where((f) => f.id == form).firstOrNull;
+    } else if (says(PriceForm.frozen)) {
+      said = PriceForm.frozen;
+    } else if (hasPhrase(titleTokens(name), 'معلب|معلبه|معلبات|canned')) {
+      said = PriceForm.canned;
     } else if (legume) {
-      form = where.contains('معلبات') && !where.contains('بقوليات') ? PriceForm.canned : PriceForm.dry;
+      said = where.contains('معلبات') && !where.contains('بقوليات') ? PriceForm.canned : PriceForm.dry;
     } else if (RegExp('خضروات|خضراوات|خضار').hasMatch(where)) {
-      form = PriceForm.fresh;
+      said = PriceForm.fresh;
     } else {
-      form = null;
+      said = null;
     }
-    final formWords = form == null || form == PriceForm.fresh
+    final formWords = said == null || said == PriceForm.fresh
         ? const <String>{}
-        : form.words.split('|').map((w) => rootOf(foldAr(w)));
+        : said.words.split('|').map((w) => rootOf(foldAr(w)));
     final words = [
       for (final t in tokens)
         if (!formWords.contains(rootOf(t)) && !_optional.contains(rootOf(t))) t,
     ];
-    return _cache[id] = ProductSense._(words.isEmpty ? tokens : words, form, legume);
+    return _cache[id] = ProductSense._(words.isEmpty ? tokens : words, said, legume);
   }
 
   bool has(String word, String title) => _whereIs(word, titleTokens(title)) >= 0;
@@ -400,17 +408,17 @@ class ProductSense {
   /// and makers. null = not said.
   PriceForm? formOf(String title, {double? grams}) {
     final tokens = titleTokens(title);
-    if (_hasPhrase(tokens, PriceForm.frozen.words)) return PriceForm.frozen;
+    if (hasPhrase(tokens, PriceForm.frozen.words)) return PriceForm.frozen;
     if (!legume) {
       for (final f in [PriceForm.canned, PriceForm.dry]) {
-        if (form != null && _hasPhrase(tokens, f.words)) return f;
+        if (form != null && hasPhrase(tokens, f.words)) return f;
       }
-      return _hasPhrase(tokens, PriceForm.fresh.words) ? PriceForm.fresh : null;
+      return hasPhrase(tokens, PriceForm.fresh.words) ? PriceForm.fresh : null;
     }
-    if (_hasPhrase(tokens, PriceForm.dry.words)) return PriceForm.dry;
-    if (_hasPhrase(tokens, PriceForm.canned.words)) return PriceForm.canned;
-    if (_hasPhrase(tokens, 'طازج|طازجه|فرنسيه|fresh|french|green beans|فاصوليا خضراء')) return PriceForm.fresh;
-    if (_hasPhrase(tokens, _canners)) return PriceForm.canned;
+    if (hasPhrase(tokens, PriceForm.dry.words)) return PriceForm.dry;
+    if (hasPhrase(tokens, PriceForm.canned.words)) return PriceForm.canned;
+    if (hasPhrase(tokens, 'طازج|طازجه|فرنسيه|fresh|french|green beans|فاصوليا خضراء')) return PriceForm.fresh;
+    if (hasPhrase(tokens, _canners)) return PriceForm.canned;
     if (grams != null &&
         (grams >= 195 && grams <= 245 || grams >= 375 && grams <= 455 || grams >= 530 && grams <= 600)) {
       return PriceForm.canned;
@@ -459,11 +467,18 @@ bool fitsPicked(ProductSense sense, List<String> picked, String title, {double? 
       (variants.isEmpty ||
           variants.any(
             (v) => switch (v.startsWith('w:') ? v.substring(2) : _variants[v.substring(2)]?.$2) {
-              final words? => _hasPhrase(titleTokens(title), words),
+              final words? => hasPhrase(titleTokens(title), words),
               null => false,
             },
           ));
 }
+
+/// The words that say a kind.
+String kindWords(String id) => id.startsWith('f:')
+    ? PriceForm.values.where((f) => f.id == id).firstOrNull?.words ?? ''
+    : id.startsWith('w:')
+    ? id.substring(2)
+    : _variants[id.substring(2)]?.$2 ?? '';
 
 /// The name of a kind: «معلب», «أحمر».
 String kindLabel(String id) => id.startsWith('f:')
@@ -481,12 +496,12 @@ List<String> kindsIn(ProductSense sense, Map<String, double?> titles) {
     if (sense.formOf(e.key, grams: e.value) case final f?) forms.add(f);
     final tokens = titleTokens(e.key);
     for (final v in _variants.entries) {
-      if (_hasPhrase(tokens, v.value.$2)) seen[v.key] = (seen[v.key] ?? 0) + 1;
+      if (hasPhrase(tokens, v.value.$2)) seen[v.key] = (seen[v.key] ?? 0) + 1;
     }
   }
   final own = {
     for (final v in _variants.entries)
-      if (sense.words.any((w) => _hasPhrase([w], v.value.$2))) v.key,
+      if (sense.words.any((w) => hasPhrase([w], v.value.$2))) v.key,
   };
   // A kind he said is a brand, or nothing, is not offered.
   bool offered(String label) => !{'b', 'x'}.contains(wordRoles[foldAr(label)]);
@@ -499,7 +514,7 @@ List<String> kindsIn(ProductSense sense, Map<String, double?> titles) {
     for (final w in wordsAs('k'))
       if (!_variants.values.any((v) => foldAr(v.$1) == w) &&
           !PriceForm.values.any((f) => foldAr(f.label) == w) &&
-          titles.keys.any((t) => _hasPhrase(titleTokens(t), w)))
+          titles.keys.any((t) => hasPhrase(titleTokens(t), w)))
         'w:$w',
   ];
 }
