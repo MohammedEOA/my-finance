@@ -2,6 +2,11 @@
 
 كل إصدار وما تغيّر فيه (من `assets/whats_new.json`). الإصدار القادم في الأعلى.
 
+## 0.9.66 (2026-12-31)
+- مقارنة الأسعار: حظر متجر (meta price_blocked)، وتصحيح دور الكلمة: ماركة أو نوع أو لا شيء (meta price_words، wordRoles).
+- §customerLines: سطر «🏢 … المنزل» يُحذف من رسالة الموعد (عربي وإنجليزي) إذا كان Dest.address مكتوباً.
+- §withoutChatStamps: حذف «[التاريخ، الوقت] الاسم:» في FieldText وحقول الطلب واللصق والمشاركة وstore.parse.
+
 ## 0.9.65 (2026-12-30)
 - مقارنة الأسعار: price_kinds.dart (قاموس الأنواع والأشكال) وأفضل قيمة تلقائياً (sensibleOffers)؛ روابط بحث بنده والتميمي الجديدة، الدانوب من بحث موقعه، أمازون من data-asin، حذف نعناع؛ PriceHunter.findPage لصفحة المنتج؛ PriceSearchService (خدمة أمامية dataSync + wake lock) ليستمر البحث خارج التطبيق.
 
