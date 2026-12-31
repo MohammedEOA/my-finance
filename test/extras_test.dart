@@ -628,7 +628,9 @@ void main() {
   test('partial payments roll into arrears when the next occurrence arrives', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final now = DateTime.now();
-    final due = DateTime(now.year, now.month - 1, now.day); // last month's occurrence, still open
+    // Last month's occurrence, still open (its last day when it has no such day: the 31st).
+    final lastDay = DateTime(now.year, now.month, 0).day;
+    final due = DateTime(now.year, now.month - 1, now.day > lastDay ? lastDay : now.day);
     final r = Recurring(
       id: 'rent',
       kind: TxnKind.expense,
