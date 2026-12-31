@@ -14,6 +14,22 @@ import 'package:my_finance/ui/price_hunt_screen.dart';
 import 'package:my_finance/ui/shop_tab.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/link.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+class _Launcher extends UrlLauncherPlatform {
+  final List<String> opened;
+  _Launcher(this.opened);
+  @override
+  LinkDelegate? get linkDelegate => null;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return true;
+  }
+}
 
 /// «قارن الأسعار» and «سلة الأسبوع» with pages faked (no web view in tests).
 /// With SHOTS=1 and --update-goldens the pages are saved in test/shots/.
@@ -135,7 +151,8 @@ void main() {
             PriceOffer('google', 'نون', 'زبادي الصافي 170 جم، عبوة من 6', 863, 'https://f'),
           ];
     await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('z')!)), name: 'price_sizes');
-    expect(PriceMemory.instance.best(key), isNull);
+    // Best value by itself: a kilo at 8.25, not the small pot at 1.30.
+    expect(PriceMemory.instance.best(key)!.price, 825);
     await tester.tap(find.widgetWithText(FilterChip, '1 كجم'));
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -166,7 +183,7 @@ void main() {
     });
     final key = wantOfShop(s, s.shopItem('q')!).key;
     PriceHunter.fake = (src, q) async => switch (src.id) {
-      'google' => const [PriceOffer('google', 'سوق', 'Cooking cream 200ml', 900, '')],
+      'google' => const [PriceOffer('google', 'سوق', 'Whipped topping 200ml', 900, '')],
       'pricena' => const [
         PriceOffer('pricena', 'اي باي', 'قشطة بوك 80 جم', 146200, ''),
         PriceOffer('pricena', 'نون', 'بسبوسة قشطة 80 جم', 200, ''),
@@ -228,9 +245,9 @@ void main() {
       ]);
     });
     await show(tester, s, const PriceBasketScreen(), name: 'price_basket');
-    expect(find.textContaining('الأرخص لكل صنف'), findsOneWidget);
+    expect(find.textContaining('الأفضل لكل صنف'), findsOneWidget);
     expect(find.textContaining('لا سعر بعد'), findsOneWidget);
-    await tester.tap(find.textContaining('الأرخص لكل صنف'));
+    await tester.tap(find.textContaining('الأفضل لكل صنف'));
     await tester.pumpAndSettle();
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_basket_open.png'));
   });
@@ -261,9 +278,59 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); // saving
     }
     expect(most, PriceRunner.workers);
-    expect(pages, 3 * 10);
+    expect(pages, 3 * 9);
     expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.price, 600);
     expect(told, ['انتهت مقارنة أسعار القائمة: 3 صنف، منها 2 تحتاج اختيارك']);
+  });
+
+  testWidgets('the list: best value on its own, and big stores for what the first sites lack', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() async {
+      for (final id in ['a', 'b', 'c']) {
+        await s.saveShopItem(s.shopItem(id)!.copyWith(needed: false));
+      }
+      await s.saveShopItem(const ShopItem(id: 'o', name: 'زيت الذرة', section: 'طعام', needed: true));
+      await s.saveShopItem(
+        const ShopItem(id: 'f', name: 'فاصوليا', section: 'طعام', subsection: 'الحبوب، البقوليات', needed: true),
+      );
+    });
+    final asked = <String>[];
+    PriceHunter.fake = (src, q) async {
+      asked.add('${src.id}:$q');
+      if (q.startsWith('فاصوليا')) {
+        return src.id != 'google'
+            ? const []
+            : const [
+                PriceOffer('google', 'أمازون', 'فاصوليا حمراء من هالي، 400 غرام', 199, ''),
+                PriceOffer('google', 'نون', 'المهباج فاصوليا بيضاء 1 كجم', 1100, ''),
+                PriceOffer('google', 'لولو', 'فاصوليا حمراء 500 جم', 700, ''),
+              ];
+      }
+      return src.id == 'lulu' ? const [PriceOffer('lulu', 'لولو', 'عافية زيت ذرة 1.5 لتر', 1895, '')] : const [];
+    };
+    final told = <String>[];
+    s.onAlert = (title, body, [payload]) => told.add(body);
+    await show(tester, s, const PriceBasketScreen());
+    await tester.tap(find.textContaining('بلا سعر (~'));
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    PriceRecord? best(String id) => PriceMemory.instance.best(PriceMemory.shopKey(id, null));
+    expect(best('f')!.price, 1100);
+    expect(best('o')!.store, 'لولو');
+    expect(asked, contains('google:فاصوليا حبوب'));
+    expect(asked, isNot(contains('lulu:فاصوليا')));
+    expect(told, ['وُجدت أسعار 2 صنف']);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_auto.png'));
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('f')!)), name: 'price_beans');
+    expect(find.widgetWithText(FilterChip, 'معلب'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'معلب'));
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(wantOfShop(s, s.shopItem('f')!).types.toSet(), {'f:dry', 'f:canned'});
   });
 
   test('stopping leaves nothing waiting and tells nothing', () async {
@@ -278,6 +345,101 @@ void main() {
     expect(r.busy, isFalse);
     expect(r.busyFor('k1') || r.busyFor('k2'), isFalse);
     expect(told, 0);
+  });
+
+  testWidgets('a result with no link: its page is looked for at the store and kept', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened);
+    PriceHunter.fake = (src, q) async =>
+        src.id == 'google' ? const [PriceOffer('google', 'بنده', 'حليب المراعي 1 لتر', 600, '')] : const [];
+    final looked = <String>[];
+    PriceHunter.fakePage = (store, title) async {
+      looked.add('$store: $title');
+      return 'https://panda.sa/ar/p/7';
+    };
+    addTearDown(() => PriceHunter.fakePage = null);
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('a')!)));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    }
+    await tester.tap(find.widgetWithText(ListTile, 'حليب المراعي 1 لتر').last);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    }
+    expect(looked, ['بنده: حليب المراعي 1 لتر']);
+    expect(opened, ['https://panda.sa/ar/p/7']);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(PriceMemory.instance.best(PriceMemory.shopKey('a', 'x'))!.url, 'https://panda.sa/ar/p/7');
+  });
+
+  testWidgets('a store hidden for good, and a word corrected from brand to kind', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    await tester.runAsync(() => s.saveShopItem(const ShopItem(id: 'q', name: 'زبادي', section: 'طعام', needed: true)));
+    final key = wantOfShop(s, s.shopItem('q')!).key;
+    PriceHunter.fake = (src, q) async => src.id != 'google'
+        ? const []
+        : const [
+            PriceOffer('google', 'متجر بعيد', 'يوناني زبادي نادك 1 كجم', 300, 'https://a.sa/1'),
+            PriceOffer('google', 'نون', 'يوناني زبادي المراعي 1 كجم', 900, 'https://b.sa/1'),
+            PriceOffer('google', 'كارفور', 'يوناني زبادي ندى 1 كجم', 950, 'https://d.sa/1'),
+            PriceOffer('google', 'لولو', 'زبادي المراعي 1 كجم', 800, 'https://c.sa/1'),
+          ];
+    Future<void> settle() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    List<String> stores() => PriceMemory.instance.latestByStore(key).map((r) => r.store).toList();
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('q')!)));
+    await settle();
+    expect(stores(), contains('متجر بعيد'));
+    await tester.scrollUntilVisible(find.byIcon(Icons.block).first, 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byIcon(Icons.block).first);
+    await settle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_block.png'));
+    await tester.tap(find.text('لا أريد متجر متجر بعيد في أي صنف'));
+    await settle();
+    expect(stores(), isNot(contains('متجر بعيد')));
+    expect(find.widgetWithText(Card, 'متجر بعيد'), findsNothing);
+    // «يوناني» was taken for a brand.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+    await settle();
+    expect(find.widgetWithText(FilterChip, 'يوناني'), findsOneWidget);
+    await tester.tap(find.text('صحّح النوع والماركة'));
+    await settle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_roles.png'));
+    final row = find.byKey(const ValueKey('role-يوناني'));
+    await tester.tap(find.descendant(of: row, matching: find.text('نوع')));
+    await settle();
+    await tester.tap(find.text('تم'));
+    await settle();
+    expect(find.text('أي نوع تريد؟'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'يوناني'));
+    await settle();
+    expect(wantOfShop(s, s.shopItem('q')!).types, ['w:يوناني']);
+    expect(stores(), ['نون', 'كارفور']);
+    // Both are remembered.
+    final db = s.db;
+    PriceMemory.instance.reset();
+    await tester.runAsync(() => PriceMemory.instance.load(db));
+    expect(PriceMemory.instance.blocked, contains('متجر بعيد'));
+    expect(
+      brandsIn(['يوناني زبادي نادك', 'يوناني زبادي المراعي'], want: const PriceWant('k', 'زبادي')),
+      isNot(contains('يوناني')),
+    );
+    await show(tester, s, const PriceSourcesScreen());
+    await tester.scrollUntilVisible(find.text('أظهره من جديد'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+    await settle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/price_blocked_list.png'));
+    await tester.tap(find.text('أظهره من جديد'));
+    await settle();
+    expect(PriceMemory.instance.blocked, isEmpty);
   });
 
   testWidgets('store list', (tester) async {

@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 
 import '../data/db.dart';
 import '../util/format.dart';
+import 'price_kinds.dart';
+
+export 'price_kinds.dart' show kindLabel, titleWords;
 
 /// Looking up the cheapest price of a product on store websites, with no paid
 /// service: the phone opens each store's search page, reads the prices off it
@@ -43,16 +46,31 @@ class PriceSource {
     many: m['many'] == true,
   );
 
+  /// Stores whose search pages were tried and read right (2026-12-30): their
+  /// links are not learnt anew.
+  static const known = {'amazon', 'panda', 'tamimi', 'danube'};
+
+  /// Links of earlier versions that no longer work; Nana closed its web shop.
+  static const _old = {
+    'https://shop.tamimimarkets.com/ar/search?query={q}': 'tamimi',
+    'https://panda.sa/ar/search?q={q}': 'panda',
+    'https://www.panda.sa/ar/search?q={q}': 'panda',
+  };
+  static List<PriceSource> renewed(List<PriceSource> list) => [
+    for (final s in list)
+      if (!(s.id == 'nana' && s.url.contains('nana.sa')))
+        _old[s.url] == s.id ? s.copyWith(url: defaults.firstWhere((d) => d.id == s.id).url) : s,
+  ];
+
   static const defaults = [
     PriceSource('google', 'قوقل للتسوق', 'https://www.google.com/search?tbm=shop&gl=sa&hl=ar&q={q}', many: true),
     PriceSource('pricena', 'برايسنا', 'https://sa.pricena.com/ar/search?s={q}', many: true),
     PriceSource('amazon', 'أمازون', 'https://www.amazon.sa/s?k={q}&language=ar_AE'),
     PriceSource('noon', 'نون', 'https://www.noon.com/saudi-ar/search/?q={q}'),
     PriceSource('carrefour', 'كارفور', 'https://www.carrefourksa.com/mafsau/ar/search?keyword={q}'),
-    PriceSource('nana', 'نعناع', 'https://store.nana.sa/ar/search?q={q}', kind: 'grocery'),
-    PriceSource('tamimi', 'التميمي', 'https://shop.tamimimarkets.com/ar/search?query={q}', kind: 'grocery'),
+    PriceSource('tamimi', 'التميمي', 'https://www.tamimimarkets.com/search?q={q}', kind: 'grocery'),
     PriceSource('danube', 'الدانوب', 'https://danube.sa/ar/search?query={q}', kind: 'grocery'),
-    PriceSource('panda', 'بنده', 'https://panda.sa/ar/search?q={q}', kind: 'grocery'),
+    PriceSource('panda', 'بنده', 'https://panda.sa/ar/plp?search_key={q}', kind: 'grocery'),
     PriceSource('lulu', 'لولو', 'https://gcc.luluhypermarket.com/ar-sa/search/?q={q}'),
     PriceSource('jarir', 'جرير', 'https://www.jarir.com/sa-ar/catalogsearch/result?search={q}', kind: 'devices'),
     PriceSource('extra', 'إكسترا', 'https://www.extra.com/ar-sa/search/?text={q}', kind: 'devices'),
@@ -103,7 +121,7 @@ class PriceWant {
   /// The size written on the brand itself, whatever sizes were picked.
   final String ownSize;
 
-  /// Kinds picked for this product, see [kindOf] ('' = the product itself).
+  /// Kinds picked for this product, see [kindsOf]: «f:canned», «v:red».
   final List<String> types;
 
   /// Words that rule a result out.
@@ -114,6 +132,9 @@ class PriceWant {
 
   /// [brand] was picked on the price page, all brands included.
   final bool brandPicked;
+
+  /// Where it is on the shopping list, which tells dry beans from canned.
+  final String place;
   const PriceWant(
     this.key,
     this.name, {
@@ -127,6 +148,7 @@ class PriceWant {
     this.not = const [],
     this.ownBrand = '',
     this.brandPicked = false,
+    this.place = '',
   });
 
   PriceWant copyWith({String? name, String? brand, String? size, String? words, bool? keep, PriceFilter? filter}) {
@@ -144,6 +166,7 @@ class PriceWant {
       not: f?.not ?? not,
       ownBrand: ownBrand,
       brandPicked: f == null ? brandPicked : f.brands != null,
+      place: place,
     );
   }
 
@@ -160,12 +183,24 @@ class PriceWant {
     return not.any((w) => t.contains(_stem(foldAr(w))));
   }
 
-  /// Whether [title] is of a kind wanted. With none picked: any for a product
-  /// of a known brand, else the product itself only.
+  ProductSense get sense => ProductSense(name, place);
+
+  /// Whether [title] is of a kind wanted: the product itself, in the forms and
+  /// variants picked, or else in the form it is usually bought in.
   bool rightKind(String title) {
-    if (types.isEmpty && (kind != 'grocery' || brand.trim().isNotEmpty)) return true;
-    final k = kindOf(this, title);
-    return k == null || (types.isEmpty ? k.isEmpty : types.contains(k));
+    if (kind != 'grocery') return true;
+    final z = sizeOf(title);
+    return !sense.isOther(title) && fitsPicked(sense, types, title, grams: z?.unit == 'g' ? z!.amount : null);
+  }
+
+  /// The search words for a site that gathers many shops: the form is said too,
+  /// so that it does not answer with cans when dry beans are wanted.
+  String get wideQuery {
+    if (words != null || kind != 'grocery') return query;
+    final forms = types.where((t) => t.startsWith('f:')).toList();
+    final f = forms.isEmpty ? (sense.legume ? sense.form?.id : null) : (forms.length == 1 ? forms.first : null);
+    final plain = query.replaceAll(RegExp(r'\([^)]*\)?'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    return f == null || plain.contains(kindLabel(f)) ? plain : '$plain ${kindLabel(f)}';
   }
 
   PriceWant withSize(String v) => copyWith(size: v);
@@ -195,26 +230,13 @@ class PriceWant {
   String get query =>
       words ??
       [
-        name,
+        name.replaceAll(RegExp(r'\s*\([^)]*\)?'), ''),
         if (!brand.contains('|')) brand,
         if (!size.contains('|')) size,
       ].where((x) => x.trim().isNotEmpty).join(' ');
 }
 
 // ---------------------------------------------------------------- parsing
-
-const _digits = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
-
-/// Western digits and dots for Arabic/Persian digits and separators.
-String latinDigits(String s) {
-  final b = StringBuffer();
-  for (final c in s.runes) {
-    final ch = String.fromCharCode(c);
-    final i = _digits.indexOf(ch);
-    b.write(i >= 0 ? '${i % 10}' : (ch == '٫' ? '.' : (ch == '٬' ? ',' : ch)));
-  }
-  return b.toString();
-}
 
 final _cur = r'(?:SAR|SR|ر\.?\s?س\.?|ريال|﷼|\u20C1)';
 final _num = r'(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)';
@@ -269,7 +291,7 @@ class PackSize {
 const _end = r'(?![a-z\u0621-\u064A])';
 const _start = r'(?<![a-z\u0621-\u064A])';
 const _gram = r'(?:جرامات|جرام|غرامات|غرام|جم|غم|ج|غ|grams?|gms?|gm|gr|g)';
-const _kilo = r'(?:كيلو\s?جرام|كيلو\s?غرام|كيلو|كجم|كغم|كغ|كج|ك|kgs?|kilo)';
+const _kilo = r'(?:كيلو\s?جرام|كجرام|كغرام|كيلو\s?غرام|كيلو|كجم|كغم|كغ|كج|ك|kgs?|kilo)';
 const _milli = r'(?:ملي\s?لتر|مللي|ملل|ملي|مل|ml)';
 const _litre = r'(?:لترات|لتر|ل|litres?|liters?|ltr|lt|l)';
 const _piece =
@@ -356,7 +378,10 @@ const _brandAliases = {
   'نيدو': 'nido',
   'رينبو': 'rainbow',
   'العلالي': 'al alali',
-  'السعوديه': 'saudia',
+  'السعودية': 'saudia',
+  'هالي': 'haley',
+  'حدائق كاليفورنيا': 'california garden',
+  'المهباج': 'almehbaj',
   'المراعي': 'almarai',
   'نادك': 'nadec',
   'الصافي': 'safi',
@@ -366,16 +391,16 @@ const _brandAliases = {
   'كرافت': 'kraft',
   'نستله': 'nestle',
   'ابو كاس': 'abu kass',
-  'الوطنيه': 'alwataniya',
+  'الوطنية': 'alwataniya',
   'فاين': 'fine',
   'تايد': 'tide',
   'بيرسيل': 'persil',
   'كلوركس': 'clorox',
   'هاينز': 'heinz',
   'قودي': 'goody',
-  'السنبله': 'sunbulah',
+  'السنبلة': 'sunbulah',
   'الفوزان': 'alfozan',
-  'عافيه': 'afia',
+  'عافية': 'afia',
   'اريال': 'ariel',
   'داوني': 'downy',
   'فيري': 'fairy',
@@ -384,7 +409,6 @@ const _brandAliases = {
   'بانتين': 'pantene',
   'دوف': 'dove',
   'لوزين': 'luzain',
-  'هنا': 'hana',
   'نوفا': 'nova',
   'بيريه': 'berain',
   'اكوافينا': 'aquafina',
@@ -421,22 +445,15 @@ bool _hasBrand(String title, String brand) {
   });
 }
 
-/// The words of a title: no numbers, codes or signs.
-List<String> titleWords(String title) =>
-    foldAr(latinDigits(title))
-        .split(RegExp(r'[^a-z0-9\u0621-\u064A]+'))
-        .where((w) => w.length >= 2 && !RegExp(r'\d').hasMatch(w))
-        .toList();
-
 String _stem(String w) => w.length > 3 && w.startsWith('ال') ? w.substring(2) : w;
 
 /// Brands written on the person's own lists, known besides [_brandAliases].
 Set<String> knownBrands = {};
 
 /// Brands named in [titles], the most frequent first.
-List<String> brandsIn(Iterable<String> titles, {Iterable<String> also = const []}) {
+List<String> brandsIn(Iterable<String> titles, {Iterable<String> also = const [], PriceWant? want}) {
   final names = <String, String>{}; // folded → as written
-  for (final b in [...also, ...knownBrands, ..._brandAliases.keys]) {
+  for (final b in [...also, ...knownBrands, ...wordsAs('b'), ..._brandAliases.keys]) {
     if (foldAr(b.trim()).length > 2) names.putIfAbsent(foldAr(b.trim()), () => b.trim());
   }
   String line(String x) => ' ${titleWords(x).map(_stem).join(' ')} ';
@@ -449,6 +466,26 @@ List<String> brandsIn(Iterable<String> titles, {Iterable<String> also = const []
       }
     }
   }
+  // Makers not known: words before the product's name in two titles or more.
+  if (want != null && want.kind == 'grocery') {
+    final guesses = <String, int>{};
+    for (final t in titles) {
+      final known = {
+        for (final n in found.keys)
+          for (final w in titleWords(n)) _stem(w),
+      };
+      final g = want.sense.brandGuess(
+        t,
+        (w) => _plainWord.hasMatch(w) || _sizeWord.hasMatch(w) || known.contains(_stem(w)),
+      );
+      if (g != null) guesses[g] = (guesses[g] ?? 0) + 1;
+    }
+    for (final e in guesses.entries) {
+      if (e.value < 2) continue;
+      found[e.key.split(' ').map((w) => asWritten(w, titles)).join(' ')] = e.value;
+    }
+  }
+  found.removeWhere((b, _) => {'k', 'x'}.contains(wordRoles[foldAr(b)]) && !also.contains(b));
   return found.keys.toList()..sort((a, b) => found[b]!.compareTo(found[a]!));
 }
 
@@ -456,36 +493,29 @@ final _plainWord = RegExp(
   '^(?:عرض|عروض|خصم|جديد|طازج|طازجه|عضوي|عضويه|طبيعي|طبيعيه|عبوه|كرتون|باك|طقم|مجموعه|منتج|منتجات|شراء|من|مع|في|او|شركه|اصلي|اصليه|حجم|وزن)\$',
 );
 
-/// What [title] is, when it only has the product's name in it: the first word
-/// before the name that is not a brand, a size or filler («بسبوسة» in «بسبوسة
-/// قشطة»). '' = the product itself; null = its name is not there.
-String? kindOf(PriceWant want, String title) {
-  final name = _words(want.name).map(_stem).toList();
-  final words = titleWords(title);
-  final at = words.indexWhere((w) => name.any(w.contains));
-  if (at < 0) return null;
-  final arabic = RegExp(r'[\u0621-\u064A]');
-  final latinName = !arabic.hasMatch(foldAr(want.name));
-  final brandWords = {
-    for (final b in [...want.brands, want.ownBrand, ...knownBrands, ..._brandAliases.keys, ..._brandAliases.values])
-      for (final w in titleWords(b)) _stem(w),
-  };
-  for (final w in words.take(at)) {
-    if (!latinName && !arabic.hasMatch(w)) continue;
-    if (_plainWord.hasMatch(w) || _sizeWord.hasMatch(w) || brandWords.contains(_stem(w))) continue;
-    return _stem(w);
-  }
-  return '';
-}
+/// Kinds to choose between among [titles], see [kindsIn].
+List<String> kindsOf(PriceWant want, Iterable<String> titles) => want.kind != 'grocery'
+    ? const []
+    : kindsIn(want.sense, {
+        for (final t in titles)
+          if (want.sense.hasSome(t) && !want.sense.isOther(t)) t: sizeOf(t)?.unit == 'g' ? sizeOf(t)!.amount : null,
+      });
 
-/// The kinds among [titles], the most frequent first, the product itself always first.
-List<String> kindsIn(PriceWant want, Iterable<String> titles) {
-  final found = <String, int>{};
+/// Words repeated in [titles] that are not known to be anything: he may say
+/// one is a brand or a kind.
+List<String> unknownWords(PriceWant want, Iterable<String> titles, Iterable<String> known) {
+  final has = {
+    for (final x in known)
+      for (final w in titleWords(x)) rootOf(w),
+  };
+  final seen = <String, int>{};
   for (final t in titles) {
-    if (kindOf(want, t) case final k?) found[k] = (found[k] ?? 0) + 1;
+    for (final w in wordsToExclude(want, t).toSet()) {
+      if (!has.contains(rootOf(foldAr(w)))) seen[foldAr(w)] = (seen[foldAr(w)] ?? 0) + 1;
+    }
   }
-  return found.keys.toList()
-    ..sort((a, b) => a.isEmpty != b.isEmpty ? (a.isEmpty ? -1 : 1) : found[b]!.compareTo(found[a]!));
+  final often = seen.keys.where((w) => seen[w]! >= 2).toList()..sort((a, b) => seen[b]!.compareTo(seen[a]!));
+  return [for (final w in often.take(15)) asWritten(w, titles)];
 }
 
 /// Words of [title] that can rule it out: not the product's name, its brands or sizes.
@@ -521,11 +551,17 @@ bool sellsFromAbroad(String store) =>
 /// does not take a low-fat one.
 PriceMatch? matchOf(PriceWant want, String title) {
   if (want.excludes(title)) return null;
-  final t = foldAr(title);
-  bool has(String w) => t.contains(w.length > 3 && w.startsWith('ال') ? w.substring(2) : w);
-  final name = _words(want.name);
-  final some = name.isEmpty || name.any(has);
-  final all = name.every(has);
+  final bool some, all;
+  if (want.kind == 'grocery') {
+    some = want.sense.hasSome(title);
+    all = want.sense.hasAll(title);
+  } else {
+    final t = foldAr(title);
+    bool has(String w) => t.contains(w.length > 3 && w.startsWith('ال') ? w.substring(2) : w);
+    final name = _words(want.name);
+    some = name.isEmpty || name.any(has);
+    all = name.every(has);
+  }
   final hasBrand = want.brand.trim().isNotEmpty;
   final branded = hasBrand && _hasBrand(title, want.brand);
   if (!some && !branded) return null;
@@ -545,11 +581,9 @@ String _cleanTitle(String t) =>
 /// The page to open for a product: its own link, or, when the site gave none
 /// (Google Shopping often does not), a search for it at its store.
 String productPage(String url, String store, String title, {PriceSource Function(PriceSource)? linked}) {
-  final host = Uri.tryParse(url)?.host ?? '';
-  final help = RegExp(r'^(support|policies|accounts|myaccount)\.google\.').hasMatch(host);
-  if (host.isNotEmpty && !help) return url;
+  if (leadsToProduct(url)) return url;
   // Stores whose search link is known to work.
-  const sure = {'amazon', 'noon', 'carrefour', 'lulu'};
+  const sure = {'amazon', 'noon', 'carrefour', 'lulu', 'panda', 'tamimi', 'danube'};
   for (final s in PriceSource.defaults) {
     if (s.name == store && sure.contains(s.id)) return (linked?.call(s) ?? s).urlFor(title);
   }
@@ -557,6 +591,77 @@ String productPage(String url, String store, String title, {PriceSource Function
   final words = site ? 'site:${store.trim()} $title' : '$title $store';
   return 'https://www.google.com/search?hl=ar&gl=sa&q=${Uri.encodeQueryComponent(words)}';
 }
+
+/// Whether a link opens the product at the store itself: not a page of a site
+/// that only gathers prices, and none of Google's own pages.
+bool leadsToProduct(String url) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.host.isEmpty) return false;
+  if (RegExp(r'(^|\.)pricena\.').hasMatch(u.host)) return false;
+  // A Google ad goes straight to the store's page.
+  if (RegExp(r'(^|\.)google\.').hasMatch(u.host)) return u.path.startsWith('/aclk');
+  return u.pathSegments.any((p) => p.isNotEmpty);
+}
+
+/// Whether a site is the store called [store]: «www.noon.com» is «نون».
+bool siteOf(String host, String store) {
+  host = host.toLowerCase().replaceFirst(RegExp(r'^(www|m|shop|store|gcc|sa)\.'), '');
+  if (host.isEmpty) return false;
+  final name = store.trim().toLowerCase();
+  if (host == name || host.endsWith('.$name') || storeName(host) == store) return true;
+  final first = RegExp(r'[a-z0-9]{4,}').firstMatch(name)?.group(0);
+  return first != null && host.replaceAll('-', '').startsWith(first);
+}
+
+/// The page of the very product called [title] among [found], or null when
+/// none is surely it: the same words, and never another size.
+String? samePage(Iterable<PriceOffer> found, String title, int price) {
+  // Only the units: «لتر» in both titles says nothing.
+  Set<String> wordsOf(String t) => {
+    for (final w in titleWords(t))
+      if (sizeOf('1 $w') == null) rootOf(w),
+  };
+  final words = wordsOf(title);
+  final size = sizeOf(title);
+  String? best;
+  var top = 0.0;
+  for (final o in found) {
+    if (!leadsToProduct(o.url)) continue;
+    final other = wordsOf(o.title);
+    if (words.isEmpty || other.isEmpty) continue;
+    final z = sizeOf(o.title);
+    if (size != null && z != null && (z.unit != size.unit || (z.total - size.total).abs() > size.total * 0.02)) {
+      continue;
+    }
+    if (titlesClash(title, o.title)) continue;
+    final both = words.intersection(other).length;
+    if (both < min(2, words.length)) continue;
+    // Words only one of them has count against it.
+    var score = 2 * both / (words.length + other.length);
+    if (score < 0.55) continue;
+    if (o.price == price) score += 0.2;
+    if (score > top) {
+      top = score;
+      best = o.url;
+    }
+  }
+  return best;
+}
+
+/// Reads the results of an ordinary Google search: outside links and their titles.
+const webLinksJs = r'''
+(function(){
+  var out=[];
+  document.querySelectorAll('a[href]').forEach(function(a){
+    var h=a.href,m=/^https?:\/\/([a-z0-9-]+\.)*google\.[a-z.]+\/url\?.*?[?&](?:q|url)=(https?[^&]+)/i.exec(h);
+    if(m){try{h=decodeURIComponent(m[2]);}catch(x){}}
+    if(!/^https?:/.test(h)||/^https?:\/\/([a-z0-9-]+\.)*(google|gstatic|youtube)\./i.test(h))return;
+    var t=a.querySelector('h3,[role=heading]');t=((t||a).innerText||'').replace(/\s+/g,' ').trim();
+    if(t.length>5)out.push({t:t.slice(0,220),p:'1 SAR',u:h,src:'web',s:''});
+  });
+  return JSON.stringify(out.slice(0,60));
+})()
+''';
 
 /// One name for a store however a site writes it («noon.com - Online Shopping» → نون).
 String storeName(String seller) {
@@ -629,7 +734,9 @@ const priceExtractJs = r'''
   var cur='(?:SAR|SR|ر\\.?\\s?س\\.?|ريال|﷼|\u20C1)';
   var num='[0-9٠-٩][0-9٠-٩.,٫٬]*';
   var priceRe=new RegExp('(?:'+cur+'\\s*'+num+'|'+num+'\\s*'+cur+')','i');
-  var skipRe=/(شهري|بالشهر|\/\s*شهر|دفعات|أقساط|اقساط|tabby|tamara|تابي|تمارا|per month|\/\s*mo|لكل\s|\/\s*(كجم|كغ|kg|100))/i;
+  var skipRe=/(شهري|بالشهر|\/\s*شهر|دفعات|أقساط|اقساط|tabby|tamara|تابي|تمارا|per month|\/\s*mo|لكل\s|\/\s*(كجم|كغ|kg|100)|\bany\s*\d+\s*for|\d\s*for\s*\d|(أي|اي)\s*[0-9٠-٩]+\s*(ب|حب|قطع)|\bsave\b|وفّ?ر\s|[0-9٠-٩]\s*بسعر)/i;
+  // Lines of a card that are never the product's name.
+  var junkRe=/^(tamimi markets|تم شراء|شراء\s*\d|توصيل|التوصيل|احصل علي|يشحن|الشحن|شحن مجان|خيارات|يتوفر|متوفر|تبق|بقي|كوبون|وفّ?ر|خصم|إعلان|برعاية|ممول|أضف|اضف|الأكثر|اختيار|\d+\+? (bought|تقييم)|bought|free (delivery|shipping)|get it|delivery|ships|add to|sponsored|only \d|save |any \d|limited|best seller|overall pick)|على طلبك|في الشهر الماضي|نجوم|out of 5|past month/i;
   function add(t,p,u,src,s,given){
     t=(t||'').replace(/\s+/g,' ').trim().slice(0,220);
     if(t.length<3)return;
@@ -668,6 +775,36 @@ const priceExtractJs = r'''
     for(var k in o){if(o[k]&&typeof o[k]==='object')walk(o[k]);}
   }
   try{document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){try{walk(JSON.parse(s.textContent));}catch(e){}});}catch(e){}
+  // Danube shows nothing until a branch is chosen; its own search is asked for the names and prices.
+  if(/(^|\.)danube\.sa$/.test(location.hostname)){
+    if(!window.__maliDanube){
+      window.__maliDanube=[];
+      var src2=[].slice.call(document.scripts).map(function(x){return x.text||'';}).join('\n');
+      var app=/appId:\s*'([^']+)'/.exec(src2),key=/apiKey:\s*'([^']+)'/.exec(src2),words=/[?&](?:query|q)=([^&]*)/.exec(location.search);
+      if(app&&key&&words){
+        fetch('https://'+app[1].toLowerCase()+'-dsn.algolia.net/1/indexes/spree_products/query?x-algolia-application-id='+app[1]+'&x-algolia-api-key='+key[1],
+          {method:'POST',body:JSON.stringify({query:decodeURIComponent(words[1].replace(/\+/g,' ')),hitsPerPage:60,filters:'tenant_id = 1',attributesToRetrieve:['full_name_ar','full_name_en','price','url_ar','in_stock'],attributesToHighlight:[]})})
+          .then(function(r){return r.json();}).then(function(d){window.__maliDanube=d.hits||[];}).catch(function(){});
+      }
+    }
+    window.__maliDanube.forEach(function(h){
+      if(h.price>0&&h.in_stock!==false&&h.url_ar)add(h.full_name_ar||h.full_name_en,h.price+' SAR',location.origin+'/ar'+h.url_ar.replace(/^\/ar(?=\/)/,''),'dom','',true);
+    });
+    return JSON.stringify(out);
+  }
+  // Amazon marks each result with its product number: name, price and page are read exactly.
+  if(/(^|\.)amazon\./.test(location.hostname)){
+    document.querySelectorAll('[data-component-type="s-search-result"][data-asin]').forEach(function(c){
+      var id=c.getAttribute('data-asin'),t='',p='';
+      c.querySelectorAll('h2').forEach(function(h){var x=(h.getAttribute('aria-label')||h.innerText||'').replace(/^(إعلان مُ?مو[َّ]*ل|sponsored ad)\s*[-–:]\s*/i,'').trim();if(x.length>t.length&&!junkRe.test(x))t=x;});
+      if(!t){var im=c.querySelector('img.s-image[alt]');t=im?im.alt:'';}
+      var pr=[].slice.call(c.querySelectorAll('.a-price')).filter(function(x){return x.getAttribute('data-a-strike')!=='true'&&!x.closest('[data-a-strike=true]');})[0];
+      if(pr){var o=pr.querySelector('.a-offscreen');p=((o&&o.textContent)||pr.innerText||'').trim();}
+      if(id&&t&&p)add(t,p,location.origin+'/dp/'+id,'dom','',true);
+    });
+    if(out.length)return JSON.stringify(out.slice(0,120));
+  }
+  var panda=/(^|\.)panda\.sa$/.test(location.hostname);
   var els=document.querySelectorAll('body *'), n=0;
   // «12» beside a picture of the riyal sign (Panda, noon…): the page says it is a price only in its markup.
   var bareRe=/^[0-9٠-٩]{1,3}(?:[,٬]?[0-9٠-٩]{3})*(?:[.٫][0-9٠-٩]{1,2})?$/;
@@ -714,6 +851,8 @@ const priceExtractJs = r'''
     if(tx&&tx.length<12&&bareRe.test(tx.replace(/\s+/g,''))){
       var pic=el.offsetParent===null?null:pictured(el);
       if(!pic)continue;
+      // Panda's discount badge and quantity counter are numbers too.
+      if(panda&&(el.closest('.absolute')||(el.parentElement&&el.parentElement.querySelector('button'))))continue;
       el=pic; tx=flat(pic)+' SAR';
     }else if(!tx||tx.length>48||!priceRe.test(tx)||skipRe.test(tx))continue;
     if(el.closest('del,s,strike'))continue;
@@ -732,13 +871,24 @@ const priceExtractJs = r'''
       if(a&&txt.replace(priceRe,'').trim().length>18)break;
     }
     if(!a)continue;
-    var lines=(card.innerText||'').split('\n').map(function(x){return x.trim();}).filter(function(x){return x.length>2&&!priceRe.test(x)&&!bareRe.test(x.replace(/\s+/g,''));});
+    var lines=(card.innerText||'').split('\n').map(function(x){return x.trim();}).filter(function(x){return x.length>2&&!priceRe.test(x)&&!junkRe.test(x)&&!bareRe.test(x.replace(/\s+/g,''));});
     var title=lines.slice().sort(function(x,y){return y.length-x.length;})[0]||'';
     var img=card.querySelector('img[alt]');
-    if(img&&img.alt&&img.alt.length>title.length)title=img.alt;
+    if(img&&img.alt&&img.alt.length>title.length&&!junkRe.test(img.alt))title=img.alt;
+    var to=link(card,a);
+    if(to&&to.split(/[?#]/)[0]===location.href.split(/[?#]/)[0])continue; // a filter of the same page
+    // Panda: the name comes first, then its department, which may be longer.
+    if(panda)title=lines.filter(function(x){return !/%/.test(x)&&!/^[(]?\s*[0-9٠-٩.]+\s*\S+\s*[)]?$/.test(x);})[0]||title;
+    // Tamimi writes the brand on its own line and cuts long names; its link has them whole.
+    if(/tamimimarkets/.test(location.hostname)){
+      var at=lines.indexOf(title),slug=/\/products?\/([^\/?#]+)/.exec(to);
+      var brand=at>0?lines[at-1]:'';
+      if(/(…|\.\.\.)/.test(title)&&slug)title=decodeURIComponent(slug[1]).replace(/-\d+$/,'').replace(/-/g,' ');
+      if(brand&&brand.length<=24&&!/[0-9%]/.test(brand)&&title.toLowerCase().indexOf(brand.toLowerCase())<0)title=brand+' '+title;
+    }
     var seller='';
     for(var q=0;q<lines.length;q++){var l=lines[q];if(l!==title&&l.length<=32&&!/[0-9٠-٩]/.test(l)&&!/(والمزيد|سعر مخف|توصيل|شحن|مجان|and more|delivery|free|تقييم|reviews?)/i.test(l)){seller=l;}}
-    add(title,tx,link(card,a),'dom',seller,true);
+    add(title,tx,to,'dom',seller,true);
   }
   return JSON.stringify(out.slice(0,120));
 })()
@@ -831,7 +981,12 @@ class PriceFilter {
 
   factory PriceFilter.fromJson(Map<String, dynamic> m) {
     List<String> l(Object? x) => [for (final v in x as List? ?? const []) '$v'];
-    return PriceFilter(l(m['t']), m['b'] == null ? null : l(m['b']), l(m['n']));
+    // Kinds kept by 0.9.64 were words of titles; only known ones count now.
+    return PriceFilter(
+      l(m['t']).where((t) => t.startsWith('f:') || t.startsWith('v:')).toList(),
+      m['b'] == null ? null : l(m['b']),
+      l(m['n']),
+    );
   }
 }
 
@@ -847,6 +1002,8 @@ class PriceMemory extends ChangeNotifier {
   static const _sizeKey = 'price_sizes';
   static const _linkKey = 'price_links';
   static const _filterKey = 'price_filters';
+  static const _blockKey = 'price_blocked';
+  static const _roleKey = 'price_words';
 
   /// How long a price counts for comparing stores.
   static const fresh = Duration(days: 21);
@@ -865,6 +1022,50 @@ class PriceMemory extends ChangeNotifier {
   /// Kinds, brands and words picked for a product (this phone only).
   Map<String, PriceFilter> _filters = {};
 
+  /// Stores he does not want to see again, for any product (this phone only).
+  List<String> _blocked = [];
+  List<String> get blocked => _blocked;
+
+  bool isBlocked(String store) => _blocked.any((b) => foldAr(b) == foldAr(store));
+
+  Future<void> setBlocked(String store, bool on) async {
+    _blocked = [
+      for (final b in _blocked)
+        if (foldAr(b) != foldAr(store)) b,
+      if (on) store,
+    ];
+    notifyListeners();
+    await _db?.setMeta(_blockKey, jsonEncode(_blocked));
+  }
+
+  /// Says what [word] is: «b» a brand, «k» a kind, «x» neither, null = as the app understands it.
+  Future<void> setRole(String word, String? role) async {
+    final w = foldAr(word.trim());
+    if (w.isEmpty) return;
+    wordRoles = {...wordRoles}..remove(w);
+    if (role != null) wordRoles[w] = role;
+    // What was picked as something it is not is picked no more.
+    for (final e in _filters.entries.toList()) {
+      final f = e.value;
+      final types = [
+        for (final t in f.types)
+          if (role == 'k' || role == null && !t.startsWith('w:') || foldAr(kindLabel(t)) != w) t,
+      ];
+      var brands = f.brands;
+      if (brands != null && {'k', 'x'}.contains(role) && brands.any((b) => foldAr(b) == w)) {
+        brands = [
+          for (final b in brands)
+            if (foldAr(b) != w) b,
+        ];
+      }
+      final next = PriceFilter(types, brands, f.not);
+      next.isEmpty ? _filters.remove(e.key) : _filters[e.key] = next;
+    }
+    notifyListeners();
+    await _db?.setMeta(_roleKey, jsonEncode(wordRoles));
+    await _db?.setMeta(_filterKey, jsonEncode({for (final e in _filters.entries) e.key: e.value.toJson()}));
+  }
+
   static String shopKey(String itemId, String? brandId) => 's:$itemId|${brandId ?? ''}';
   static String wishKey(String id) => 'w:$id';
 
@@ -876,6 +1077,12 @@ class PriceMemory extends ChangeNotifier {
     final sizes = await db.getMeta(_sizeKey);
     _sizes = _strings(sizes);
     _links = _strings(await db.getMeta(_linkKey));
+    wordRoles = _strings(await db.getMeta(_roleKey));
+    try {
+      _blocked = [for (final b in jsonDecode(await db.getMeta(_blockKey) ?? '[]') as List) '$b'];
+    } catch (_) {
+      _blocked = [];
+    }
     try {
       _filters = {
         for (final e in (jsonDecode(await db.getMeta(_filterKey) ?? '{}') as Map<String, dynamic>).entries)
@@ -934,9 +1141,9 @@ class PriceMemory extends ChangeNotifier {
 
   String sizeFor(String key) => _sizes[key] ?? '';
 
-  /// Among several sizes, the best is the most for the money (the default), or
-  /// simply the lowest price.
-  bool valueMode(String key) => sizesOf(sizeFor(key)).length > 1 && _sizes['#price|$key'] == null;
+  /// The best is the most for the money (the default), or simply the lowest
+  /// price. With one size picked they are the same.
+  bool valueMode(String key) => sizesOf(sizeFor(key)).length != 1 && _sizes['#price|$key'] == null;
 
   Future<void> setValueMode(String key, bool on) async {
     on ? _sizes.remove('#price|$key') : _sizes['#price|$key'] = '1';
@@ -945,7 +1152,7 @@ class PriceMemory extends ChangeNotifier {
   }
 
   /// Compares only [sizes] of this product from now on. Without any, prices
-  /// kept on their own go: they may be of any size.
+  /// kept on their own go, and the best value is chosen anew.
   Future<void> setSizes(String key, List<PackSize> sizes) async {
     sizes.isEmpty ? _sizes.remove(key) : _sizes[key] = sizesText(sizes);
     if (sizes.isEmpty) {
@@ -962,12 +1169,36 @@ class PriceMemory extends ChangeNotifier {
     if (!valueMode(key)) return price;
     final z = sizeOf(title);
     if (z == null) return price;
-    final least = sizesOf(sizeFor(key)).where((x) => x.unit == z.unit).map((x) => x.total);
+    final picked = sizesOf(sizeFor(key));
+    final least = (picked.isNotEmpty ? picked : [for (final r in history(key)) ?sizeOf(r.title)])
+        .where((x) => x.unit == z.unit && x.total > 0)
+        .map((x) => x.total);
     return least.isEmpty ? price : (price / z.total * least.reduce(min)).round();
   }
 
   /// The search link of [s]: the one learnt from its site when there is one.
-  PriceSource linked(PriceSource s) => _links[s.id] == null ? s : s.copyWith(url: _links[s.id]);
+  PriceSource linked(PriceSource s) =>
+      _links[s.id] == null || PriceSource.known.contains(s.id) ? s : s.copyWith(url: _links[s.id]);
+
+  /// Keeps the product's page found for a saved price.
+  Future<void> setPage(String key, String store, String title, String url) async {
+    final l = _all[key];
+    if (l == null) return;
+    var changed = false;
+    _all[key] = [
+      for (final r in l)
+        if (r.store == store && r.title == title && r.url != url)
+          () {
+            changed = true;
+            return PriceRecord(r.store, r.title, r.price, url, r.at, sure: r.sure);
+          }()
+        else
+          r,
+    ];
+    if (!changed) return;
+    notifyListeners();
+    await _save();
+  }
 
   /// Remembers [address], the page a search for [words] ended on.
   Future<void> learnLink(PriceSource s, String address, String words) async {
@@ -992,6 +1223,8 @@ class PriceMemory extends ChangeNotifier {
     _sizes = {};
     _links = {};
     _filters = {};
+    _blocked = [];
+    wordRoles = {};
     _loaded = true;
   }
 
@@ -1011,7 +1244,9 @@ class PriceMemory extends ChangeNotifier {
   static List<PriceSource> decodeSources(String? raw) {
     if (raw == null || raw.isEmpty) return PriceSource.defaults;
     try {
-      return [for (final r in jsonDecode(raw) as List) PriceSource.fromJson(r as Map<String, dynamic>)];
+      return PriceSource.renewed([
+        for (final r in jsonDecode(raw) as List) PriceSource.fromJson(r as Map<String, dynamic>),
+      ]);
     } catch (_) {
       return PriceSource.defaults;
     }
@@ -1047,7 +1282,7 @@ class PriceMemory extends ChangeNotifier {
     final wanted = sizesOf(sizeFor(key));
     final latest = <String, PriceRecord>{}; // of each store and size
     for (final r in history(key)) {
-      if (r.at.isBefore(limit)) continue;
+      if (r.at.isBefore(limit) || isBlocked(r.store)) continue;
       final z = sizeOf(r.title);
       if (wanted.isNotEmpty && z != null && !wanted.any(z.same)) continue;
       final id = wanted.isEmpty ? r.store : '${r.store}|${z?.label}';
@@ -1112,20 +1347,70 @@ class PriceMemory extends ChangeNotifier {
     await _save();
   }
 
-  /// The cheapest offer of each store and size among exact matches, as records taken
-  /// automatically (so a later look at stores has them). None while the size is
-  /// not known: a small pot must not pass for the cheapest kilo.
-  static List<PriceRecord> autoRecords(PriceWant want, Iterable<PriceOffer> offers, DateTime at) {
-    if (!want.keep || want.sizes.isEmpty) return const [];
+  /// The best offer of each store among exact matches, as records taken
+  /// automatically (so a later look at stores has them): for each size picked,
+  /// or when none is, the best value among packs of a household's size.
+  static List<PriceRecord> autoRecords(PriceWant want, Iterable<PriceOffer> offers, DateTime at, {bool value = true}) {
+    if (!want.keep) return const [];
+    final open = want.sizes.isEmpty;
+    final exact = offers.where((o) => matchOf(want, o.title) == PriceMatch.exact);
+    num cost(PriceOffer o) => open && value ? unitCost(o) ?? o.price : o.price;
     final byStore = <String, PriceOffer>{};
-    for (final o in offers) {
-      if (matchOf(want, o.title) != PriceMatch.exact) continue;
-      final id = '${o.store}|${sizeOf(o.title)?.label}';
+    for (final o in open ? sensibleOffers(exact) : exact) {
+      final id = open ? o.store : '${o.store}|${sizeOf(o.title)?.label}';
       final old = byStore[id];
-      if (old == null || o.price < old.price) byStore[id] = o;
+      if (old == null || cost(o) < cost(old)) byStore[id] = o;
     }
     return [for (final o in byStore.values) PriceRecord(o.store, o.title, o.price, o.url, at)];
   }
+
+  /// Keeps what a finished search found: in place of what was kept on its own
+  /// in the last day, when there is something new.
+  Future<int> keep(PriceWant want, Iterable<PriceOffer> offers) async {
+    final now = DateTime.now();
+    await prune(want);
+    final recs = autoRecords(
+      want,
+      offers.where((o) => !isBlocked(o.store)),
+      now,
+      value: _sizes['#price|${want.key}'] == null,
+    );
+    if (recs.isEmpty) return 0;
+    if (want.sizes.isEmpty) {
+      _all[want.key] = history(want.key).where((r) => r.sure || now.difference(r.at).inHours >= 24).toList();
+    }
+    await addAll(want.key, recs);
+    return recs.length;
+  }
+}
+
+/// The price of one gram, millilitre or piece.
+double? unitCost(PriceOffer o) {
+  final z = sizeOf(o.title);
+  return z == null || z.total <= 0 ? null : o.price / z.total;
+}
+
+double _median(List<double> l) => (l..sort())[l.length ~/ 2];
+
+/// Offers fit to choose the best value from when no size is picked: measured
+/// the same way as most, no giant packs, and no price too low to be true.
+/// When none says its size, all but the prices far too low.
+List<PriceOffer> sensibleOffers(Iterable<PriceOffer> offers) {
+  final sized = <String, List<PriceOffer>>{};
+  for (final o in offers) {
+    if (sizeOf(o.title) case final z? when z.total > 0) sized.putIfAbsent(z.unit, () => []).add(o);
+  }
+  List<PriceOffer> believable(List<PriceOffer> l, double Function(PriceOffer) cost) {
+    if (l.length < 4) return l;
+    final usual = _median([for (final o in l) cost(o)]);
+    return l.where((o) => cost(o) >= usual * 0.3).toList();
+  }
+
+  if (sized.isEmpty) return believable(offers.toList(), (o) => o.price.toDouble());
+  final most = sized.values.reduce((a, b) => b.length > a.length ? b : a);
+  final usual = _median([for (final o in most) sizeOf(o.title)!.total]);
+  final top = max(usual * 2.5, min(1000.0, usual * 6));
+  return believable(most.where((o) => sizeOf(o.title)!.total <= top).toList(), (o) => unitCost(o)!);
 }
 
 String _day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

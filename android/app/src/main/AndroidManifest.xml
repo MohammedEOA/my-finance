@@ -4,6 +4,8 @@
     <!-- Downloading the order-reading model (a large file) with a notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- Comparing prices goes on with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -89,6 +91,12 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <!-- Holds the app awake while it compares prices. -->
+        <service
+            android:name=".PriceSearchService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true" />
         <!-- In-app updates: the downloaded APK is handed to the installer. -->
         <provider
             android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../i18n/widgets.dart';
@@ -46,7 +47,13 @@ class PriceHunter {
     final found = await _read(src, () => controller.loadRequest(Uri.parse(src.urlFor(query))));
     // A wrong link may still show products: the home page's, not what was asked for.
     bool good(List<PriceOffer> l) => fits == null ? l.isNotEmpty : l.any(fits);
-    if (good(found) || stopped || source.many || (_noBox[source.id] ?? 0) >= 2) return found;
+    if (good(found) ||
+        stopped ||
+        source.many ||
+        PriceSource.known.contains(source.id) ||
+        (_noBox[source.id] ?? 0) >= 2) {
+      return found;
+    }
     // The link may be wrong: search the way a person would, and learn the link.
     var typed = await _type(query);
     if (!typed && !stopped) {
@@ -61,6 +68,36 @@ class PriceHunter {
     final at = await controller.currentUrl();
     if (at != null) await mem.learnLink(source, at, query);
     return again;
+  }
+
+  /// Tests: the page to return instead of looking for it.
+  static Future<String?> Function(String store, String title)? fakePage;
+
+  /// The product's own page at [store]: looked for in the store's search when
+  /// it is one of the app's, else in Google. Null when none is surely it.
+  Future<String?> findPage(String store, String title, int price) async {
+    if (fakePage != null) return fakePage!(store, title);
+    stopped = false;
+    final mem = PriceMemory.instance;
+    // A long name finds nothing in many shops.
+    final short = titleWords(title).take(5).join(' ');
+    for (final s in {...mem.sources, ...PriceSource.defaults}) {
+      if (s.many || s.name != store) continue;
+      final found = await _read(s, () => controller.loadRequest(Uri.parse(mem.linked(s).urlFor(short))));
+      if (samePage(found, title, price) case final url?) return url;
+      break;
+    }
+    if (stopped) return null;
+    final words = Uri.encodeQueryComponent('$title $store');
+    await _load(() => controller.loadRequest(Uri.parse('https://www.google.com/search?hl=ar&gl=sa&q=$words')));
+    if (stopped) return null;
+    try {
+      const web = PriceSource('web', '', '');
+      final links = offersFromJs(web, await controller.runJavaScriptReturningResult(webLinksJs));
+      return samePage(links.where((o) => siteOf(Uri.tryParse(o.url)?.host ?? '', store)), title, 0);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// A store looked at by hand (a city picked) gets another chance.
@@ -137,6 +174,40 @@ class PriceRunner extends ChangeNotifier {
 
   final hunters = List.generate(workers, (_) => PriceHunter());
 
+  /// Finds a product's page when its result has no link to it.
+  final finder = PriceHunter();
+
+  void refresh() => notifyListeners();
+
+  /// Offers found earlier get the page found for them.
+  void setPage(String key, PriceOffer offer, String url) {
+    offers[key] = [
+      for (final o in offers[key] ?? const <PriceOffer>[])
+        identical(o, offer) ? PriceOffer(o.sourceId, o.store, o.title, o.price, url) : o,
+    ];
+    notifyListeners();
+  }
+
+  static const _service = MethodChannel('mali/search');
+  bool _awake = false;
+
+  /// Android stops an app soon after the person leaves it, unless it shows
+  /// that it is working: a quiet notification with how far the search is.
+  void _stayAwake() {
+    if (PriceHunter.fake != null) return;
+    final args = {'title': tr('أبحث عن الأسعار'), 'text': tr('تم $done من $total صفحة')};
+    final String call;
+    if (!busy) {
+      if (!_awake) return;
+      _awake = false;
+      call = 'stop';
+    } else {
+      call = _awake ? 'update' : 'start';
+      _awake = true;
+    }
+    unawaited(_service.invokeMethod<Object?>(call, args).catchError((Object _) => null));
+  }
+
   final _queue = <_Task>[];
   int _running = 0;
 
@@ -154,7 +225,9 @@ class PriceRunner extends ChangeNotifier {
   /// Products of the current basket search, and those where no store had the same brand and size.
   final basketKeys = <String>{};
   final review = <String>{};
-  final _exact = <String, int>{};
+
+  /// Stores to try next for a product of the list that the first ones did not have.
+  List<PriceSource> _more = const [];
   bool _notify = false;
   int total = 0, done = 0;
   String current = '';
@@ -175,14 +248,15 @@ class PriceRunner extends ChangeNotifier {
     counts[want.key] = {};
     reads[want.key] = {};
     status[want.key] = {for (final s in sources) s.id: HuntState.wait};
-    _exact[want.key] = 0;
     _queue.addAll([for (final s in sources) _Task(want, s)]);
     total += sources.length;
     _start();
   }
 
   /// Searches every product, then tells when it is over.
-  void huntAll(List<PriceWant> wants, List<PriceSource> sources) {
+  /// What is not found in [sources] is looked for in [more].
+  void huntAll(List<PriceWant> wants, List<PriceSource> sources, {List<PriceSource> more = const []}) {
+    _more = more;
     if (!busy) {
       total = 0;
       done = 0;
@@ -206,33 +280,55 @@ class PriceRunner extends ChangeNotifier {
       }
     }
     _notify = false;
+    // What was found until now is kept.
+    for (final key in offers.keys.toList()) {
+      if (offers[key]!.isNotEmpty && !busyFor(key)) unawaited(_finish(key, more: false));
+    }
     notifyListeners();
   }
 
   void _start() {
+    // Every page is made now: none can be once the app is off the screen.
+    if (PriceHunter.fake == null) {
+      for (final h in hunters) {
+        h.controller;
+      }
+    }
     for (var i = 0; i < workers && _running < workers && _queue.isNotEmpty; i++) {
       if (_busyHunter.contains(i)) continue;
       _work(i);
     }
+    _stayAwake();
     notifyListeners();
   }
 
   final _busyHunter = <int>{};
 
+  /// Pages open now at each site.
+  final _open = <String, int>{};
+
   Future<void> _work(int i) async {
     _busyHunter.add(i);
     _running++;
     final h = hunters[i]..stopped = false;
-    final mem = PriceMemory.instance;
     while (_queue.isNotEmpty && !h.stopped) {
-      final t = _queue.removeAt(0);
+      // Not every page at one site at once: it may take that for a robot.
+      final next = _queue.indexWhere((t) => (_open[t.source.id] ?? 0) < 2);
+      final t = _queue.removeAt(next < 0 ? 0 : next);
+      _open[t.source.id] = (_open[t.source.id] ?? 0) + 1;
       final key = t.want.key;
       status[key]?[t.source.id] = HuntState.run;
       current = '${t.want.name} · ${t.source.name}';
       notifyListeners();
-      final found = await h.run(t.source, t.want.query, fits: (o) => matchOf(t.want.open, o.title) != null);
+      final found = await h.run(
+        t.source,
+        t.source.many ? t.want.wideQuery : t.want.query,
+        fits: (o) => matchOf(t.want.open, o.title) != null,
+      );
+      _open[t.source.id] = _open[t.source.id]! - 1;
       final local = found.where((o) => t.want.kind != 'grocery' || !sellsFromAbroad(o.store)).toList();
       final fitting = local.where((o) => matchOf(t.want.open, o.title) != null).toList();
+      final wanted = fitting.where((o) => !PriceMemory.instance.isBlocked(o.store)).length;
       // Named otherwise on a page of many shops: still shown, among the near ones.
       final shown = fitting.isEmpty && t.source.many ? local.take(20) : fitting;
       // A newer search of the same product replaced this one.
@@ -240,14 +336,12 @@ class PriceRunner extends ChangeNotifier {
       // The same offer read from two sites is shown once.
       final have = {for (final o in offers[key] ?? const <PriceOffer>[]) '${o.store}|${o.title}|${o.price}'};
       offers[key] = [...?offers[key], ...shown.where((o) => have.add('${o.store}|${o.title}|${o.price}'))];
-      counts[key]?[t.source.id] = fitting.length;
+      counts[key]?[t.source.id] = wanted;
       reads[key]?[t.source.id] = found.length;
       status[key]![t.source.id] = found.isEmpty ? HuntState.fail : HuntState.done;
-      final recs = PriceMemory.autoRecords(wants[key] ?? t.want, fitting, DateTime.now());
-      _exact[key] = (_exact[key] ?? 0) + recs.length;
       done++;
-      await mem.addAll(key, recs);
-      if (basketKeys.contains(key) && !busyFor(key) && _exact[key] == 0) review.add(key);
+      if (!busyFor(key)) await _finish(key, more: !h.stopped);
+      _stayAwake();
       notifyListeners();
     }
     _running--;
@@ -263,7 +357,25 @@ class PriceRunner extends ChangeNotifier {
       _notify = false;
       basketKeys.clear();
       current = '';
+      _stayAwake();
       notifyListeners();
+    }
+  }
+
+  /// Every store has answered for a product: its best is kept, or other stores are tried.
+  Future<void> _finish(String key, {bool more = true}) async {
+    final want = wants[key];
+    if (want == null) return;
+    final kept = await PriceMemory.instance.keep(want, offers[key] ?? const []);
+    if (!basketKeys.contains(key)) return;
+    final untried = _more.where((s) => status[key]?[s.id] == null).toList();
+    if (kept == 0 && more && untried.isNotEmpty) {
+      status[key]!.addAll({for (final s in untried) s.id: HuntState.wait});
+      _queue.addAll([for (final s in untried) _Task(want, s)]);
+      total += untried.length;
+      _start();
+    } else if (kept == 0) {
+      review.add(key);
     }
   }
 
@@ -291,7 +403,7 @@ class PriceRunner extends ChangeNotifier {
     reads.clear();
     basketKeys.clear();
     review.clear();
-    _exact.clear();
+    _more = const [];
     total = 0;
     done = 0;
     _notify = false;
@@ -311,7 +423,7 @@ class PriceRunnerHost extends StatelessWidget {
       listenable: r,
       builder: (context, _) => Stack(
         children: [
-          for (final (i, h) in r.hunters.indexed)
+          for (final (i, h) in [...r.hunters, r.finder].indexed)
             if (h.hasView)
               Positioned.fill(
                 key: ValueKey('page$i'),
