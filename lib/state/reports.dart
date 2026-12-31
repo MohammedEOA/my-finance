@@ -84,11 +84,10 @@ extension Reports on AppState {
     return (mine, theirs);
   }
 
-  /// The dates a trend chart shows: each day of this month, the end of each
-  /// of the last 12 months, or the end of every month since the first record.
   /// The points of a trend: the days of [month] (the one open in the reports,
-  /// up to today), the 12 months ending with it, or every month until now.
-  List<DateTime> trendDates(TrendPeriod p, {DateTime? month}) {
+  /// up to today), the 12 months ending with it, or the whole time since the
+  /// first record (or [since]), every so many days ([trendStep]) back from today.
+  List<DateTime> trendDates(TrendPeriod p, {DateTime? month, DateTime? since}) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final open = month == null || month.isAfter(today)
@@ -107,15 +106,31 @@ extension Reports on AppState {
       case TrendPeriod.year:
         return [for (var i = 11; i >= 0; i--) monthEnd(DateTime(open.year, open.month - i))];
       case TrendPeriod.all:
-        var first = DateTime(now.year, now.month);
-        for (final t in txns) {
-          if (t.date.isBefore(first)) first = DateTime(t.date.year, t.date.month);
+        var first = since ?? today;
+        if (since == null) {
+          for (final d in [for (final t in txns) t.date, for (final d in debts) d.startDate]) {
+            if (d.isBefore(first)) first = d;
+          }
         }
-        for (final d in debts) {
-          if (d.startDate.isBefore(first)) first = DateTime(d.startDate.year, d.startDate.month);
-        }
-        return [for (var m = first; !m.isAfter(today); m = DateTime(m.year, m.month + 1)) monthEnd(m)];
+        // Whole days, whatever the clock changes.
+        final span = DateTime.utc(
+          today.year,
+          today.month,
+          today.day,
+        ).difference(DateTime.utc(first.year, first.month, first.day)).inDays;
+        final step = trendStep(span);
+        return [
+          for (var k = span < 0 ? 0 : span ~/ step; k >= 0; k--)
+            DateTime(today.year, today.month, today.day - k * step),
+        ];
     }
+  }
+
+  /// Days between two points over [span] days, for 20 to 40 points (every
+  /// day under 20 days; whole weeks when about a week).
+  static int trendStep(int span) {
+    final s = (span / 25).round();
+    return s < 1 ? 1 : (s >= 6 && s <= 9 ? 7 : s);
   }
 
   String get _outlookKey => 'outlook_hist_$currentSpaceId';

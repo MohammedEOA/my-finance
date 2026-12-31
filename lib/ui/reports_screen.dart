@@ -228,16 +228,25 @@ class _FreelanceIncomeState extends State<_FreelanceIncome> {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
     final all = s.freelanceIncome;
-    final dates = s.trendDates(_p, month: widget.month);
+    // The whole time starts at the first freelance income, not the first record in the app.
+    final today = DateTime.now();
+    final since = all.map((t) => t.date).fold(today, (a, d) => d.isBefore(a) ? d : a);
+    final dates = s.trendDates(_p, month: widget.month, since: since);
     int sum(Iterable<Txn> l) => l.fold(0, (a, t) => a + t.amount);
+    // The whole time: what came since the point before.
+    bool upTo(Txn t, DateTime d) => t.date.isBefore(DateTime(d.year, d.month, d.day + 1));
     final values = [
-      for (final d in dates)
-        _p == TrendPeriod.month
-            ? sum(all.where((t) => DateUtils.isSameDay(t.date, d)))
-            : sum(all.where((t) => t.month.year == d.year && t.month.month == d.month)),
+      for (final (i, d) in dates.indexed)
+        switch (_p) {
+          TrendPeriod.month => sum(all.where((t) => DateUtils.isSameDay(t.date, d))),
+          TrendPeriod.year => sum(all.where((t) => t.month.year == d.year && t.month.month == d.month)),
+          TrendPeriod.all => sum(all.where((t) => upTo(t, d) && (i == 0 || !upTo(t, dates[i - 1])))),
+        },
     ];
     final total = values.fold(0, (a, b) => a + b);
-    final withData = values.where((v) => v > 0).length;
+    final withData = _p == TrendPeriod.all
+        ? {for (final t in all) (t.month.year, t.month.month)}.length
+        : values.where((v) => v > 0).length;
     final avg = total ~/ (withData == 0 ? 1 : withData);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,7 +265,12 @@ class _FreelanceIncomeState extends State<_FreelanceIncome> {
             style: TextStyle(color: incomeColor),
           ),
           const SizedBox(height: 8),
-          _Trend(dates: dates, period: _p, series: [(name: 'دخل العمل الحر', color: incomeColor, values: values)]),
+          _Trend(
+            dates: dates,
+            period: _p,
+            sums: true,
+            series: [(name: 'دخل العمل الحر', color: incomeColor, values: values)],
+          ),
         ],
       ],
     );
@@ -447,7 +461,10 @@ class _Trend extends StatelessWidget {
   final List<DateTime> dates;
   final TrendPeriod period;
   final List<({String name, Color color, List<int> values})> series;
-  const _Trend({required this.dates, required this.period, required this.series});
+
+  /// Each value is a sum since the point before (not an amount at its date).
+  final bool sums;
+  const _Trend({required this.dates, required this.period, required this.series, this.sums = false});
 
   @override
   Widget build(BuildContext context) {
@@ -470,10 +487,18 @@ class _Trend extends StatelessWidget {
     final label = switch (period) {
       TrendPeriod.month => DateFormat('d', uiLocale),
       TrendPeriod.year => DateFormat('MMM', uiLocale),
-      TrendPeriod.all => DateFormat('M/yy', uiLocale),
+      // Days apart: the day shows while the whole time is under a year.
+      TrendPeriod.all => DateFormat(dates.last.difference(dates.first).inDays < 365 ? 'd/M' : 'M/yy', uiLocale),
     };
     // At most 4 labels, counted back from the latest so the last one always shows.
     final step = ((dates.length - 1) / 3).ceil().clamp(1, 1000);
+    String at(int i) {
+      final to = formatShortDate(dates[i]);
+      if (!sums || period != TrendPeriod.all || i == 0) return to;
+      final from = DateTime(dates[i - 1].year, dates[i - 1].month, dates[i - 1].day + 1);
+      return from == dates[i] ? to : '${formatShortDate(from)} – $to';
+    }
+
     return Column(
       children: [
         SizedBox(
@@ -518,7 +543,7 @@ class _Trend extends StatelessWidget {
                   getTooltipItems: (spots) => [
                     for (final sp in spots)
                       LineTooltipItem(
-                        '${sp.barIndex == 0 ? '${formatShortDate(dates[sp.x.toInt()])}\n' : ''}'
+                        '${sp.barIndex == 0 ? '${at(sp.x.toInt())}\n' : ''}'
                         '${series[sp.barIndex].name}: ${formatMoney((sp.y * 100).round())}',
                         const TextStyle(color: Colors.white),
                       ),

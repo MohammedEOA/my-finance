@@ -1597,6 +1597,12 @@ void main() {
     await tester.scrollUntilVisible(find.textContaining('في يوم العمل'), 300, scrollable: vscroll);
     expect(find.textContaining(formatMoney(19000)), findsWidgets);
     await shot(tester, 'reports-freelance');
+    await tester.tap(find.text('المدة كاملة').first);
+    await settle(tester);
+    // Everything recorded is in the points, the last one today.
+    final total = s.freelanceIncome.where((x) => !x.date.isAfter(now)).fold(0, (a, x) => a + x.amount);
+    expect(find.textContaining('المجموع ${formatMoney(total)}'), findsOneWidget);
+    await shot(tester, 'reports-freelance-all');
   });
 }
 

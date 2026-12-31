@@ -1186,7 +1186,14 @@ void main() {
     expect(s.debtsAt(DateTime(now.year, now.month - 1, 20)).$1, 60000);
     expect(s.debtsAt(now).$1, 40000);
     final dates = s.trendDates(TrendPeriod.all);
-    expect(dates.length, 3);
+    // The whole time: 20 to 40 points, evenly apart, from the first record to today.
+    expect(dates.length, inInclusiveRange(20, 40));
+    expect(dates.last, DateTime(now.year, now.month, now.day));
+    expect(dates.first.isBefore(start), isFalse);
+    for (var span = 20; span < 4000; span++) {
+      expect(span ~/ Reports.trendStep(span) + 1, inInclusiveRange(20, 40), reason: '$span days');
+    }
+    expect((Reports.trendStep(50), Reports.trendStep(220), Reports.trendStep(5)), (2, 7, 1));
     // The month open in the reports: its days, and the year ending with it.
     final prev = DateTime(now.year, now.month - 1);
     final days = s.trendDates(TrendPeriod.month, month: prev);
