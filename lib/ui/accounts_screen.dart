@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
@@ -25,7 +26,7 @@ class AccountsScreen extends StatelessWidget {
         title: const Text('الحسابات'),
         actions: [
           IconButton(
-            tooltip: tr('مطابقة كشف البنك'),
+            tooltip: tr('مطابقة الحسابات'),
             icon: const Icon(Icons.fact_check_outlined),
             onPressed: () => _reconcile(context, null),
           ),
@@ -54,10 +55,7 @@ class AccountsScreen extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Text(
-              'اضغط على الحساب لتعديله أو مطابقته مع كشف البنك أو تسوية رصيده.',
-              style: theme.textTheme.bodySmall,
-            ),
+            child: Text('اضغط على الحساب لتعديله أو مطابقته أو تسوية رصيده.', style: theme.textTheme.bodySmall),
           ),
           for (final a in s.accounts)
             ListTile(
@@ -96,8 +94,12 @@ class AccountsScreen extends StatelessWidget {
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.fact_check_outlined),
-            title: const Text('مطابقة مع كشف البنك'),
-            subtitle: const Text('قارن رصيده برصيد البنك واعثر على العملية الناقصة'),
+            title: Text(a.type == AccountType.cash ? 'مطابقة رصيد الحساب' : 'مطابقة مع كشف البنك'),
+            subtitle: Text(
+              a.type == AccountType.cash
+                  ? 'قارن رصيده بالنقد الذي معك واعثر على العملية الناقصة'
+                  : 'قارن رصيده برصيد البنك واعثر على العملية الناقصة',
+            ),
             onTap: () {
               Navigator.pop(c);
               _reconcile(context, a.id);

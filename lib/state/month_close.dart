@@ -1,5 +1,6 @@
 import '../data/models.dart';
 import 'app_state.dart';
+import 'insights.dart';
 
 /// A finished month of an account, reconciled with the bank and closed: its
 /// operations can no longer be added, changed or deleted until it is opened
@@ -82,6 +83,47 @@ extension MonthClose on AppState {
       final ids = (prefs[key] ?? '').split(',').where((e) => e.isNotEmpty && !old.contains(e)).toList();
       await setPref(key, ids.isEmpty ? null : ids.join(','));
     }
+  }
+
+  /// When [accountId] was last confirmed as matching by [matchAll], and its
+  /// balance then.
+  ({DateTime at, int balance})? matchedAt(String accountId) {
+    final p = (prefs['recon_${accountId}_ok'] ?? '').split('|');
+    final at = DateTime.tryParse(p.first);
+    final bal = p.length == 2 ? int.tryParse(p[1]) : null;
+    return at == null || bal == null ? null : (at: at, balance: bal);
+  }
+
+  /// «كل الحسابات مطابقة حتى الآن»: for each of [accountIds] closes every
+  /// finished month, ticks this month's operations up to now and drops the
+  /// balance typed earlier. Returns what puts it all back.
+  Future<Future<void> Function()> matchAll(Iterable<String> accountIds, {DateTime? now}) async {
+    final n = now ?? DateTime.now();
+    final ids = accountIds.toList();
+    final before = {
+      for (final id in ids) ...{
+        _key(id): prefs[_key(id)],
+        for (final k in ['checked', 'unauto', 'bank', 'date', 'ok']) 'recon_${id}_$k': prefs['recon_${id}_$k'],
+      },
+    };
+    for (final id in ids) {
+      if (nextToClose(id, now: n) != null) await closeMonth(id, DateTime(n.year, n.month - 1));
+      final open = firstOpenDay(id);
+      final ticks = [
+        for (final t in txns)
+          if ((t.accountId == id || t.toAccountId == id) && !t.date.isBefore(open) && !t.date.isAfter(n)) t.id,
+      ];
+      await setPref('recon_${id}_checked', ticks.isEmpty ? null : ticks.join(','));
+      for (final k in ['unauto', 'bank', 'date']) {
+        await setPref('recon_${id}_$k', null);
+      }
+      await setPref('recon_${id}_ok', '${n.toIso8601String()}|${accountBalanceAt(id, n)}');
+    }
+    return () async {
+      for (final e in before.entries) {
+        await setPref(e.key, e.value);
+      }
+    };
   }
 
   /// Opens the last closed month of [accountId] again (one month at a time).

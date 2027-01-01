@@ -363,7 +363,7 @@ void main() {
     await show(tester, s, const AccountsScreen(), name: 'accounts');
     await tester.tap(find.byType(CategoryAvatar).first);
     await tester.pumpAndSettle();
-    expect(find.text('مطابقة مع كشف البنك'), findsOneWidget);
+    expect(find.text('مطابقة رصيد الحساب'), findsOneWidget, reason: 'a cash account');
     if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/account_actions.png'));
     await show(tester, s, const ReportsScreen(), name: 'reports_bar');
     await tester.tap(find.byTooltip('تصدير PDF أو Excel'));
@@ -1108,7 +1108,8 @@ void main() {
     // On «بيت أهلي»'s list: the requests waiting in «بيتنا», a tap away.
     expect(s.listSpaceId, 'f-2');
     await show(tester, s, const Scaffold(body: OtherListsRequests()));
-    expect(find.text('8 طلبات في قائمة «بيتنا»'), findsOneWidget);
+    expect(find.text('9 طلبات في قائمة «بيتنا»'), findsOneWidget, reason: 'my own «قهوة» counts');
+    expect(find.textContaining('أنت'), findsOneWidget);
     expect(find.text('كل القوائم معاً'), findsNothing, reason: 'it is in the lists menu');
     expect(find.textContaining('أحمد'), findsNothing, reason: 'the open list is not repeated');
     await tester.tap(find.text('افتحها'));
@@ -1278,7 +1279,7 @@ void main() {
     final bal = s.accountBalanceAt(acc, DateTime(month.year, month.month + 1, 0));
     final field = find.widgetWithText(
       TextField,
-      'رصيد البنك في ${formatShortDate(DateTime(month.year, month.month + 1, 0))}',
+      'رصيد الحساب في ${formatShortDate(DateTime(month.year, month.month + 1, 0))}',
     );
     await tester.enterText(field, (bal / 100).toStringAsFixed(2));
     await tester.pump();
@@ -1306,5 +1307,76 @@ void main() {
     await tester.tap(find.text('حسناً'));
     await tester.pumpAndSettle();
     expect(s.txns.any((t) => t.id == 'old'), isTrue);
+  });
+
+  testWidgets('reconcile: all accounts match up to now in one step, with undo; cash says «الحساب» not «البنك»', (
+    tester,
+  ) async {
+    final s = (await tester.runAsync(seeded))!;
+    final n = DateTime.now();
+    const bank = 'bank1';
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    late String cash;
+    await tester.runAsync(() async {
+      for (final (id, name) in [(bank, 'الإنماء'), ('bank2', 'الراجحي')]) {
+        await s.saveAccount(
+          Account(id: id, name: name, type: AccountType.bank, openingBalance: 250000, color: 0xFF1E88E5),
+        );
+      }
+      cash = s.activeAccounts.where((a) => a.type == AccountType.cash).firstOrNull?.id ?? 'cash1';
+      if (s.account(cash) == null) {
+        await s.saveAccount(
+          Account(id: cash, name: 'نقدية', type: AccountType.cash, openingBalance: 10000, color: 0xFF78909C),
+        );
+      }
+      for (final a in [bank, cash]) {
+        for (final (k, d) in [('old', DateTime(n.year, n.month - 2, 15)), ('new', DateTime(n.year, n.month, 1))]) {
+          await s.saveTxn(Txn(id: '$k-$a', kind: TxnKind.expense, amount: 500, accountId: a, categoryId: cat, date: d));
+        }
+      }
+      await s.setPref('recon_${bank}_bank', '12');
+    });
+    final prev = DateTime(n.year, n.month - 1);
+    expect(s.nextToClose(bank), isNotNull);
+    expect(s.nextToClose(cash), isNotNull);
+
+    await show(tester, s, ReconcileScreen(accountId: bank), name: 'reconcile_bank');
+    expect(find.text('الرصيد في البنك'), findsOneWidget);
+    await show(tester, s, ReconcileScreen(accountId: cash), name: 'reconcile_cash');
+    expect(find.text('الرصيد في الحساب'), findsOneWidget);
+    expect(find.textContaining('البنك'), findsNothing);
+
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('كل الحسابات مطابقة حتى الآن'));
+    await tester.pumpAndSettle();
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_all.png'));
+    // An account that does not match is left out.
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'الراجحي'));
+    await tester.pump();
+    await tester.tap(find.text('نعم، مطابقة'));
+    await settle();
+    for (final a in [bank, cash]) {
+      expect(s.closedThrough(a), prev);
+      expect(s.nextToClose(a), isNull);
+      expect(s.prefs['recon_${a}_checked'], contains('new-$a'));
+      expect(s.prefs['recon_${a}_checked'], isNot(contains('old-$a')));
+      expect(s.matchedAt(a)!.balance, s.accountBalanceAt(a, n));
+    }
+    expect(s.prefs['recon_${bank}_bank'], isNull);
+    expect(s.matchedAt('bank2'), isNull);
+    expect(find.textContaining('آخر تأكيد للمطابقة'), findsOneWidget);
+    if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/reconcile_all_done.png'));
+
+    await tester.tap(find.byType(SnackBarAction));
+    await settle();
+    for (final a in [bank, cash]) {
+      expect(s.closedThrough(a), isNull);
+      expect(s.matchedAt(a), isNull);
+    }
+    expect(s.prefs['recon_${bank}_bank'], '12');
   });
 }

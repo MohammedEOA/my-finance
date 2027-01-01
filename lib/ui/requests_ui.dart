@@ -237,8 +237,8 @@ Future<void> showRequestReminderDialog(BuildContext context) async {
   await s.setRequestReminder(hour: on ? hour : null, lateHours: late, all: all);
 }
 
-/// Above a family's shopping list: requests waiting in the other family
-/// lists, which this list does not show, with a tap to open that list.
+/// Above a family's shopping list: what is needed in the other family lists
+/// (the owner's own items too), which this list does not show, with a tap to open that list.
 class OtherListsRequests extends StatelessWidget {
   const OtherListsRequests({super.key});
 
@@ -248,7 +248,7 @@ class OtherListsRequests extends StatelessWidget {
     final here = s.listSpaceId;
     final waiting = [
       for (final sp in s.listSpaces)
-        if (sp.id != here) (sp, s.allRequests.where((i) => i.spaceId == sp.id && !isBrandLine(i.id)).toList()),
+        if (sp.id != here) (sp, s.familyNeeds.where((i) => i.spaceId == sp.id).toList()),
     ].where((x) => x.$2.isNotEmpty).toList();
     if (waiting.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
@@ -265,7 +265,7 @@ class OtherListsRequests extends StatelessWidget {
                 leading: const Icon(Icons.notifications_active_outlined),
                 title: Text('${items.length == 1 ? 'طلب' : '${items.length} طلبات'} في قائمة «${sp.name}»'),
                 subtitle: Text(
-                  '${{for (final i in items) s.nameOf(i.requestedBy)}.join('، ')}: '
+                  '${{for (final i in items) i.requestedBy.isEmpty || i.requestedBy == s.me ? tr('أنت') : s.nameOf(i.requestedBy)}.join('، ')}: '
                   '${items.take(3).map((i) => i.name).join('، ')}${items.length > 3 ? '…' : ''}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

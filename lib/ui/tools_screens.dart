@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -825,6 +826,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
           t,
     ].length;
     final name = formatMonth(month);
+    final cash = _isCash(s);
     return Card(
       color: theme.colorScheme.tertiaryContainer.withValues(alpha: 0.5),
       child: Padding(
@@ -834,8 +836,11 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
           children: [
             Text('إقفال $name', style: theme.textTheme.titleSmall),
             Text(
-              'طابق الشهر مرة واحدة: اكتب رصيد البنك في نهايته، وسجّل أي فرق تسوية، ثم أقفله. '
-              'بعد الإقفال تُؤرشف عملياته فلا ترجع لمطابقتها، ولا تُعدّل حتى تفتحه من «المزيد ← الأشهر المقفلة».',
+              cash
+                  ? 'طابق الشهر مرة واحدة: اكتب رصيد الحساب في نهايته، وسجّل أي فرق تسوية، ثم أقفله. '
+                        'بعد الإقفال تُؤرشف عملياته فلا ترجع لمطابقتها، ولا تُعدّل حتى تفتحه من «المزيد ← الأشهر المقفلة».'
+                  : 'طابق الشهر مرة واحدة: اكتب رصيد البنك في نهايته، وسجّل أي فرق تسوية، ثم أقفله. '
+                        'بعد الإقفال تُؤرشف عملياته فلا ترجع لمطابقتها، ولا تُعدّل حتى تفتحه من «المزيد ← الأشهر المقفلة».',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -849,7 +854,10 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
             TextField(
               controller: _closeBal,
               keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-              decoration: InputDecoration(labelText: 'رصيد البنك في ${formatShortDate(last)}', suffixText: 'ر.س'),
+              decoration: InputDecoration(
+                labelText: cash ? 'رصيد الحساب في ${formatShortDate(last)}' : 'رصيد البنك في ${formatShortDate(last)}',
+                suffixText: 'ر.س',
+              ),
               onChanged: (_) => setState(() {}),
             ),
             if (fromStmt != null && _closeBal.text.trim().isEmpty)
@@ -867,7 +875,12 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(gap > 0 ? 'في البنك أكثر بـ' : 'في البنك أقل بـ', style: theme.textTheme.titleSmall),
+                    child: Text(
+                      cash
+                          ? (gap > 0 ? 'في الحساب أكثر بـ' : 'في الحساب أقل بـ')
+                          : (gap > 0 ? 'في البنك أكثر بـ' : 'في البنك أقل بـ'),
+                      style: theme.textTheme.titleSmall,
+                    ),
                   ),
                   AmountText(gap.abs(), kind: gap > 0 ? TxnKind.income : TxnKind.expense),
                 ],
@@ -896,7 +909,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                   children: [
                     Icon(Icons.verified, color: theme.colorScheme.primary),
                     const SizedBox(width: 6),
-                    Expanded(child: Text('$name مطابق للبنك')),
+                    Expanded(child: Text(cash ? '$name مطابق' : '$name مطابق للبنك')),
                   ],
                 ),
               ),
@@ -938,6 +951,79 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     );
   }
 
+  /// «كل الحسابات مطابقة حتى الآن»: every account at once; one that does not
+  /// match is unticked and stays as it was.
+  Future<void> _matchAll() async {
+    final s = context.read<AppState>();
+    final now = DateTime.now();
+    final accounts = s.activeAccounts;
+    final chosen = {for (final a in accounts) a.id};
+    final closes = accounts.any((a) => s.nextToClose(a.id) != null);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('كل الحسابات مطابقة حتى الآن؟'),
+          contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('تأكد أن هذه أرصدتك الفعلية. ألغِ تحديد أي حساب لا يطابق.'),
+                ),
+                for (final a in accounts)
+                  CheckboxListTile(
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: chosen.contains(a.id),
+                    title: Text(a.name),
+                    secondary: AmountText(s.accountBalanceAt(a.id, now)),
+                    onChanged: (v) => set(() => v == true ? chosen.add(a.id) : chosen.remove(a.id)),
+                  ),
+                if (closes)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Text(
+                      'تُقفل الأشهر المنتهية لهذه الحسابات فلا تُعدّل عملياتها، وتفتحها من «المزيد ← الأشهر المقفلة».',
+                      style: Theme.of(c).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: chosen.isEmpty ? null : () => Navigator.pop(c, true),
+              child: const Text('نعم، مطابقة'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final undo = await s.matchAll(chosen, now: now);
+    void reload() {
+      if (!mounted) return;
+      setState(() {
+        _closeBal.clear();
+        _load();
+      });
+    }
+
+    reload();
+    showUndo('سُجّلت مطابقة الحسابات حتى الآن', () async {
+      await undo();
+      reload();
+    });
+  }
+
+  /// A cash account has no bank: its texts say «الحساب».
+  bool _isCash(AppState s) => s.account(_accountId)?.type == AccountType.cash;
+
   Future<void> _clearAll() async {
     final s = context.read<AppState>();
     final ok = await showDialog<bool>(
@@ -958,7 +1044,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
       _actual.clear();
       _date = DateTime.now();
     });
-    for (final k in ['checked', 'unauto', 'bank', 'date']) {
+    for (final k in ['checked', 'unauto', 'bank', 'date', 'ok']) {
       await s.setPref('${_key}_$k', null);
     }
   }
@@ -1004,6 +1090,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     final theme = Theme.of(context);
     final id = _accountId;
     final mine = id == null ? null : s.accountBalanceAt(id, _date);
+    final cash = _isCash(s);
     final actual = _signed(_actual.text);
     final diff = mine == null || actual == null ? null : actual - mine;
     final check = id == null || s.statementOf(id).isEmpty ? null : s.checkStatement(id);
@@ -1029,7 +1116,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
     final suspects = diff == null || diff == 0 ? <Txn>[] : list.where((t) => t.amount == diff.abs()).toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('مطابقة كشف البنك'),
+        title: Text(cash ? 'مطابقة رصيد الحساب' : 'مطابقة كشف البنك'),
         actions: [
           if (_checked.isNotEmpty || _rejected.isNotEmpty || _actual.text.isNotEmpty)
             IconButton(tooltip: tr('مسح كل التصحيحات'), icon: const Icon(Icons.restart_alt), onPressed: _clearAll),
@@ -1053,6 +1140,23 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               if (_pending != null) _readShared();
             },
           ),
+          if (_pending == null && s.activeAccounts.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _matchAll,
+              icon: const Icon(Icons.done_all),
+              label: const Text('كل الحسابات مطابقة حتى الآن'),
+            ),
+          ],
+          if (id != null)
+            if (s.matchedAt(id) case final m?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'آخر تأكيد للمطابقة ${formatShortDate(m.at)} برصيد ${formatMoney(m.balance)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
           ..._notReconciled(context, s, id),
           if (_pending != null)
             Padding(
@@ -1073,7 +1177,10 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                 child: TextField(
                   controller: _actual,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                  decoration: const InputDecoration(labelText: 'الرصيد في البنك', suffixText: 'ر.س'),
+                  decoration: InputDecoration(
+                    labelText: cash ? 'الرصيد في الحساب' : 'الرصيد في البنك',
+                    suffixText: 'ر.س',
+                  ),
                   onChanged: (_) {
                     setState(() {});
                     _keep();
@@ -1099,7 +1206,11 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
               ),
             ],
           ),
-          if (id != null && !isLite) ...[const SizedBox(height: 12), _statementCard(context, s, id, check)],
+          // Cash has no bank statement to attach.
+          if (id != null && !isLite && (!cash || check != null || _reading)) ...[
+            const SizedBox(height: 12),
+            _statementCard(context, s, id, check),
+          ],
           if (id != null && s.nextToClose(id) != null) ...[
             const SizedBox(height: 12),
             _closeCard(context, s, id, s.nextToClose(id)!, check),
@@ -1149,8 +1260,12 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
                               diff == 0
                                   ? 'مطابق تماماً'
                                   : diff > 0
-                                  ? 'في البنك أكثر: دخل لم يُسجل أو مصروف زائد'
-                                  : 'في البنك أقل: مصروف لم يُسجل أو دخل زائد',
+                                  ? (cash
+                                        ? 'في الحساب أكثر: دخل لم يُسجل أو مصروف زائد'
+                                        : 'في البنك أكثر: دخل لم يُسجل أو مصروف زائد')
+                                  : (cash
+                                        ? 'في الحساب أقل: مصروف لم يُسجل أو دخل زائد'
+                                        : 'في البنك أقل: مصروف لم يُسجل أو دخل زائد'),
                               style: theme.textTheme.titleSmall,
                             ),
                           ),
@@ -1168,7 +1283,12 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
           ],
           if (suspects.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text('عمليات بنفس مبلغ الفرق (قد تكون مكررة أو غير منفذة في البنك)', style: theme.textTheme.titleSmall),
+            Text(
+              cash
+                  ? 'عمليات بنفس مبلغ الفرق (قد تكون مكررة أو لم تتم)'
+                  : 'عمليات بنفس مبلغ الفرق (قد تكون مكررة أو غير منفذة في البنك)',
+              style: theme.textTheme.titleSmall,
+            ),
             Card(child: Column(children: [for (final t in suspects) TxnTile(t)])),
           ],
           if (diff != null && diff != 0) ...[
@@ -1185,7 +1305,7 @@ class _ReconcileScreenState extends State<ReconcileScreen> {
           if (list.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
-              '${check == null ? 'عمليات آخر شهر' : 'العمليات'} (${list.where((t) => _isOn(t.id)).length} من ${list.length} رُوجعت): علّم ما تجده في كشف البنك',
+              '${check == null ? 'عمليات آخر شهر' : 'العمليات'} (${list.where((t) => _isOn(t.id)).length} من ${list.length} رُوجعت): ${cash ? 'علّم ما تأكدت منه' : 'علّم ما تجده في كشف البنك'}',
               style: theme.textTheme.titleSmall,
             ),
             Text(
