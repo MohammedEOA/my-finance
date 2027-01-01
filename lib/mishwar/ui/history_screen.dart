@@ -144,6 +144,7 @@ class TripDetailScreen extends StatelessWidget {
               if (t.anyCash) row('كاش', formatMoney(t.collected)),
               if (t.anyPrepaid) row('تحويل', formatMoney(t.transferred)),
               if (t.paidNow > 0) row('للمختصين الآن', '− ${formatMoney(t.paidNow)}'),
+              if (t.sentAccountId != null && t.sentNow > 0) row('منه تحويل', formatMoney(t.sentNow)),
               row('حصتي', formatMoney(tripMine(t))),
               row('للعمل الحر', formatMoney(t.remaining), bold: true),
               if (bad.isNotEmpty) Text(bad.single.$2, style: TextStyle(color: Theme.of(context).colorScheme.error)),

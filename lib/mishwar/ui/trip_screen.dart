@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../../i18n/widgets.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../data/models.dart' show Account, AccountType;
@@ -2008,9 +2009,16 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
     } else if (!known(t.accountId) || (two && !known(t.payAccountId))) {
       toast(context, 'اختر الحساب أعلى الصفحة');
       return false;
-    } else if (t.split > 0 &&
-        (t.split >= t.collected || !known(t.splitAccountId) || t.splitAccountId == t.accountId)) {
+    } else if (t.split > 0 && (t.split >= t.collected || !known(t.splitAccountId) || t.splitAccountId == t.accountId)) {
       toast(context, 'صحّح «جزء منه في حساب آخر» أعلى الصفحة: المبلغ أقل من الكل، وحساب غير الأول');
+      return false;
+    } else if (!_sentOk(
+      paidNow,
+      {for (final x in paidNow) x: x.sentPart},
+      t.sentAccountId,
+      two ? t.payAccountId : t.accountId,
+    )) {
+      toast(context, 'صحّح «جزء منه تحويل» أعلى الصفحة: المبلغ أقل من الكل، وحساب غير الأول');
       return false;
     } else {
       fromPage = (t.accountId, two ? t.payAccountId : null);
@@ -2045,6 +2053,7 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
     accountId,
     payAccountId,
     if (t.split > 0) t.splitAccountId,
+    if (t.sentNow > 0) t.sentAccountId,
     for (final c in t.charges)
       if (c.amount > 0) c.accountId,
   ];
@@ -2082,6 +2091,98 @@ Future<bool> arrive(BuildContext context, Trip t, {bool keepSessionTimes = false
   return true;
 }
 
+/// Part of the specialists' money sent by transfer: how much to each (less than
+/// all of it) from [account], which is not [payAccount] (the rest's). Nothing
+/// sent and no account is fine too.
+bool _sentOk(List<TripSpec> specs, Map<TripSpec, int> sent, String? account, String? payAccount) {
+  final total = specs.fold(0, (a, x) => a + (sent[x] ?? 0));
+  if (specs.isEmpty || total == 0 && account == null) return true;
+  return total > 0 &&
+      account != null &&
+      account != payAccount &&
+      total < specs.fold(0, (a, x) => a + x.nowPart) &&
+      specs.every((x) => (sent[x] ?? 0) <= x.nowPart);
+}
+
+/// «جزء منه تحويل»: the switch, then how much was sent to each specialist and
+/// from which account.
+class _SentPart extends StatelessWidget {
+  final bool on;
+  final List<TripSpec> specs;
+  final Map<TripSpec, int> sent;
+  final String? account;
+  final String? payAccount;
+  final List<Account> accounts;
+  final ValueChanged<bool> onSwitch;
+  final void Function(TripSpec, int) onAmount;
+  final ValueChanged<String> onAccount;
+  const _SentPart({
+    required this.on,
+    required this.specs,
+    required this.sent,
+    required this.account,
+    required this.payAccount,
+    required this.accounts,
+    required this.onSwitch,
+    required this.onAmount,
+    required this.onAccount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final banks = accounts.where((a) => a.type != AccountType.cash && a.id != payAccount).toList();
+    if (banks.isEmpty && !on) return const SizedBox.shrink();
+    final all = specs.fold(0, (a, x) => a + x.nowPart);
+    final total = specs.fold(0, (a, x) => a + (sent[x] ?? 0));
+    final over = total >= all || specs.any((x) => (sent[x] ?? 0) > x.nowPart);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('جزء منه تحويل'),
+          value: on,
+          onChanged: onSwitch,
+        ),
+        if (on) ...[
+          for (final x in specs)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: MoneyField(
+                key: ValueKey('sent-${x.sid}'),
+                halalas: sent[x] ?? 0,
+                label: specs.length == 1
+                    ? 'المبلغ المحوّل (من ${formatMoney(x.nowPart)})'
+                    : 'المحوّل إلى ${x.name} (من ${formatMoney(x.nowPart)})',
+                onChanged: (v) => onAmount(x, v),
+              ),
+            ),
+          if (total > 0)
+            over
+                ? Text(
+                    'المحوّل أقل من المبلغ كله. إذا كان كله تحويلاً فاختر البنك أعلاه وأوقف هذا الخيار.',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  )
+                : Text('الباقي ${formatMoney(all - total)} من الحساب المختار أعلاه.', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 8),
+          Text('من أي حساب حوّلت؟', style: theme.textTheme.titleSmall),
+          RadioGroup<String>(
+            groupValue: banks.any((a) => a.id == account) ? account : null,
+            onChanged: (v) => v == null ? null : onAccount(v),
+            child: Column(
+              children: [
+                for (final a in banks)
+                  RadioListTile<String>(value: a.id, title: Text(a.name), contentPadding: EdgeInsets.zero),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// The top of a reopened trip: its actual arrival and end times and the
 /// accounts of its money, corrected here before «حفظ التعديلات».
 class _ReopenedCard extends StatefulWidget {
@@ -2097,6 +2198,9 @@ class _ReopenedCardState extends State<_ReopenedCard> {
 
   /// Part of the cash went to another account (kept on the trip as it is typed).
   late bool _splitOn = widget.trip.split > 0;
+
+  /// Part of the specialists' money was sent by transfer.
+  late bool _sentOn = widget.trip.sentNow > 0;
 
   Future<TimeOfDay?> _pick(DateTime at, String help) async {
     if (_picking) return null;
@@ -2206,6 +2310,7 @@ class _ReopenedCardState extends State<_ReopenedCard> {
               _radios(known(t.accountId), accounts, (v) {
                 t.accountId = v;
                 if (t.splitAccountId == v) t.splitAccountId = null;
+                if (!two && t.sentAccountId == v) t.sentAccountId = null;
                 _changed();
               }),
               if (t.collected > 0) ...[
@@ -2245,9 +2350,40 @@ class _ReopenedCardState extends State<_ReopenedCard> {
                 Text('الحساب الذي دفعت منه للمختصين', style: theme.textTheme.titleSmall),
                 _radios(known(t.payAccountId), payAccounts, (v) {
                   t.payAccountId = v;
+                  if (t.sentAccountId == v) t.sentAccountId = null;
                   _changed();
                 }),
               ],
+              if (paidNow)
+                _SentPart(
+                  on: _sentOn,
+                  specs: [
+                    for (final x in t.specs)
+                      if (x.nowPart > 0) x,
+                  ],
+                  sent: {for (final x in t.specs) x: x.sent},
+                  account: t.sentAccountId,
+                  payAccount: two ? t.payAccountId : t.accountId,
+                  accounts: accounts,
+                  onSwitch: (v) {
+                    _sentOn = v;
+                    if (!v) {
+                      for (final x in t.specs) {
+                        x.sent = 0;
+                      }
+                      t.sentAccountId = null;
+                    }
+                    _changed();
+                  },
+                  onAmount: (x, v) {
+                    x.sent = v;
+                    _changed();
+                  },
+                  onAccount: (v) {
+                    t.sentAccountId = v;
+                    _changed();
+                  },
+                ),
             ],
           ],
         ),
@@ -2289,6 +2425,12 @@ class _ArriveSheetState extends State<_ArriveSheet> {
   int _split = 0;
   String? _splitTo;
 
+  /// Part of the specialists' money was sent by transfer, from another account.
+  bool _sentOn = false;
+  final _sent = <TripSpec, int>{};
+  String? _sentFrom;
+  String? get _payFrom => _two ? _pay : _account;
+
   /// Both are asked: the money came in and specialists were paid on the spot.
   bool get _two => widget.trip.collected > 0 && widget.paidNow.isNotEmpty;
 
@@ -2314,21 +2456,36 @@ class _ArriveSheetState extends State<_ArriveSheet> {
       _split = t.split;
       _splitTo = t.splitAccountId;
     }
+    if (t.sentNow > 0 && widget.accounts.any((a) => a.id == t.sentAccountId)) {
+      _sentOn = true;
+      _sent.addAll({for (final x in widget.paidNow) x: x.sentPart});
+      _sentFrom = t.sentAccountId;
+    }
   }
 
   /// Transfer fees of the specialists paid now, when they are paid from a bank.
   int get _fees {
-    final from = _two ? _pay : _account;
+    final from = _payFrom;
     if (from == null || widget.paidNow.isEmpty) return 0;
     final app = context.read<AppState>();
-    return widget.paidNow.fold(0, (a, x) => a + (app.sendFeeFor(from, x.nowPart) ?? 0));
+    int fee(String? account, int amount) => amount > 0 ? app.sendFeeFor(account, amount) ?? 0 : 0;
+    return widget.paidNow.fold(0, (a, x) {
+      final sent = _sentOn ? _sent[x] ?? 0 : 0;
+      return a + fee(from, x.nowPart - sent) + fee(_sentFrom, sent);
+    });
   }
 
   bool get _splitOk =>
       !_splitOn || (_split > 0 && _split < widget.trip.collected && _splitTo != null && _splitTo != _account);
 
+  bool get _sentFine => !_sentOn || (_sentFrom != null && _sentOk(widget.paidNow, _sent, _sentFrom, _payFrom));
+
   void _done(String account, String? pay) {
     final t = widget.trip;
+    for (final x in t.specs) {
+      x.sent = _sentOn ? _sent[x] ?? 0 : 0;
+    }
+    t.sentAccountId = _sentOn ? _sentFrom : null;
     t.split = _splitOn ? _split : 0;
     t.splitAccountId = _splitOn ? _splitTo : null;
     Navigator.pop(context, (account, pay));
@@ -2402,7 +2559,14 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                   t.collected > 0 ? 'أين الكاش الذي استلمته؟' : 'من أي حساب دفعت للمختصين؟',
                   style: theme.textTheme.titleSmall,
                 ),
-                _radios(_account, widget.accounts, (v) => setState(() => _account = v)),
+                _radios(
+                  _account,
+                  widget.accounts,
+                  (v) => setState(() {
+                    _account = v;
+                    if (!_two && _sentFrom == v) _sentFrom = null;
+                  }),
+                ),
                 if (t.collected > 0)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -2429,8 +2593,27 @@ class _ArriveSheetState extends State<_ArriveSheet> {
               if (_two) ...[
                 const Divider(height: 24),
                 Text('ومن أي حساب دفعت للمختصين (${formatMoney(t.paidNow)})؟', style: theme.textTheme.titleSmall),
-                _radios(_pay, _payAccounts, (v) => setState(() => _pay = v)),
+                _radios(
+                  _pay,
+                  _payAccounts,
+                  (v) => setState(() {
+                    _pay = v;
+                    if (_sentFrom == v) _sentFrom = null;
+                  }),
+                ),
               ],
+              if (widget.paidNow.isNotEmpty)
+                _SentPart(
+                  on: _sentOn,
+                  specs: widget.paidNow,
+                  sent: _sent,
+                  account: _sentFrom,
+                  payAccount: _payFrom,
+                  accounts: widget.accounts,
+                  onSwitch: (v) => setState(() => _sentOn = v),
+                  onAmount: (x, v) => setState(() => _sent[x] = v),
+                  onAccount: (v) => setState(() => _sentFrom = v),
+                ),
               if (_fees > 0)
                 Text(
                   'تُسجَّل رسوم تحويل ${formatMoney(_fees)} للمختصين (حساب بنكي)',
@@ -2441,7 +2624,7 @@ class _ArriveSheetState extends State<_ArriveSheet> {
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: _quiet
                     ? () => Navigator.pop(context, (widget.quietAccount!, null))
-                    : _account == null || (_two && _pay == null) || !_splitOk
+                    : _account == null || (_two && _pay == null) || !_splitOk || !_sentFine
                     ? null
                     : () => _done(_account!, _two ? _pay : null),
                 icon: const Icon(Icons.check_circle_outline),

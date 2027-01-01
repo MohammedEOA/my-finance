@@ -42,6 +42,10 @@ extension TripMoney on AppState {
     for (final r in freelanceReceipts.where((r) => r.id.startsWith(base)).toList()) {
       await deleteFreelance(r.id);
     }
+    // Part of it sent by transfer from another account.
+    final from = payAccountId ?? accountId;
+    final sentFrom = t.sentAccountId;
+    final split = sentFrom != null && sentFrom != from && t.sentNow > 0 && t.sentNow < t.paidNow;
     return saveTripReceipt(
       key: '$base${newId().substring(0, 6)}',
       // «مندوب» and the fixed extra are mine; the extra is kept from the session.
@@ -55,7 +59,13 @@ extension TripMoney on AppState {
       // Each specialist paid now is a transfer of their own (a fee each from a bank).
       transfers: [
         for (final x in t.specs)
-          if (x.nowPart > 0) x.nowPart,
+          if (x.nowPart - (split ? x.sentPart : 0) case final a when a > 0) a,
+      ],
+      sentAccountId: split ? sentFrom : null,
+      sent: [
+        if (split)
+          for (final x in t.specs)
+            if (x.sentPart > 0) x.sentPart,
       ],
       incomeCategoryId: cat ?? '',
       date: freelanceWorkDay(at ?? DateTime.now()),
@@ -206,6 +216,7 @@ extension TripMoney on AppState {
   static List<String?> accountsOf(Trip t) => [
     t.accountId,
     t.payAccountId,
+    if (t.sentNow > 0) t.sentAccountId,
     if (t.splitTxnId.isNotEmpty) t.splitAccountId,
     for (final c in t.charges)
       if (c.txnId.isNotEmpty) c.accountId,

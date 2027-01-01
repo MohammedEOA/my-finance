@@ -910,6 +910,51 @@ void main() {
     expect(s.txns.where((x) => x.id.startsWith('fee-pay-')), isEmpty);
   });
 
+  test('specialists paid part cash, part by transfer: each account pays its part, a fee per transfer', () async {
+    await s.saveAccount(Account(id: 'bank4', name: 'الأهلي', type: AccountType.bank, openingBalance: 0, color: 0));
+    final debts0 = s.debts.length;
+    final c0 = s.balanceOf(cash);
+    // What the trip leaves in cash with everything paid in cash.
+    final plain = trip();
+    plain.fin = await s.recordTrip(plain, cash);
+    final allCash = s.balanceOf(cash) - c0;
+    final owed = s.freelanceOwed;
+    await s.unrecordTrip(plain);
+    expect(s.balanceOf(cash), c0);
+
+    final t = trip();
+    t.specs[0].sent = 10000; // of 150
+    t.sentAccountId = 'bank4';
+    final back = Trip.fromJson(t.toJson());
+    expect((back.sentNow, back.sentAccountId), (10000, 'bank4'));
+    t.fin = await s.recordTrip(t, cash, payAccountId: cash);
+    expect(s.balanceOf('bank4'), -10000 - 58);
+    expect(s.balanceOf(cash) - c0, allCash + 10000);
+    expect(s.freelanceOwed, owed, reason: 'the weekly party is not touched');
+    final r = s.freelanceReceipts.firstWhere((x) => x.id == t.fin);
+    expect(r.secondPart, 30000);
+    expect(r.secondAccountId, cash, reason: 'the main payment, not the transferred part');
+    expect(r.secondPays, hasLength(2));
+    t.done = true;
+    expect(s.tripMismatches([t]), isEmpty);
+    expect(TripMoney.accountsOf(t), contains('bank4'));
+    // The whole of it goes with the trip.
+    await s.unrecordTrip(t);
+    expect(s.balanceOf('bank4'), 0);
+    expect(s.balanceOf(cash), c0);
+    expect(s.debts.length, debts0);
+    expect(s.txns.where((x) => x.id.contains('-fl2-')), isEmpty);
+
+    // Transferred to both, one of them wholly: a fee for each transfer.
+    final u = trip();
+    u.specs[0].sent = 15000;
+    u.specs[1].sent = 5000;
+    u.sentAccountId = 'bank4';
+    u.fin = await s.recordTrip(u, cash);
+    expect(s.balanceOf('bank4'), -20000 - 116);
+    await s.unrecordTrip(u);
+  });
+
   test('a freelance expense can go to an earlier week', () async {
     final t = trip();
     m.trips.add(t);

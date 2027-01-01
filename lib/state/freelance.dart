@@ -166,7 +166,9 @@ extension Freelance on AppState {
       parts.putIfAbsent(k, () => {});
       if (role == 'in' || role == 'pay') {
         (role == 'in' ? ins : pays).putIfAbsent(k, () => []).add(t);
-        parts[k]![role] ??= t;
+        // The main payment before the part sent from a second account.
+        final main = role == 'pay' && t.id != _sentPayId(t.debtId, 'fl2-$k');
+        if (main || parts[k]![role] == null) parts[k]![role] = t;
       } else {
         parts[k]![role] = t;
       }
@@ -646,17 +648,22 @@ extension Freelance on AppState {
     String tag,
     String note, {
     List<int> transfers = const [],
+    String? sentAccount,
+    List<int> sent = const [],
   }) async {
     final d = await holdFor(name, amount, inAccount, day, tag, note);
-    final pay = Txn(
-      id: 'pay-${d.id}-$tag',
-      kind: d.paymentKind,
-      amount: amount,
-      accountId: outAccount,
-      date: day,
-      note: note,
-      debtId: d.id,
-    );
+    final part = sentAccount == null ? 0 : sent.fold(0, (a, b) => a + b);
+    Txn pay(String id, int value, String account) =>
+        Txn(id: id, kind: d.paymentKind, amount: value, accountId: account, date: day, note: note, debtId: d.id);
+    await _payOut(pay('pay-${d.id}-$tag', amount - part, outAccount), transfers);
+    if (part > 0) await _payOut(pay(_sentPayId(d.id, tag), part, sentAccount!), sent);
+  }
+
+  /// The id of the part of a payment that was sent from a second account.
+  static String _sentPayId(String? debtId, String tag) => 'pay-s$debtId-$tag';
+
+  Future<void> _payOut(Txn pay, List<int> transfers) async {
+    final outAccount = pay.accountId;
     // Paid from a bank: a transfer fee for each of [transfers] (one per person paid).
     final fees = [for (final a in transfers) sendFeeFor(outAccount, a) ?? 0].fold(0, (a, b) => a + b);
     await saveTxn(pay, fee: fees > 0 ? true : null);
@@ -820,9 +827,12 @@ extension Freelance on AppState {
     if (r.settle != null) await deleteTxn(r.settle!.id);
     if (r.secondSettle != null) await deleteTxn(r.secondSettle!.id);
     if (r.first != null) await releaseHold(r.first!);
+    for (final p in r.secondPays) {
+      if (p.id == _sentPayId(p.debtId, 'fl2-${r.id}')) await deleteTxn(p.id);
+    }
     if (r.secondIns.length > 1) {
       for (final t in r.secondIns) {
-        await releaseHold(t, r.secondPays.where((p) => p.debtId == t.debtId).firstOrNull);
+        await releaseHold(t, r.secondPays.where((p) => p.id == 'pay-${t.debtId}-fl2-${r.id}').firstOrNull);
       }
     } else if (r.secondIn != null) {
       await releaseHold(r.secondIn!, r.secondPay);
@@ -835,7 +845,8 @@ extension Freelance on AppState {
 
   /// Records a trip's money as one receipt and returns its key:
   /// [mine] (the delivery) is my income, each of [seconds] (specialists paid
-  /// on the spot) arrives and is paid at once, and [owed] is added to what I
+  /// on the spot) arrives and is paid at once ([sent] of it, one per transfer,
+  /// from [sentAccountId]), and [owed] is added to what I
   /// owe [weeklyName] (below zero: they hold my money, so it is taken off).
   Future<String> saveTripReceipt({
     required int mine,
@@ -849,6 +860,8 @@ extension Freelance on AppState {
     String? payAccountId,
     String? key,
     List<int> transfers = const [],
+    String? sentAccountId,
+    List<int> sent = const [],
   }) async {
     key ??= newId();
     final day = DateTime(date.year, date.month, date.day);
@@ -905,6 +918,8 @@ extension Freelance on AppState {
         'fl2-$key',
         from,
         transfers: byName.length == 1 ? transfers : const [],
+        sentAccount: byName.length == 1 ? sentAccountId : null,
+        sent: sent,
       );
     }
     return key;

@@ -1,4 +1,12 @@
 {
+"جزء منه تحويل": "Part of it by transfer",
+"المبلغ المحوّل (من {})": "Amount transferred (of {})",
+"المحوّل إلى {} (من {})": "Transferred to {} (of {})",
+"المحوّل أقل من المبلغ كله. إذا كان كله تحويلاً فاختر البنك أعلاه وأوقف هذا الخيار.": "The transferred part is less than the whole amount. If all of it was a transfer, pick the bank above and turn this off.",
+"الباقي {} من الحساب المختار أعلاه.": "The remaining {} is from the account chosen above.",
+"من أي حساب حوّلت؟": "Which account did you transfer from?",
+"منه تحويل": "By transfer",
+"صحّح «جزء منه تحويل» أعلى الصفحة: المبلغ أقل من الكل، وحساب غير الأول": "Fix «Part of it by transfer» at the top: the amount is less than the whole, and an account other than the first",
 "أنت": "You",
 "كل الحسابات مطابقة حتى الآن": "All accounts match up to now",
 "كل الحسابات مطابقة حتى الآن؟": "All accounts match up to now?",

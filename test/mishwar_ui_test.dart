@@ -330,6 +330,11 @@ void main() {
     expect(t.remaining, 50000 - 30000 - 3000);
 
     // «وصلت»: the account must be picked by hand.
+    await tester.runAsync(
+      () => s.saveAccount(
+        Account(id: 'bk9', name: 'بنك التجربة', type: AccountType.bank, openingBalance: 100000, color: 0xFF1E88E5),
+      ),
+    );
     final arrive = find.text('وصلت — جهّز رسالة المجموعة');
     await tester.scrollUntilVisible(arrive, 300, scrollable: vscroll);
     await tester.pump();
@@ -360,6 +365,30 @@ void main() {
     await tester.pump();
     await tester.tap(second);
     await tester.pump();
+    // Part of it by transfer: an amount less than all of it, from a bank picked by hand.
+    bool ready() =>
+        tester.widget<FilledButton>(find.ancestor(of: record, matching: find.byType(FilledButton))).onPressed != null;
+    expect(ready(), isTrue);
+    final part = find.text('جزء منه تحويل');
+    await tester.ensureVisible(part);
+    await tester.pump();
+    await tester.tap(part);
+    await tester.pump();
+    expect(ready(), isFalse);
+    final amount = find.descendant(
+      of: find.byKey(ValueKey('sent-${t.specs.firstWhere((x) => x.nowPart > 0).sid}')),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(amount, '40');
+    await tester.pump();
+    expect(ready(), isFalse, reason: 'no account chosen yet');
+    await tester.ensureVisible(find.text('بنك التجربة').last);
+    await tester.pump();
+    await tester.tap(find.text('بنك التجربة').last);
+    await tester.pump();
+    expect(ready(), isTrue);
+    await settle(tester);
+    await shot(tester, 'trip-arrive-sent');
     await tester.ensureVisible(record);
     await tester.pump();
     await tester.tap(record);
@@ -369,6 +398,7 @@ void main() {
     await settle(tester);
     expect(t.done, isTrue);
     expect(find.text('رسالة المجموعة — مشوار 1'), findsOneWidget);
+    expect(s.balanceOf('bk9'), 100000 - 4000 - 58);
     expect(t.groupMsg, 'كاش 500\n${t.specs.map((x) => '${x.name} ${x.amount ~/ 100}').join('\n')}\nمندوب 30\nتمام 70');
     expect(t.weekMsg, 'الأسبوع الجديد = 170');
     expect(find.text('الرسالة الثانية (الأسبوع)'), findsOneWidget);

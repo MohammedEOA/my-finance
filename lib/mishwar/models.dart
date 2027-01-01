@@ -358,6 +358,11 @@ class TripSpec {
   int get nowPart => paidNow ? amount : cash.clamp(0, amount);
   int get laterPart => amount - nowPart;
 
+  /// Of what is paid on the spot, the part sent by transfer from
+  /// [Trip.sentAccountId] (the rest from the trip's pay account).
+  int sent;
+  int get sentPart => sent.clamp(0, nowPart);
+
   /// When I pick them up (worked out back from the session time, or set by hand).
   DateTime? pickup;
 
@@ -386,6 +391,7 @@ class TripSpec {
     this.amount = 0,
     this.paidNow = true,
     this.cash = 0,
+    this.sent = 0,
     this.pickup,
     this.from,
     this.backUsual = false,
@@ -403,6 +409,7 @@ class TripSpec {
     'amount': amount,
     'paidNow': paidNow,
     if (cash > 0) 'cash': cash,
+    if (sent > 0) 'sent': sent,
     'pickup': pickup?.toIso8601String(),
     'from': from?.toJson(),
     'backUsual': backUsual,
@@ -419,6 +426,7 @@ class TripSpec {
     male: j['male'] == true,
     amount: (j['amount'] as num?)?.toInt() ?? 0,
     paidNow: j['paidNow'] != false,
+    sent: (j['sent'] as num?)?.toInt() ?? 0,
     cash: (j['cash'] as num?)?.toInt() ?? 0,
     pickup: DateTime.tryParse('${j['pickup']}'),
     from: LatLng.fromJson(j['from']),
@@ -786,6 +794,10 @@ class Trip {
   String accountId;
   String? payAccountId;
 
+  /// Where the part of the specialists' money sent by transfer came from
+  /// ([TripSpec.sent]), when the rest was paid from another account.
+  String? sentAccountId;
+
   /// Part of the cash that went to another account (rare): [split] of it to
   /// [splitAccountId], recorded as a transfer from [accountId] ([splitTxnId]).
   String? splitAccountId;
@@ -870,6 +882,7 @@ class Trip {
     this.fin = '',
     this.accountId = '',
     this.payAccountId,
+    this.sentAccountId,
     this.splitAccountId,
     this.split = 0,
     this.splitTxnId = '',
@@ -910,6 +923,9 @@ class Trip {
 
   int get collected => dests.fold(0, (a, d) => a + d.collected);
   int get paidNow => specs.fold(0, (a, s) => a + s.nowPart);
+
+  /// The part of [paidNow] sent by transfer from [sentAccountId].
+  int get sentNow => specs.fold(0, (a, s) => a + s.sentPart);
   int get deferred => specs.fold(0, (a, s) => a + s.laterPart);
   int get allSpecs => paidNow + deferred;
 
@@ -1095,6 +1111,7 @@ class Trip {
     'fin': fin,
     'accountId': accountId,
     if (payAccountId != null) 'payAccountId': payAccountId,
+    if (sentAccountId != null) 'sentAccountId': sentAccountId,
     if (splitAccountId != null && split > 0) 'splitAccountId': splitAccountId,
     if (split > 0) 'split': split,
     if (splitTxnId.isNotEmpty) 'splitTxnId': splitTxnId,
@@ -1137,6 +1154,7 @@ class Trip {
     fin: (j['fin'] ?? '') as String,
     accountId: (j['accountId'] ?? '') as String,
     payAccountId: j['payAccountId'] as String?,
+    sentAccountId: j['sentAccountId'] as String?,
     splitAccountId: j['splitAccountId'] as String?,
     split: (j['split'] as num?)?.toInt() ?? 0,
     splitTxnId: (j['splitTxnId'] ?? '') as String,
