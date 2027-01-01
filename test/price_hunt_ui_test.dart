@@ -11,6 +11,8 @@ import 'package:my_finance/data/purchases.dart';
 import 'package:my_finance/main.dart' show appTheme;
 import 'package:my_finance/state/app_state.dart';
 import 'package:my_finance/state/price_hunt.dart';
+import 'package:my_finance/services/reminders.dart';
+import 'package:my_finance/ui/shell.dart';
 import 'package:my_finance/ui/price_hunt_screen.dart';
 import 'package:my_finance/ui/shop_tab.dart';
 import 'package:provider/provider.dart';
@@ -510,6 +512,24 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 250));
     expect(r.busy, isFalse);
     expect(told, hasLength(1));
+  });
+
+  testWidgets('a tapped notification of the search opens the prices found', (tester) async {
+    final m = tester.binding.defaultBinaryMessenger;
+    for (final c in const ['home_widget', 'home_widget/updates']) {
+      m.setMockMethodCallHandler(MethodChannel(c), (_) async => null);
+      addTearDown(() => m.setMockMethodCallHandler(MethodChannel(c), null));
+    }
+    final s = (await tester.runAsync(seeded))!;
+    await show(tester, s, const Shell());
+    expect(find.byType(PriceBasketScreen), findsNothing);
+    Reminders.tapped.value = 'prices:${s.listSpaceId}';
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(PriceBasketScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('the basket: every product with its stores side by side', (tester) async {

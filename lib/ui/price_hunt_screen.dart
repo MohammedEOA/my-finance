@@ -142,7 +142,7 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
   String get _key => widget.want.key;
 
   List<PriceSource> get _sources =>
-      _mem.sources.where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind(_base.kind)).toList();
+      _mem.sources.where((x) => x.on && !_mem.isBlocked(x.name) && _base.searchedAt(x)).toList();
 
   @override
   void initState() {
@@ -957,7 +957,13 @@ class PriceHint extends StatelessWidget {
 class PriceSourcesScreen extends StatelessWidget {
   const PriceSourcesScreen({super.key});
 
-  static const kinds = {'all': 'الكل', 'grocery': 'مقاضي', 'devices': 'أجهزة ومقتنيات'};
+  static const kinds = {
+    'all': 'الكل',
+    'grocery': 'مقاضي',
+    'devices': 'أجهزة ومقتنيات',
+    'pharmacy': 'صيدليات',
+    'care': 'عناية وتجميل',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1133,20 +1139,26 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
 
   List<(ShopItem, PriceWant)> _rows(AppState s) => [..._all(s).where((r) => r.$2.guide?.skip != true)];
 
-  List<PriceSource> get _sources {
-    final all = _mem.sources.where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind('grocery')).toList();
+  /// Shops that at least one product of the list is looked for at.
+  List<PriceSource> _sourcesFor(List<(ShopItem, PriceWant)> rows) {
+    final all = _mem.sources
+        .where((x) => x.on && !_mem.isBlocked(x.name) && rows.any((r) => r.$2.searchedAt(x)))
+        .toList();
     final quick = all.where((x) => PriceFetch.ids.contains(x.id)).toList();
     return _wide || quick.isEmpty ? all : quick;
   }
 
   void _start(AppState s, {required bool all}) {
+    final rows = _rows(s);
+    final first = _sourcesFor(rows);
     final wants = [
-      for (final r in _rows(s))
+      for (final r in rows)
         if (all || _mem.best(r.$2.key) == null) r.$2,
     ];
-    if (wants.isEmpty || _sources.isEmpty) return;
-    _run.onFinished = (title, body) => s.onAlert?.call(title, body);
-    final first = _sources;
+    if (wants.isEmpty || first.isEmpty) return;
+    // Tapping the notification opens this page, on the list that was searched.
+    final space = _run.spaceId = s.listSpaceId;
+    _run.onFinished = (title, body) => s.onAlert?.call(title, body, 'prices:$space');
     _run.huntAll(
       wants,
       first,
@@ -1154,7 +1166,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
       more: _wide
           ? const []
           : _mem.sources
-                .where((x) => x.on && !_mem.isBlocked(x.name) && x.forKind('grocery'))
+                .where((x) => x.on && !_mem.isBlocked(x.name))
                 .where((x) => x.id == 'amazon' || !first.any((f) => f.id == x.id))
                 .toList(),
     );
@@ -1171,7 +1183,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
       listenable: Listenable.merge([_mem, _run]),
       builder: (context, _) {
         final rows = _rows(s);
-        final sources = _sources;
+        final sources = _sourcesFor(rows);
         final running = _run.basketKeys.isNotEmpty && _run.busy;
         final prices = {for (final r in rows) r.$2.key: _mem.latestByStore(r.$2.key)};
         final lines = [
@@ -1220,9 +1232,7 @@ class _PriceBasketScreenState extends State<PriceBasketScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                _wide
-                    ? 'يبحث في كل المتاجر المختارة (${sources.length})، وهو أبطأ.'
-                    : 'يبحث في بنده والدانوب والتميمي وأمازون، وما لا يجده فيها يبحث عنه في بقية المتاجر.',
+                _wide ? 'يبحث في كل المتاجر المختارة (${sources.length})، وهو أبطأ.' : 'يبحث في بنده والدانوب والتميمي وأمازون، وفي النهدي للأدوية والعناية، وما لا يجده فيها يبحث عنه في بقية المتاجر.',
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 8),

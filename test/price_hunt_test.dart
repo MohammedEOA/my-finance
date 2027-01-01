@@ -252,7 +252,8 @@ void main() {
       PriceSource('panda', 'بنده', 'https://panda.sa/ar/search?q={q}', on: false),
       PriceSource('u1', 'متجري', 'https://a.sa/?q={q}'),
     ]);
-    expect(old.map((s) => s.id), ['panda', 'u1']);
+    expect(old.take(2).map((s) => s.id), ['panda', 'u1']);
+    expect(old.skip(2).map((s) => s.kind).toSet(), {'pharmacy', 'care'});
     expect(old.first.url, 'https://panda.sa/ar/plp?search_key={q}');
     expect(old.first.on, isFalse);
   });

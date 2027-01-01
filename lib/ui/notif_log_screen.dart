@@ -4,6 +4,7 @@ import '../i18n/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../services/bank_inbox.dart';
+import '../services/reminders.dart';
 import '../state/app_state.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
@@ -23,6 +24,7 @@ class _NotifLogScreenState extends State<NotifLogScreen> {
 
   static IconData _icon(String kind) => switch (kind.split(':').first) {
     'shop' => Icons.shopping_cart_outlined,
+    'prices' => Icons.price_check,
     'debt' => Icons.handshake_outlined,
     'bill' => Icons.receipt_long_outlined,
     'budget' => Icons.pie_chart_outline,
@@ -57,6 +59,7 @@ class _NotifLogScreenState extends State<NotifLogScreen> {
               : TextButton(onPressed: onTap, child: Text(all ? 'أقل' : 'المزيد (${total - 5})'));
           Widget tile(NotifEntry e) => ListTile(
             leading: Icon(_icon(e.kind)),
+            onTap: e.kind.startsWith('prices') ? () => Reminders.tapped.value = e.kind : null,
             title: Text(e.title),
             subtitle: Text(e.body, maxLines: 3, overflow: TextOverflow.ellipsis),
             trailing: Column(

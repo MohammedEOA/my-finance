@@ -10,7 +10,7 @@ import 'price_hunt.dart';
 class PriceFetch {
   PriceFetch._();
 
-  static const ids = {'panda', 'danube', 'tamimi', 'amazon'};
+  static const ids = {'panda', 'danube', 'tamimi', 'amazon', 'nahdi'};
 
   /// Why the last shop did not answer, for tests.
   static Object? debugLast;
@@ -69,6 +69,8 @@ class PriceFetch {
               '&num_results_per_page=50&$hidden=price.V152&$hidden=net_price.V152&$hidden=in_stock.V152&us=V152',
             ),
           );
+        case 'nahdi':
+          return nahdi(source, await _get('https://www.nahdionline.com/ar-sa/search?query=$q'));
         case 'amazon':
           return amazon(source, await _get('https://www.amazon.sa/s?k=$q&language=ar_AE'));
       }
@@ -122,6 +124,35 @@ class PriceFetch {
               price,
               'https://panda.sa/ar/p/${p['id']}',
               image: '${v['imageURL'] ?? ''}',
+            ),
+    ];
+  }
+
+  /// Nahdi's page carries its search's answer, as plain data or as a script's text.
+  static List<PriceOffer>? nahdi(PriceSource s, String html) {
+    var text = html;
+    var at = text.indexOf('"hits":[');
+    if (at < 0) {
+      final from = html.indexOf(r'\"hits\":[');
+      if (from < 0) return null;
+      final end = html.indexOf('</script>', from);
+      final part = html.substring(from, end < 0 ? html.length : end);
+      text = jsonDecode('"${part.substring(0, part.lastIndexOf('"'))}"') as String;
+      at = 0;
+    }
+    text = text.substring(at + '"hits":'.length);
+    final list = jsonDecode(text.substring(0, _closing(text) + 1)) as List;
+    return [
+      for (final h in list.whereType<Map>())
+        if (h['price'] case {'SAR': {'default': final Object v}})
+          if (_halalas(v) case final price?)
+            PriceOffer(
+              s.id,
+              s.name,
+              '${h['name'] ?? ''}'.replaceAll(RegExp(r'\s+'), ' ').trim(),
+              price,
+              'https://www.nahdionline.com/ar-sa/${Uri.tryParse('${h['url']}')?.pathSegments.lastOrNull ?? 'p'}/pdp/${h['sku']}',
+              image: '${h['image_url'] ?? ''}',
             ),
     ];
   }
