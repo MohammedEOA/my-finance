@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 
 import '../i18n/widgets.dart';
+
 import 'package:provider/provider.dart';
 
 import '../data/purchases.dart';
@@ -8,7 +9,6 @@ import '../state/app_state.dart';
 import '../state/prefs.dart';
 import '../state/requests.dart';
 import '../util/format.dart';
-import 'all_lists_screen.dart';
 import 'purchases_screen.dart';
 
 /// «منذ 3 ساعات», «منذ يومين».
@@ -274,14 +274,6 @@ class OtherListsRequests extends StatelessWidget {
                 onTap: () => s.selectListSpace(sp.id),
               ),
             ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AllListsScreen())),
-              icon: const Icon(Icons.view_list_outlined, size: 18),
-              label: const Text('كل القوائم معاً'),
-            ),
-          ),
         ],
       ),
     );

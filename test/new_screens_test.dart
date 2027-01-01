@@ -1109,6 +1109,7 @@ void main() {
     expect(s.listSpaceId, 'f-2');
     await show(tester, s, const Scaffold(body: OtherListsRequests()));
     expect(find.text('8 طلبات في قائمة «بيتنا»'), findsOneWidget);
+    expect(find.text('كل القوائم معاً'), findsNothing, reason: 'it is in the lists menu');
     expect(find.textContaining('أحمد'), findsNothing, reason: 'the open list is not repeated');
     await tester.tap(find.text('افتحها'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
