@@ -1165,7 +1165,11 @@ class AppState extends ChangeNotifier with FinanceQueries {
   /// Paid from the salary: no reminder until the salary of its month is recorded.
   bool billAfterSalary(Recurring r) => prefs['bill_salary_${r.id}'] == '1';
 
-  Future<void> setBillAfterSalary(String id, bool on) => setPref('bill_salary_$id', on ? '1' : null);
+  Future<void> setBillAfterSalary(String id, bool on) async {
+    await setPref('bill_salary_$id', on ? '1' : null);
+    // Reminders already scheduled on the phone are set again.
+    await onChanged?.call(this);
+  }
 
   /// A salary (any space) counted for the month of the bill's current
   /// occurrence, or for a later one (a late bill comes back with it). The

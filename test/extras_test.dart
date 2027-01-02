@@ -612,7 +612,11 @@ void main() {
         confirm: true,
       ),
     );
+    var synced = 0;
+    s.onChanged = (_) async => synced++;
     await s.setBillAfterSalary('rent', true);
+    expect(synced, 1, reason: 'the reminder already scheduled is taken back');
+    s.onChanged = null;
     // Received days before the due day, but it is last month's salary.
     await s.saveTxn(pay('last', DateTime(now.year, now.month - 1, 20), DateTime(now.year, now.month - 1)));
     expect(s.billWaitsSalary(s.recurring.single), isTrue);
