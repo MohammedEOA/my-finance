@@ -1,4 +1,11 @@
 {
+"الديون الداخلة": "Incoming debts",
+"ديون أعطيتها": "Money you lent",
+" ديون داخلة": " Debts in",
+" ديون خارجة": " Debts out",
+"الدخل والمصروف والديون لآخر 6 أشهر": "Income, expenses and debts, last 6 months",
+"هذا ما زاد في حساباتك خلال الشهر.": "This is how much your accounts grew during the month.",
+"هذا ما نقص من حساباتك خلال الشهر.": "This is how much your accounts shrank during the month.",
 "جزء منه تحويل": "Part of it by transfer",
 "المبلغ المحوّل (من {})": "Amount transferred (of {})",
 "المحوّل إلى {} (من {})": "Transferred to {} (of {})",

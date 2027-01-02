@@ -30,6 +30,29 @@ extension Reports on AppState {
   /// The total of [debtRepayments].
   int debtRepaid(Iterable<Txn> list) => debtRepayments(list).fold(0, (a, x) => a + x.$2);
 
+  /// Debt money that came in: what I borrowed and what was paid back to me.
+  /// Left out like in [debtRepayments]: money that only passed through, trusts,
+  /// and what is held for the weekly freelance party.
+  int debtReceived(Iterable<Txn> list) => _debtMoney(list, TxnKind.debtIn);
+
+  /// What I lent out.
+  int debtLent(Iterable<Txn> list) =>
+      _debtMoney(list.where((t) => debt(t.debtId)?.direction == DebtDirection.owedToMe), TxnKind.debtOut);
+
+  int _debtMoney(Iterable<Txn> list, TxnKind kind) {
+    final weekly = freelanceWeekly;
+    var sum = 0;
+    for (final t in list) {
+      if (t.kind != kind) continue;
+      final d = debt(t.debtId);
+      if (d == null || d.trust) continue;
+      if (t.id.contains('-fl2-') || t.id.contains('-flr') || t.id.contains('-in2-')) continue;
+      if (d.direction == DebtDirection.iOwe && d.person == weekly && Freelance.isFreelanceHeld(d, t)) continue;
+      sum += t.amount;
+    }
+    return sum;
+  }
+
   /// Repayments grouped by person, largest first.
   List<MapEntry<String, int>> repaymentsByPerson(Iterable<Txn> list) {
     final m = <String, int>{};

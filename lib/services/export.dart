@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import '../data/models.dart';
 import '../mishwar/store.dart';
 import '../state/app_state.dart';
+import '../state/reports.dart';
 import '../state/freelance.dart';
 import '../util/format.dart';
 
@@ -127,6 +128,8 @@ class Exporter {
     final list = s.txnsInMonth(month);
     final income = s.sumOf(list, TxnKind.income);
     final expense = s.sumOf(list, TxnKind.expense);
+    final debtsIn = s.debtReceived(list);
+    final debtsOut = s.debtRepaid(list) + s.debtLent(list);
     final cats = s.byCategory(list, TxnKind.expense);
     final txns = _txns(month);
 
@@ -158,12 +161,14 @@ class Exporter {
         build: (_) => [
           pw.SizedBox(height: 12),
           table(
-            ['الدخل', 'المصروف', 'الصافي', 'الرصيد الكلي الآن'],
+            ['الدخل', 'ديون داخلة', 'المصروف', 'ديون خارجة', 'الصافي', 'الرصيد الكلي الآن'],
             [
               [
                 formatMoney(income, mask: false),
+                formatMoney(debtsIn, mask: false),
                 formatMoney(expense, mask: false),
-                formatMoney(income - expense, mask: false),
+                formatMoney(debtsOut, mask: false),
+                formatMoney(income + debtsIn - expense - debtsOut, mask: false),
                 formatMoney(s.totalBalance, mask: false),
               ],
             ],

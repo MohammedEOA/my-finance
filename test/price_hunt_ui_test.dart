@@ -561,6 +561,36 @@ void main() {
     expect(PriceMemory.instance.latestByStore(PriceMemory.shopKey('a', 'x')).map((r) => r.price), [600, 625, 500]);
   });
 
+  testWidgets('two stores with the same lowest price are both marked and both named', (tester) async {
+    final s = (await tester.runAsync(seeded))!;
+    final now = DateTime.now();
+    final key = PriceMemory.shopKey('a', 'x');
+    await tester.runAsync(() async {
+      for (final (store, price, days) in [('بنده', 625, 0), ('الدانوب', 625, 0), ('نون', 690, 0), ('لولو', 625, 40)]) {
+        await PriceMemory.instance.add(
+          key,
+          PriceRecord(store, 'حليب المراعي 1 لتر', price, '', now.subtract(Duration(days: days))),
+        );
+      }
+    });
+    final mem = PriceMemory.instance;
+    expect(mem.ties(key, mem.latestByStore(key)).map((r) => r.store).toSet(), {'بنده', 'الدانوب'});
+    PriceHunter.fake = (src, q) async => const [];
+    await show(tester, s, PriceHuntScreen(want: wantOfShop(s, s.shopItem('a')!)), name: 'price_ties');
+    final c = Theme.of(tester.element(find.byType(PriceCompareCard))).colorScheme.primaryContainer;
+    expect(
+      find.descendant(
+        of: find.byType(PriceCompareCard),
+        matching: find.byWidgetPredicate((w) => w is Material && w.color == c),
+      ),
+      findsNWidgets(2),
+    );
+    expect(
+      find.textContaining('بنده والدانوب').evaluate().length + find.textContaining('الدانوب وبنده').evaluate().length,
+      1,
+    );
+  });
+
   testWidgets('store list', (tester) async {
     final s = (await tester.runAsync(seeded))!;
     await show(tester, s, const PriceSourcesScreen(), name: 'price_sources');

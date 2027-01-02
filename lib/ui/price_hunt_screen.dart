@@ -745,9 +745,12 @@ class _PriceHuntScreenState extends State<PriceHuntScreen> {
 }
 
 /// «الأرخص المحفوظ: 8.25 ر.س في نون», or the best value among several sizes, with its size.
-String bestLine(String key, PriceRecord best) {
+/// Stores with the same price are all named.
+String bestLine(String key, List<PriceRecord> saved) {
+  final best = saved.first;
   final size = sizeOf(best.title);
-  final at = '${formatMoney(best.price)} في ${best.store}';
+  final stores = {for (final r in PriceMemory.instance.ties(key, saved)) r.store}.join(' و');
+  final at = '${formatMoney(best.price)} في $stores';
   if (!PriceMemory.instance.valueMode(key) || size == null) return 'الأرخص المحفوظ: $at';
   return 'الأفضل قيمة: ${size.label} بـ $at';
 }
@@ -768,7 +771,7 @@ class _SavedCard extends StatelessWidget {
       margin: const EdgeInsets.only(top: 8),
       child: ExpansionTile(
         shape: const Border(),
-        title: Text(bestLine(want.key, best)),
+        title: Text(bestLine(want.key, saved)),
         subtitle: Text('${priceAgo(best.at)} · التفاصيل في ${saved.length} متجر'),
         children: [
           for (final r in saved)
@@ -933,7 +936,8 @@ class PriceHint extends StatelessWidget {
     return ListenableBuilder(
       listenable: mem,
       builder: (context, _) {
-        final best = mem.best(want.key);
+        final saved = mem.latestByStore(want.key);
+        final best = saved.firstOrNull;
         return Card(
           child: ListTile(
             leading: const Icon(Icons.price_check),
@@ -941,7 +945,7 @@ class PriceHint extends StatelessWidget {
             subtitle: Text(
               best == null
                   ? 'يبحث في قوقل للتسوق والمتاجر ويعطيك الأرخص لنفس المنتج والماركة'
-                  : '${tr(bestLine(want.key, best))} · ${tr(priceAgo(best.at))}',
+                  : '${tr(bestLine(want.key, saved))} · ${tr(priceAgo(best.at))}',
             ),
             trailing: const Icon(Icons.chevron_left),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PriceHuntScreen(want: want))),
@@ -1439,7 +1443,8 @@ class PricePicture extends StatelessWidget {
 }
 
 /// One product and what it costs in each store: its picture, name and best
-/// price, and under them the stores side by side, the best one marked.
+/// price, and under them the stores side by side, the best marked (all of
+/// them when several stores share it).
 class PriceCompareCard extends StatelessWidget {
   final String name;
   final int qty;
@@ -1468,6 +1473,7 @@ class PriceCompareCard extends StatelessWidget {
     final theme = Theme.of(context);
     final mem = PriceMemory.instance;
     final best = prices.first;
+    final ties = mem.ties(itemKey, prices);
     final each = mem.valueMode(itemKey) ? unitPrice(best.price, best.title) : null;
     final lacking = [
       for (final s in stores)
@@ -1538,7 +1544,7 @@ class PriceCompareCard extends StatelessWidget {
                             ?sizeOf(r.title)?.label,
                             if (DateTime.now().difference(r.at).inDays >= 1) tr(priceAgo(r.at)),
                           ].join('\n'),
-                          best: identical(r, best),
+                          best: ties.contains(r),
                           faded: mem.isOld(r),
                           onTap: () => onOpen(r.url, r.store, r.title, r.price),
                         ),

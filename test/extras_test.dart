@@ -585,6 +585,59 @@ void main() {
     expect(s.billsDue().map((r) => r.id), ['ins']);
   });
 
+  test('a salary-linked bill is not late because of the salary of the month before', () async {
+    final cat = s.categoriesOf(TxnKind.expense).first.id;
+    final salary = s.categoriesOf(TxnKind.income).firstWhere((c) => c.name.contains('راتب')).id;
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, 1);
+    Txn pay(String id, DateTime date, DateTime month) => Txn(
+      id: id,
+      kind: TxnKind.income,
+      amount: 900000,
+      accountId: s.accounts.first.id,
+      categoryId: salary,
+      date: date,
+      forMonth: '${month.year}-${month.month.toString().padLeft(2, '0')}',
+    );
+    await s.saveRecurring(
+      Recurring(
+        id: 'rent',
+        kind: TxnKind.expense,
+        amount: 200000,
+        accountId: s.accounts.first.id,
+        categoryId: cat,
+        frequency: Frequency.monthly,
+        startDate: due,
+        nextDate: due,
+        confirm: true,
+      ),
+    );
+    await s.setBillAfterSalary('rent', true);
+    // Received days before the due day, but it is last month's salary.
+    await s.saveTxn(pay('last', DateTime(now.year, now.month - 1, 20), DateTime(now.year, now.month - 1)));
+    expect(s.billWaitsSalary(s.recurring.single), isTrue);
+    expect(s.billsDue(), isEmpty);
+    // This month's salary, received in the last days of the month before.
+    await s.saveTxn(pay('this', DateTime(now.year, now.month, 0), due));
+    expect(s.billWaitsSalary(s.recurring.single), isFalse);
+  });
+
+  test('debts that came in and money lent are counted apart in the reports', () async {
+    final acc = s.accounts.first.id;
+    final now = DateTime.now();
+    Debt d(String id, DebtDirection dir, int amount, {bool trust = false}) =>
+        Debt(id: id, direction: dir, person: id, amount: amount, mode: DebtMode.lump, startDate: now, trust: trust);
+    await s.saveDebt(d('loan', DebtDirection.iOwe, 100000), const [], accountId: acc);
+    await s.saveDebt(d('held', DebtDirection.iOwe, 70000, trust: true), const [], accountId: acc);
+    await s.saveDebt(d('lent', DebtDirection.owedToMe, 30000), const [], accountId: acc);
+    await s.addPayment(s.debt('lent')!, 10000, acc, now, '');
+    await s.addPayment(s.debt('loan')!, 20000, acc, now, '');
+    final list = s.txnsInMonth(now);
+    expect(s.debtReceived(list), 100000 + 10000, reason: 'borrowed and paid back to me, not the trust');
+    expect(s.debtLent(list), 30000);
+    expect(s.debtRepaid(list), 20000);
+  });
+
   test('an unpaid salary-linked bill comes back with a later salary', () async {
     final cat = s.categoriesOf(TxnKind.expense).first.id;
     final salary = s.categoriesOf(TxnKind.income).firstWhere((c) => c.name.contains('راتب')).id;

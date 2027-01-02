@@ -1535,6 +1535,17 @@ class PriceMemory extends ChangeNotifier {
 
   PriceRecord? best(String key, {DateTime? now}) => latestByStore(key, now: now).firstOrNull;
 
+  /// The first of [prices] (best first) and every other store just as good.
+  List<PriceRecord> ties(String key, List<PriceRecord> prices, {DateTime? now}) {
+    if (prices.isEmpty) return const [];
+    final top = prices.first;
+    final value = rank(key, top.price, top.title);
+    return [
+      for (final r in prices)
+        if (rank(key, r.price, r.title) == value && isOld(r, now: now) == isOld(top, now: now)) r,
+    ];
+  }
+
   /// The latest price kept for the same size of [title] at [store], before [before] if given.
   PriceRecord? lastAt(String key, String store, String title, {DateTime? before}) {
     final size = sizeOf(title)?.label;

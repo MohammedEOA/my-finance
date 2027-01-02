@@ -33,11 +33,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final income = s.sumOf(list, TxnKind.income);
     final expense = s.sumOf(list, TxnKind.expense);
     final repaid = s.debtRepaid(list);
+    final received = s.debtReceived(list);
+    final lent = s.debtLent(list);
     final byCat = s.byCategory(list, TxnKind.expense);
     // Slices: expense categories, then all debt repayments as one.
     final slices = <_Slice>[
       for (final e in byCat) (name: e.key.name, icon: e.key.icon, color: e.key.color, value: e.value),
       if (repaid > 0) (name: 'سداد الديون', icon: 'bank', color: _debtColors.first, value: repaid),
+      if (lent > 0) (name: 'ديون أعطيتها', icon: 'bank', color: _debtColors[2], value: lent),
     ];
     final days = _month.year == DateTime.now().year && _month.month == DateTime.now().month
         ? DateTime.now().day
@@ -67,6 +70,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
             income: income,
             expense: expense,
             repaid: repaid,
+            received: received,
+            lent: lent,
             handed: s.freelanceVisible ? s.freelanceHanded(list) : 0,
             days: days,
           ),
@@ -80,10 +85,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
             slices: [
               for (final e in s.byCategory(list, TxnKind.income))
                 (name: e.key.name, icon: e.key.icon, color: e.key.color, value: e.value),
+              if (received > 0) (name: 'الديون الداخلة', icon: 'bank', color: _debtInColor.toARGB32(), value: received),
             ],
           ),
           const SizedBox(height: 24),
-          Text('الدخل والمصروف وسداد الديون لآخر 6 أشهر', style: theme.textTheme.titleMedium),
+          Text('الدخل والمصروف والديون لآخر 6 أشهر', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           _SixMonths(end: _month),
           if (s.freelanceVisible) ...[const SizedBox(height: 24), _FreelanceIncome(month: _month)],
@@ -290,10 +296,11 @@ class _SixMonths extends StatelessWidget {
         (
           s.sumOf(s.txnsInMonth(m), TxnKind.income) / 100,
           s.sumOf(s.txnsInMonth(m), TxnKind.expense) / 100,
-          s.debtRepaid(s.txnsInMonth(m)) / 100,
+          (s.debtRepaid(s.txnsInMonth(m)) + s.debtLent(s.txnsInMonth(m))) / 100,
+          s.debtReceived(s.txnsInMonth(m)) / 100,
         ),
     ];
-    final maxY = data.fold<double>(0, (mx, d) => [mx, d.$1, d.$2, d.$3].reduce((a, b) => a > b ? a : b));
+    final maxY = data.fold<double>(0, (mx, d) => [mx, d.$1, d.$2, d.$3, d.$4].reduce((a, b) => a > b ? a : b));
     if (maxY == 0) {
       return const EmptyHint(icon: Icons.bar_chart, text: 'لا توجد بيانات كافية بعد');
     }
@@ -343,11 +350,12 @@ class _SixMonths extends StatelessWidget {
                 for (var i = 0; i < data.length; i++)
                   BarChartGroupData(
                     x: i,
-                    barsSpace: 3,
+                    barsSpace: 2,
                     barRods: [
-                      BarChartRodData(toY: data[i].$1, color: incomeColor, width: 8),
-                      BarChartRodData(toY: data[i].$2, color: expenseColor, width: 8),
-                      BarChartRodData(toY: data[i].$3, color: _repayColor, width: 8),
+                      BarChartRodData(toY: data[i].$1, color: incomeColor, width: 7),
+                      BarChartRodData(toY: data[i].$4, color: _debtInColor, width: 7),
+                      BarChartRodData(toY: data[i].$2, color: expenseColor, width: 7),
+                      BarChartRodData(toY: data[i].$3, color: _repayColor, width: 7),
                     ],
                   ),
               ],
@@ -368,6 +376,13 @@ class _SixMonths extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Icon(Icons.square, color: _debtInColor, size: 14),
+                Text(' ديون داخلة'),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 Icon(Icons.square, color: expenseColor, size: 14),
                 Text(' المصروف'),
               ],
@@ -376,7 +391,7 @@ class _SixMonths extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.square, color: _repayColor, size: 14),
-                Text(' سداد الديون'),
+                Text(' ديون خارجة'),
               ],
             ),
           ],
@@ -436,6 +451,9 @@ class _Insights extends StatelessWidget {
 }
 
 const _repayColor = Color(0xFF8D6E63);
+
+/// Debt money that came in, beside the income.
+const _debtInColor = Color(0xFF26A69A);
 
 /// Period switch shared by the trend charts.
 class _PeriodSwitch extends StatelessWidget {
@@ -718,12 +736,17 @@ AxisTitles _amountAxis(BuildContext context, double step) => AxisTitles(
 class _MonthSummary extends StatelessWidget {
   final int income, expense, repaid, days;
 
+  /// Debt money that came in, and what I lent out.
+  final int received, lent;
+
   /// The weekly party's own money handed to them: shown, not part of the difference.
   final int handed;
   const _MonthSummary({
     required this.income,
     required this.expense,
     required this.repaid,
+    required this.received,
+    required this.lent,
     required this.handed,
     required this.days,
   });
@@ -731,7 +754,7 @@ class _MonthSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final net = income - expense - repaid;
+    final net = income + received - expense - repaid - lent;
     Widget row(String label, int v, {TxnKind? kind, bool bold = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -748,8 +771,10 @@ class _MonthSummary extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             row('الدخل', income, kind: TxnKind.income),
+            if (received > 0) row('الديون الداخلة', received, kind: TxnKind.income),
             row('المصروف', expense, kind: TxnKind.expense),
             row('سداد الديون', repaid, kind: TxnKind.expense),
+            if (lent > 0) row('ديون أعطيتها', lent, kind: TxnKind.expense),
             const Divider(),
             Row(
               children: [
@@ -763,7 +788,7 @@ class _MonthSummary extends StatelessWidget {
               ],
             ),
             Text(
-              net >= 0 ? 'هذا ما زاد من مالك خلال الشهر.' : 'هذا ما نقص من مالك خلال الشهر.',
+              net >= 0 ? 'هذا ما زاد في حساباتك خلال الشهر.' : 'هذا ما نقص من حساباتك خلال الشهر.',
               style: theme.textTheme.bodySmall,
             ),
             if (handed > 0) ...[
@@ -776,8 +801,12 @@ class _MonthSummary extends StatelessWidget {
               spacing: 16,
               runSpacing: 4,
               children: [
+                // Borrowed money is not a saving.
                 if (income > 0)
-                  Text('ادّخرت ${(net * 100 / income).round()}٪ من دخلك', style: theme.textTheme.bodySmall),
+                  Text(
+                    'ادّخرت ${((income - expense - repaid) * 100 / income).round()}٪ من دخلك',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 if (expense > 0)
                   Text('متوسط الصرف اليومي ${formatMoney(expense ~/ days)}', style: theme.textTheme.bodySmall),
               ],
